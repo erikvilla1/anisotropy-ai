@@ -13,7 +13,8 @@ import { caseSentence, solvedForFields } from "../../lib/solved-for";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS, readImportedPull, type ImportedPull } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, judged, missingLine, wayAnswer } from "../../lib/result-failure";
+import { answerOf as heldAnswerOf } from "../../lib/studio-answer";
 import { summaryAnswer } from "../../lib/result-summary";
 import { readQa } from "../../lib/plan-qa";
 import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
@@ -41,8 +42,9 @@ import type { JointReport, JointTable } from "../../lib/joint";
 import { asksWhy, type BoltedTable } from "../../lib/bolted";
 import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
-import { NO_REPAIR } from "../../lib/repair-card";
+import { NO_REPAIR, withStated } from "../../lib/repair-card";
 import { EMPTY_REPAIR } from "../../lib/repair";
+import { safetyAsked, type RepairSafety } from "../../lib/repair-factor";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
@@ -70,14 +72,15 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-wide-hole", "repair-unbalanced", "repair-range", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "repair-pushed", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
  * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7, and
- * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a break over the middle of the hole, amendment 15, "repair-wide-hole" a hole so wide that the whole
+ * "repair-thin-bond" one mesh too coarse for the bond's crack, no break begun, amendment 10, "repair-middle-break" a stored run's break over the middle of the hole, amendment 15, "repair-middle-whole" the same break in a run
+ * that carried the whole slice from it, amendment 16, "repair-wide-hole" a hole so wide that the whole
  * panel sets the load, amendment 13, "repair-unbalanced" a laminate the runs to failure do not follow, amendment 12, and "repair-range" a patch on top whose adhesive's
  * fracture energy in shear is stated from a low to a high, amendment 14; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
@@ -340,10 +343,16 @@ function panelSets(held: RepairHeld): RepairHeld {
   const load = held.plies && { ...held.plies.load, why: "panel", panel: { load: held.plies.load.not_held as number, line: 45, width: 91 } };
   return { ...held, plies: held.plies && { ...held.plies, unsettled: undefined, load: load! }, pliesFiner: null };
 }
-/** The example's own answer as one that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
+/** The example's own answer as a stored run that breaks over the middle of the hole (ADR-0141 amendment 15): the words are what is tried. */
 function breaksOverHole(held: RepairHeld): RepairHeld {
-  const load = held.plies && { ...held.plies.load, middle_break: true };
+  const load = held.plies && { ...held.plies.load, middle_break: true, whole_slice: undefined };
   return { ...held, plies: held.plies && { ...held.plies, load: load! }, pliesFiner: null };
+}
+/** The same break in a run that carried the whole slice from it (ADR-0141 amendment 16): its worst break is at the middle, and no warning is owed. */
+function wholeSlice(held: RepairHeld): RepairHeld {
+  const plies = held.plies!, row = plies.at_held.plies[0];
+  return { ...held, plies: { ...plies, load: { ...plies.load, middle_break: false, whole_slice: true }, at_held: { ...plies.at_held,
+    plies: [{ ...row, crack: "fibre_tension", worst: { ...row.worst, r: 0 } }] } }, pliesFiner: null };
 }
 /** The example as a laminate that is not balanced is answered (ADR-0141 amendment 12): the engine's words, which its own tests hold. */
 const A_BALANCED = { path: "laminate.layup", words: "a balanced laminate, with as many plies at each angle as at its opposite, since this run keeps the "
@@ -357,8 +366,10 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-settled": repairHeld("example-answer", "example-solve", "example-bond", "example-plies", true),
   "repair-thin-bond": coarseForCrack(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-middle-break": breaksOverHole(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
+  "repair-middle-whole": wholeSlice(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
+  "repair-pushed": repairHeld("example-pushed-answer", "example-pushed-solve"), // the example pushed at 100 N/mm: its slice solved, and no run to failure, which follows a pull alone
   "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
 };
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };
@@ -388,6 +399,16 @@ const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
   "cad-open-hole": { shape: cadShape("coupon-open-hole"), plates: false },
 };
+/** A repair held with what the engine works for the factor of safety the message states (ADR-0136 amendment 14), as `heldWithSafety` holds it:
+ * the API's own answers for the example's loads at 1.5 and at 2, which `test_repairs_api.py` holds to the engine. A factor or a load not kept
+ * there is answered as where the engine could not work it. */
+const SAFETY_KEPT: RepairSafety[] = repairFile("example-safety");
+const repairWithSafety = (held: RepairHeld, ask: RepairAsk): RepairHeld => {
+  const asked = "safety" in ask ? safetyAsked(held, ask.safety) : null;
+  const safety = asked && SAFETY_KEPT.find((kept) => kept.factor === asked.factor && kept.stated === asked.stated && Object.entries(asked.loads).every(([name, load]) => kept.loads[name]?.load === load));
+  return safety ? { ...held, safety } : held;
+};
+
 /** One change to try on the wing's and the repair's pages (ADR-0165 and its amendment 1): the API's answers for the example with spar caps
  * and for the two example repairs, which `api/tests/test_wings_api.py` and `api/tests/test_repairs_api.py` hold to the API. The page with
  * the example wing has none stored: its question is asked on "wing-caps". */
@@ -522,8 +543,10 @@ const PLATE_CORNER = plateStudied("corner");
  * fea/tests/test_transverse_shear.py), with no fact sheet. Its 0° plies run along y, so their τ₁₃ is τyz and their τ₂₃ is −τxz. */
 const PLATE_SHEAR = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-plate-shear/fields.json.gz")).toString("utf8")) as Fields, facts: false,
   explanation: null };
-const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
-  explanation: null };
+const HOLE_FIELDS = JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields;
+/** The fixture holds no title and no test, so it is given those the package writes for its sizes: with none, the page cannot tell that it has a hole. */
+const HOLE_RESULTS = { fields: { ...HOLE_FIELDS, coupon: { ...HOLE_FIELDS.coupon, kind: "open_hole_tension", test: "open-hole tension", title: `IM7-OHT-L1, open-hole tension: IM7 / 8552 [${HOLE_FIELDS.mesh.angles?.join("/")}], 6 mm hole in 36 mm, coupled grips on 30 mm tabs, 1 mm pull` } } as Fields,
+  facts: false, explanation: null };
 
 /** The API's answer for one change to try after a result (ADR-0152), for the setups of the pages that show one: the example coupon under
  * its set travel ("results") and the plate held at one end and pulled at the other ("plate-results"). `api/tests/test_suggestions.py`
@@ -561,7 +584,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: brought, pull, picked: picked >= 0 ? picked : null,
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
-      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields), facts: !!results?.facts, api: true, modelReads,
+      form, readOnly: brought || question.page === "past", pull: pullState(pull), results: !!fields, solved: solvedCase(fields), ways: fields?.element?.modes ?? [], facts: !!results?.facts, api: true, modelReads,
       onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
@@ -626,7 +649,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
   return line ? { ...answer, lines: [...answer.lines, line], ...(opening ? { opening } : {}) } : answer; // as render in coupon-chat.tsx (ADR-0099 amendments 19 and 20)
 }
 /** The answers that hold the result they were read from, under which the chat says the case it was solved for. */
-const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place"]);
+const OF_A_RESULT = new Set(["pull", "trust", "working", "why", "summary", "values", "extremes", "failure", "element", "place", "way"]);
 
 function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
   switch (routed.route) {
@@ -647,6 +670,11 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
     case "other-case": { // as answerOtherCase in coupon-chat.tsx: what the result is for, and the change to say
       const answer = otherCaseLines(routed.other, s.state.readOnly);
       return said("said", answer.title, answer.lines);
+    }
+    case "way": { // as answerWay in coupon-chat.tsx: not checked, then what was
+      const pulled = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
+      const answer = wayAnswer(routed.rest, routed.ways, s.fields && failureAnswer(s.fields, text), printed, s.state.before, routed.other ? otherCaseLines(routed.other, s.state.readOnly).lines[0] : pulled ? firstSolveNote(pulled) : null);
+      return said("way", answer.title, answer.lines, { ways: routed.ways.map((way) => way.name) });
     }
     case "pull": { // as answerPull in coupon-chat.tsx: the pull's own numbers, spoken of as a model
       const words = s.pull ? progressiveWords(s.pull, s.pull.shown_in) : null;
@@ -675,7 +703,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields || !found) return said("none", "No working to show yet");
       if (found.kind === "not-worked") return said("refused", "No working for that criterion yet", [`The working of ${found.name} is not written yet. Ask for ${found.others.join(" or ")}.`]);
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
-      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
+      return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`, ...(heldAnswerOf(s.fields)?.checked ? [heldAnswerOf(s.fields)!.checked] : [])], { criterion: found.criterion, step: found.step?.id ?? "all" });
     }
     // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
     case "place": return said("place", "Read at the place by the model", [], { asksResults: true });
@@ -683,7 +711,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
       if (!s.suggestion) return said("none", "No suggestion stored for this page");
       const card = suggestionLines(s.suggestion, printed);
-      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, ...card.details].filter((l): l is string => !!l),
+      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, card.measure ? heldAnswerOf(s.fields)?.checked : null, ...card.details].filter((l): l is string => !!l),
         { state: s.suggestion.state, rows: Object.fromEntries((s.suggestion.suggestion?.rows ?? []).map((r) => [r.key, r.value])), applies: card.applies });
     }
     case "why": return said("why", "Answered in words from the results", [], {});
@@ -707,7 +735,7 @@ function answerOf(text: string, s: Scene, routed: ChatRoute): Said {
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
       const missing = found.missing ? [missingLine(found.missing)] : [];
-      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), ...(decides ? [decides] : []), ...missing];
+      const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(level.basis ? [level.basis] : []), level.checked, ...(decides ? [decides] : []), ...missing];
       if (confirmed) return said("failure", "Yes", [...level.first, lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
       if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [...level.first, lines.confirmed, ...facts], data);
@@ -799,15 +827,17 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk | JointAsk | BoltedAsk | ScarfAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
-  const before: string[] = []; // what the engineer said to the wing or the coupon before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22)
+  const before: string[] = []; // what the engineer said to the wing, the coupon or the repair before this message (wing-chat.tsx, coupon-chat.tsx, ADR-0099 amendment 22; repair-chat.tsx, ADR-0136 amendment 15)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
       const held = REPAIR_HELD[question.page];
-      const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
+      const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads, false, [...before]);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
+      before.push(text);
+      const stated = withStated(routed, text, before);
       // one change to try (ADR-0165 amendment 1): as suggestFor in repair-chat.tsx, the card of the API's answer for the repair on the page
-      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, held), routed };
+      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(stated, repairWithSafety(held, stated)), routed };
       continue;
     }
     if (question.page === "repair-new") { // no repair is held: a sentence that states one is planned on none, and a question of the result is told so
@@ -865,7 +895,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (view) { last = { route: "joint-view", said: said("said", `Opens ${view === "chat" ? "the chat" : view.toUpperCase()}`), routed: routeJointAsk(text, modelReads) }; continue; }
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, JOINT_HELD.joint)
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text, false, JOINT_HELD.joint)
           : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
@@ -936,7 +966,7 @@ function expected(e: Expected, answer: Said): string[] {
   if (e.heading !== undefined && answer.heading !== e.heading) out.push(`heading “${answer.heading}”, expected “${e.heading}”`);
   if (e.opens !== undefined && !new RegExp(`^${e.opens}\\b`).test(answer.heading)) out.push(`heading “${answer.heading}” does not open with “${e.opens}”`);
   for (const words of e.says ?? []) if (!text.includes(words)) out.push(`does not say “${words}”`);
-  for (const words of e.never ?? []) if (text.toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
+  for (const words of e.never ?? []) if ((words === "safe" ? text.replace(/\bfactors? of safety\b/gi, "") : text).toLowerCase().includes(words.toLowerCase())) out.push(`says “${words}”`);
   if (e.term !== undefined && data.term !== e.term) out.push(`term ${String(data.term)}, expected ${e.term}`);
   if (e.criterion !== undefined && data.criterion !== e.criterion) out.push(`criterion ${String(data.criterion)}, expected ${e.criterion}`);
   if (e.step !== undefined && data.step !== e.step) out.push(`step ${String(data.step)}, expected ${e.step}`);

@@ -78,7 +78,7 @@ from typing import Any, NamedTuple
 from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import derived, part_services, specialists, tool_list
+from . import derived, part_services, planner, ply_thickness, specialists, tool_list
 from .layup_asked import LAYUP_BRACKET, thicker_question
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
@@ -1732,6 +1732,7 @@ class Typed:
     walls: list[str] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    said: dict[str, Any] = field(default_factory=dict)  # a layup step's own words: its layup, its thickness and whether it gives it itself
     ask: str | None = None  # a bond's question back for an adhesive's values the sentence does not give (ADR-0171 amendment 9)
 
 
@@ -3107,6 +3108,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if out.reasons:
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
+    out.said = {"layup": written, "thickness": words, "own": each is not None or total is not None or args.get("value") is not None}
     if each is not None:
         out.change["thicknesses_mm"] = [float(t) for t in each]
     if completed is not None:
@@ -5574,6 +5576,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         except CheckRefused as exc:
             out.reasons.append(f"step {solved_at}: the setup with its buckling is not one the check reads: {exc}")
             return out
+    if cases is None or cases.kind != "thickness":
+        out.reasons += _thickness_left_out(planned, setup, sentence, offer, design, runs=solved_at is not None)
+        if out.reasons:
+            return out
     follows: dict[str, Any] | None = None
     follows_asked: str | None = None
     if run_tool == "progressive" and check.get("state") == "ready":
@@ -5697,6 +5703,24 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check, "buckling" if run_tool == "buckling" else "solve")
     return out
+
+
+def _thickness_left_out(planned: list, setup: dict[str, Any], sentence: str, offer: Offer, design: DesignRead | None, runs: bool) -> list[str]:
+    """Why the plan does not take the ply thickness the sentence states (`ply_thickness`, ADR-0171 amendment 36): a layup step laid up on
+    another one, the library's most of all, or a run or a change with no layup step while the plies stay as they were. A stage with no
+    layup tool that runs nothing leaves it to the stage that lays up."""
+    laid = [ply_thickness.Laid(index, quote, str(typed.said.get("layup") or ""),
+                               tuple(Decimal(repr(float(t))) for t in typed.change.get("thicknesses_mm") or [typed.change["thickness_mm"]]),
+                               typed.said.get("thickness") or "", len(typed.change["angles"]), typed.said.get("own") is True)
+            for index, tool, typed, quote, _ in planned if tool == "layup" and typed is not None]
+    if not laid and not runs and "layup" not in tools_on_offer(offer):
+        return []
+    held = [Decimal(repr(float(p["thickness_mm"]))) for r in setup.get("regions") or [] for p in r.get("plies") or [] if p.get("thickness_mm")]
+    if design is not None and design.thickness is not None:
+        held.append(design.thickness)
+    change = _plain(planner._CHANGE.get())
+    after = max(_plain(sentence).rfind(change), 0) if change else 0
+    return [f"step {step}: {why}" if step is not None else why for step, why in ply_thickness.left_out(sentence, laid, held, after)]
 
 
 def _coupon_plan(out: Checked, steps: list, sentence: str, offer: Offer) -> Checked:

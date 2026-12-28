@@ -1,0 +1,2 @@
+Fixed: a repair that breaks over or beside its hole no longer reads too strong. From its first break across the fibres on, both sides of the hole are carried, and one side breaks first as in a real repair; loads found before keep their warning until the repair is carried again (ADR-0141 amendment 16).
+Changed: carrying a repair to failure works again only what has changed from turn to turn. The example takes 183 s where it took 318, and its finest mesh ends within the time the page gives it, with every digit the same (ADR-0141 amendment 16).

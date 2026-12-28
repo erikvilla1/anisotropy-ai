@@ -50,7 +50,10 @@ and only the values the sentence writes; whole is true when the sentence states 
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
 result, each with what it asks for (asks), chosen by what the question wants and not by its words: the sentence may call a step a
 land or a tread, an adherend by its part's name, the adhesive glue or a film, and the elastic limit load the load the bond can
-take. The elastic limit, where the adhesive first yields, and the load the adhesive fails at are two different loads: a question of
+take. A factor of safety the joint has to keep, whatever the sentence calls it and wherever it writes it, in the question too, is
+safety.factor in the description, for a check, an allowable load, a margin and a design alike. It is never multiplied into the load
+or divided out of a strength: both stay as written.
+The elastic limit, where the adhesive first yields, and the load the adhesive fails at are two different loads: a question of
 failure, of the ultimate load or of the strength of a bond whose adhesive yields asks failure, and one that asks both loads is two answers.
 A question of the load the joint or the repair as a whole fails at, of how it fails, or of what breaks first, the panel, the patch or the adhesive,
 is one answer that asks breaks, with the strength of each adherend the sentence gives stated in the description; a strength it leaves out is not
@@ -85,7 +88,9 @@ carries a load is a design step too where the sentence states no length: no leng
 as 3/lambda for the elastic zone beside the plastic zone, is stated as design.transfer_lengths. The strength used for a tension load is the one in tension.
 A sentence that states two joints or more, or one joint in several versions, describes the first of them whole and works them all in one cases step: the
 joint described is the case with nothing stated, and each other one states only what differs from it. Whatever the sentence leaves out of another one is as
-in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. What the sentence asks of each of them, their ratio
+in the first and is never asked about: one given a single thickness keeps the other adherend, the overlap and the adhesive of the first. One of another material
+is named with that material and the part it is of ("brass strap"), and so is a design's option: it has only the values the sentence writes for that material, never those of the first, and the
+server asks for a stiffness it lacks. What the sentence asks of each of them, their ratio
 and a graph of them together are that one step. What it asks of the first alone is an answer step beside it. A second set of versions the sentence asks later on, such as
 both joints again with a longer overlap, is a cases step of its own, whose cases are then those versions, each with all that differs from the joint described. Where the sentence asks how each of several joints changes over
 a range of one input, that range is the same step's stated.
@@ -121,7 +126,9 @@ long, long enough or infinite, with no length, has the value long. A step or an 
 written) is stated by that half as written, never doubled by you and never asked for. An adhesive's strain past its elastic limit is stated as the sentence gives it, as the plastic strain, as so many
 times the elastic strain, or as the whole strain it fails at, each under its own path; a sentence that gives none is not asked for it. Give a
 step's own modulus only where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence
-writes, and with what it is made of. State the units when the sentence works in another unit system than the joint's. Copy each
+writes, and with what it is made of. Where a joint that stands is given another material, state its name for each part it is of, also where the sentence gives
+no value of it, with the values the sentence writes for it. Never state a value that the material before had, or one that you know of the new one: the server asks
+for what the new material still needs. State the units when the sentence works in another unit system than the joint's. Copy each
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it
 writes none; never convert, round, complete or guess a number. Only where its words fit two readings that change the joint (such as which adherend
 the load comes in through, or which end the steps are counted from), plan nothing and ask one short question naming the readings; otherwise the question

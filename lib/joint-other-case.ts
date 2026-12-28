@@ -188,7 +188,7 @@ export const jointSolvedLine = (joint: JointTable): string => `Solved for: ${joi
 export const withSolved = (said: JointSaid, joint: JointTable | undefined, onPage = true): JointSaid =>
   (said.kind === "answer" && said.asks !== "outside" && joint ? { ...said, lines: [...said.lines, jointSolvedLine(joint), ...(onPage ? [] : [JOINT_CHANGED])] } : said);
 /** Under an answer of a joint that is no longer the one on the page (amendment 61): the newest change was not worked, or came while the answer was. */
-const JOINT_CHANGED = "The joint on the page has been changed since, and this is not an answer for it.";
+export const JOINT_CHANGED = "The joint on the page has been changed since, and this is not an answer for it.";
 /** What is said of a question of the joint "now", while its newest change is not worked. */
 export const jointNotWorked = (worked: JointTable): JointSaid => ({ kind: "help", heading: "The change has not been worked",
   lines: [`The numbers on the page are for the joint before it: ${jointWorkedWords(worked)}.`, "Ask again once the page has worked the joint as it is now."] });
