@@ -10,7 +10,7 @@
     "n": 1,
     "role": "Setup",
     "tool": "describe",
-    "line": "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3e-05 1/degF; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9e-06 1/degF; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 degF, service 70 degF",
+    "line": "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F",
     "quote": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint",
     "regions": [],
     "change": {
@@ -129,7 +129,7 @@
    }
   ],
   "done": [
-   "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3e-05 1/degF; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9e-06 1/degF; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 degF, service 70 degF"
+   "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F"
   ],
   "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
   "question": null,
@@ -159,7 +159,7 @@
      "n": 1,
      "role": "Setup",
      "tool": "describe",
-     "line": "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3e-05 1/degF; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9e-06 1/degF; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 degF, service 70 degF",
+     "line": "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F",
      "quote": "Two 0.12 in plates, aluminium at 10.3 Msi and 66 ksi and titanium at 16 Msi and 130 ksi, meet in a 1:20 scarf joint",
      "regions": [],
      "change": {
@@ -278,7 +278,7 @@
     }
    ],
    "done": [
-    "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3e-05 1/degF; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9e-06 1/degF; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 degF, service 70 degF"
+    "State the scarf: in US; the laminate: name aluminium, thickness 0.12 in, modulus 10.3 Msi, tension strength 66 ksi, thermal expansion 1.3 × 10⁻⁵ per °F; the patch: name titanium, thickness 0.12 in, modulus 16 Msi, tension strength 130 ksi, thermal expansion 4.9 × 10⁻⁶ per °F; the scarf: slope 20 to 1; the adhesive: thickness 0.008 in, shear modulus 90 ksi, shear strength 4.5 ksi, plastic strain 0.0; the temperature: cure 250 °F, service 70 °F"
    ],
    "base": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
    "question": null,
