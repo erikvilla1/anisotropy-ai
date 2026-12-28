@@ -8,6 +8,7 @@ import { newFeaProject, newLaminateProject, opening, readProjects, writeProjects
 import { MAX_MESSAGE } from "@/lib/studio-api";
 import { privateAnswerOnStart } from "@/lib/chat-private";
 import { saidIn } from "@/lib/conversation";
+import { typedMessage } from "@/lib/message-text";
 import { offerCarries, TARGET_TITLES } from "@/lib/work-intent";
 import { feaKind, PART_ENTRY, PART_HREF, workspace, WORKSPACES, type FeaKindId, type WorkspaceId } from "@/lib/workspaces";
 import { browserStorage, useOffered } from "@/components/studio/project-context";
@@ -96,7 +97,7 @@ function OpeningChat({ apiBaseUrl }: { apiBaseUrl: string }) {
   }, [waits]);
 
   function send(value = said) {
-    const text = value.trim();
+    const text = typedMessage(value);
     if (!text || busy) return;
     setSaid("");
     // the card that waited has been answered: it stays in the talk in the words it had

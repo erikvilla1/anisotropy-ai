@@ -15,6 +15,7 @@ from anisotropy_engine.bolted import DIAMETERS, FORCES, across_filled
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bolted_words import Written, _measured, _shown, written_in
+from .message_text import ends_at, found_in, last_end, last_span, next_start, said_between
 
 WIDE_PARTS = r"(?:joint|lap|plate|sheet|strap|skin|panel|splice|laminate|bar|patch|doubler|web|flange)s?"
 PIECES = r"(?:sections?|pieces?|portions?|stretch(?:es)?|parts?|lengths?|regions?|segments?|slices?|modules?|zones?|samples?|specimens?)"
@@ -90,7 +91,8 @@ _BY_WORKING = re.compile(rf"(?:^|[.,;:?!]\s+|\b(?:and|but|then)\s+){_LEAD}(?:(?:
 _SHARED = re.compile(r"\b(?:each|every|per|any|strips?|bays?|half)\b", re.I)
 
 # a width of the joint or of a load, in the words round a number that no step takes
-_ABOUT_WIDTH = re.compile(rf"\b(?:width|wide|wider|narrow\w*|across|(?:edge|side)\s+to\s+(?:edge|side|the\s+other)|free\s+edges|(?:one|each)\s+side\s+to|w\s*=)|\b(?:{WIDE_PARTS})\s+(?:(?:is|are|of|measures?|cut|trimmed|down|to|only|just)\s+)+$|\ball\s+of\s+(?:its|the)\s+$", re.I)
+_WIDTH_WORD = re.compile(r"\b(?:width|wide|wider|narrow\w*|across|(?:edge|side)\s+to\s+(?:edge|side|the\s+other)|free\s+edges|(?:one|each)\s+side\s+to|w\s*=)", re.I)
+_WIDTH_JUST_BEFORE = re.compile(rf"\b(?:{WIDE_PARTS})\s+(?:(?:is|are|of|measures?|cut|trimmed|down|to|only|just)\s+)+$|\ball\s+of\s+(?:its|the)\s+$", re.I)
 _LAID = re.compile(rf"\b(?:over|on|across|through|for|at|into|along)\s+(?:(?:about|only|just|nearly)\s+)?(?:an?\s+(?:width\s+of\s+)?|(?:the|this|all)\s+(?:(?:middle|{WIDE_PARTS}['’]s?)\s+)?|its\s+)?$", re.I)
 _LAID_ENDS = re.compile(r"^\s*(?:[.,;?!)]|$|(?:of\s+)?(?:width|plate|joint)\b)", re.I)
 
@@ -148,10 +150,10 @@ def _held(value: Any, table: dict[str, Any]) -> float | None:
 
 def _another(sentence: str, place: Written) -> bool:
     """Whether the words beside a number say that it is no width: a spacing, a thickness, a distance, or the size of a washer or a hole."""
-    before, after = sentence[:place.start], sentence[place.stop:]
-    if _SIDES_BEFORE.search(before) or _SIDE_TO_SIDE.match(after) and re.search(r"\bto\s+(?:the\s+)?(?:side|edge|other)\b", after[:40], re.I):
+    after = sentence[place.stop:]
+    if ends_at(_SIDES_BEFORE, sentence, place.start) or _SIDE_TO_SIDE.match(after) and re.search(r"\bto\s+(?:the\s+)?(?:side|edge|other)\b", after[:40], re.I):
         return False  # "the free edges are 80 mm apart", "80 mm from side to side"
-    return bool(_OTHER_AFTER.match(after) or _OTHER_BEFORE.search(before))
+    return bool(_OTHER_AFTER.match(after) or ends_at(_OTHER_BEFORE, sentence, place.start))
 
 
 def _places(sentence: str, entry: dict[str, Any], mm: float) -> list[Written]:
@@ -168,30 +170,38 @@ def _places(sentence: str, entry: dict[str, Any], mm: float) -> list[Written]:
 
 def _clause(sentence: str, place: Written) -> tuple[str, str]:
     """The part of the sentence that gives the width, and what the same sentence says before it."""
-    start = max([m.end() for m in _ENDS.finditer(sentence, 0, place.start)], default=0)
-    stop = next((m.start() for m in _ENDS.finditer(sentence, place.stop)), len(sentence))
-    begin = max([m.end() for m in _PART.finditer(sentence, start, place.start)], default=start)
-    end = next((m.start() for m in _PART.finditer(sentence, place.stop, stop)), stop)
+    start = last_end(_ENDS, sentence, place.start)
+    stop = next_start(_ENDS, sentence, place.stop)
+    begin = (last_span(_PART, sentence, start, place.start) or (start, start))[1]
+    end = min(next_start(_PART, sentence, place.stop), stop)
     return sentence[begin:end], sentence[start:begin]
+
+
+def _just_before(pattern: re.Pattern[str], sentence: str, place: Written) -> bool:
+    """Whether the number's own sentence has words of the pattern right before the number."""
+    return ends_at(pattern, said := sentence[last_end(_ENDS, sentence, place.start):place.start], len(said)) is not None
 
 
 def each_width(sentence: str, place: Written) -> bool:
     """Whether a load is said to be on each, every or per so much width, or on a strip or a bay so wide."""
-    before, after = sentence[:place.start], sentence[place.stop:]
-    start = max([m.end() for m in _ENDS.finditer(before)], default=0)
-    if re.match(r"\s*-?\s*wide\b", after, re.I) and _EACH.search(before) and not _REPEAT_AFTER.match(after):  # "each 140 mm wide" is how wide the plates are
+    after = sentence[place.stop:]
+    if re.match(r"\s*-?\s*wide\b", after, re.I) and ends_at(_EACH, sentence, place.start) and not _REPEAT_AFTER.match(after):  # "each 140 mm wide" is how wide the plates are
         return False
-    return bool(_EACH.search(before) or _EACH_ALL.search(before) or _REPEAT_BEFORE.search(before[start:]) or _REPEAT_AFTER.match(after))
+    return bool(ends_at(_EACH, sentence, place.start) or ends_at(_EACH_ALL, sentence, place.start) or _just_before(_REPEAT_BEFORE, sentence, place) or _REPEAT_AFTER.match(after))
 
 
 def whole_width(sentence: str, place: Written) -> bool:
     """Whether the words beside a width say that it is the joint's: "the joint's whole 80 mm of width", "an 80 mm wide lap", "its width of 80 mm"."""
-    before, after = sentence[:place.start], sentence[place.stop:]
-    if _another(sentence, place) or _EACH.search(before) or each_width(sentence, place) or re.match(rf"\s*-?\s*(?:wide\s+)?{PIECES}\b", after, re.I):
+    after = sentence[place.stop:]
+
+    def before(pattern: re.Pattern[str]) -> bool:
+        return ends_at(pattern, sentence, place.start) is not None
+
+    if _another(sentence, place) or before(_EACH) or each_width(sentence, place) or re.match(rf"\s*-?\s*(?:wide\s+)?{PIECES}\b", after, re.I):
         return False
-    if (_ALL_BEFORE.search(before) or _ITS_OWN.search(before)) and _ALL_AFTER.match(after) or _WIDTH_BEFORE.search(before) or _WIDE_AFTER.match(after) and _IT_IS.search(before):
+    if _ALL_AFTER.match(after) and (before(_ALL_BEFORE) or before(_ITS_OWN)) or before(_WIDTH_BEFORE) or _WIDE_AFTER.match(after) and before(_IT_IS):
         return True
-    return not _SOME_OF_IT.match(after) and not _OF_A_STRIP.search(_clause(sentence, place)[0]) and bool(_WIDE_AFTER.match(after) and _PARTS_BEFORE.search(before) or _PART_AFTER.match(after))
+    return not _SOME_OF_IT.match(after) and bool(_WIDE_AFTER.match(after) and before(_PARTS_BEFORE) or _PART_AFTER.match(after)) and not found_in(_OF_A_STRIP, _clause(sentence, place)[0])
 
 
 def _marked(text: str, written: Iterable[Written], name: Any) -> str:
@@ -206,7 +216,7 @@ def both_stated(sentence: str) -> Both | None:
     one more after those before, so that the last such sentence is the one that counts."""
     written = written_in(sentence)
     for start in sorted({m.end() for m in _BEGINS.finditer(sentence)}, reverse=True):
-        if start >= len(sentence) or _NO_END.search(sentence[:start]):
+        if start >= len(sentence) or ends_at(_NO_END, sentence, start):
             continue
         later = [w for w in written if w.start >= start]
         marked = _marked(sentence[start:], [Written(w.start - start, w.stop - start, w.quantity, w.value, w.bare) for w in later], lambda w: _MARKS.get(w.quantity, "@x"))
@@ -223,12 +233,12 @@ def own_width(table: dict[str, Any]) -> float | None:
 
 def _on_each(sentence: str, place: Written) -> bool:
     """Whether the words beside a width say for certain that a load is on each so much of the joint, and not on all of it."""
-    before, after = sentence[:place.start], sentence[place.stop:]
+    after = sentence[place.stop:]
     if whole_width(sentence, place):
         return False
     wide = re.match(r"\s*-?\s*wide\b", after, re.I) and not _STRIP_AFTER.match(after) and not _ON_ONE.match(after)
-    return bool(_EACH.search(before) and not wide or _EACH_ALL.search(before) or _SOME_OF_IT.match(after) or _ON_ONE.match(after)
-                or _STRIP_ROUND.search(before) and _STRIP_AFTER.match(after) or _STRIP_BEFORE.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]))
+    return bool(ends_at(_EACH, sentence, place.start) and not wide or ends_at(_EACH_ALL, sentence, place.start) or _SOME_OF_IT.match(after) or _ON_ONE.match(after)
+                or _STRIP_AFTER.match(after) and ends_at(_STRIP_ROUND, sentence, place.start) or _just_before(_STRIP_BEFORE, sentence, place))
 
 
 def _changed(sentence: str, places: list[Written], held: float) -> bool:
@@ -236,8 +246,8 @@ def _changed(sentence: str, places: list[Written], held: float) -> bool:
     if not places:
         return bool(_BY_WORKING.search(sentence))  # "halve the width": the number is worked, and stands nowhere
     for place in places:
-        start = max([m.end() for m in _ENDS.finditer(sentence, 0, place.start)], default=0)
-        stop = next((m.start() for m in _ENDS.finditer(sentence, place.stop)), len(sentence))
+        start = last_end(_ENDS, sentence, place.start)
+        stop = next_start(_ENDS, sentence, place.stop)
         near = [w for w in written_in(sentence) if start <= w.start < stop]
         def name(w: Written, place: Written = place) -> str:
             return "@n" if w.start == place.start else "@h" if w.quantity == "length" and _alike(w.value, held) else "@x"
@@ -278,25 +288,27 @@ def _over(sentence: str) -> list[Written]:
 
 
 def _of_a_width(sentence: str, place: Written) -> bool:
-    before, after = sentence[:place.start], sentence[place.stop:]
-    forces = [w for w in written_in(sentence) if w.quantity in ("force", "line")]
-    laid = _LAID.search(before) and _LAID_ENDS.match(after) and forces or any(w.quantity == "force" for w in written_in(_clause(sentence, place)[0]))  # "80 mm carries 9 kN"
-    return whole_width(sentence, place) or _on_each(sentence, place) or each_width(sentence, place) or bool(laid or _ABOUT_WIDTH.search(before[max([m.end() for m in _ENDS.finditer(before)], default=0):]) or _ABOUT_WIDTH.search(_clause(sentence, place)[0]))
+    clause = _clause(sentence, place)[0]
+    laid = _LAID_ENDS.match(sentence[place.stop:]) and ends_at(_LAID, sentence, place.start) and any(w.quantity in ("force", "line") for w in written_in(sentence))
+    return (whole_width(sentence, place) or _on_each(sentence, place) or each_width(sentence, place) or bool(laid)
+            or any(w.quantity == "force" for w in written_in(clause))  # "80 mm carries 9 kN"
+            or said_between(_WIDTH_WORD, sentence, last_end(_ENDS, sentence, place.start), place.start) or _just_before(_WIDTH_JUST_BEFORE, sentence, place)
+            or found_in(_WIDTH_WORD, clause) is not None or ends_at(_WIDTH_JUST_BEFORE, clause, len(clause)) is not None)
 
 
 def _beside_a_load(sentence: str, place: Written, table: dict[str, Any]) -> bool:
     """Whether a length that no step takes stands in a sentence of a load, whatever its words: "4 kN with 80 mm loaded", "the patch it is on is reduced to 80 mm". One no bigger than a
     bolt is no width."""
-    start = max([m.end() for m in _ENDS.finditer(sentence, 0, place.start)], default=0)
-    whole = sentence[start:next((m.start() for m in _ENDS.finditer(sentence, place.stop)), len(sentence))]
-    return bool(_LOADED.search(whole)) and place.value > (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0)
+    start = last_end(_ENDS, sentence, place.start)
+    whole = sentence[start:next_start(_ENDS, sentence, place.stop)]
+    return found_in(_LOADED, whole) is not None and place.value > (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0)
 
 
 def _of_a_thickness(sentence: str, place: Written, entries: Iterable[dict[str, Any]], table: dict[str, Any]) -> bool:
     """Whether a length that would be the joint's whole width is how thick its plates are: "on the 5 mm plates", "over the full 5 mm of plate thickness",
     "keep the middle plate at 5 mm". A joint less than two bolts wide
     is none, so that only such a length is let go, and never one with a word of width beside it."""
-    if place.value >= 2 * (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0) or not (whole_width(sentence, place) or _KEPT_AT.search(sentence[:place.start])) or _SAID_WIDE.match(sentence[place.stop:]) or re.search(r"\bwidth\s+(?:\w+\s+){0,3}$", sentence[:place.start], re.I):
+    if place.value >= 2 * (_held((table.get("bolt") or {}).get("diameter"), table) or 0.0) or not (whole_width(sentence, place) or ends_at(_KEPT_AT, sentence, place.start)) or _SAID_WIDE.match(sentence[place.stop:]) or re.search(r"\bwidth\s+(?:\w+\s+){0,3}$", sentence[:place.start], re.I):
         return False
     held = [_held((member or {}).get("thickness"), table) for member in (table.get("members") or {}).values()]
     said = [_length(entry) for entry in entries if str(entry.get("path")).endswith(".thickness")]

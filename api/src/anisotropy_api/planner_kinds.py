@@ -38,6 +38,7 @@ from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import new_plies, safety_words, setup_tools, specialists, tool_list, typical_values
+from .message_text import ends_at
 from .planner import (ASK_WORDS, MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for, left_out,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
@@ -265,7 +266,7 @@ def _no_place(number: Decimal, words: str) -> str | None:
             continue
         if _PLIES_AFTER.match(plain, m.end()):  # "add 2 0-degree plies"
             continue
-        before = _PART_NAMED.search(plain[:m.start()]) if not 0 < number < 1 else None  # no rib and no count is a share
+        before = ends_at(_PART_NAMED, plain, m.start()) if not 0 < number < 1 else None  # no rib and no count is a share
         if _SPAN_SAID.match(plain, m.end()) or not before and _PLACE_ENDS.match(plain, m.end()):
             return None
         after = re.compile(r"\s*[^\s.,;!?]+(?:\s+(?!and\b|to\b|run\b)[^\s.,;!?]+)?").match(plain, m.end())

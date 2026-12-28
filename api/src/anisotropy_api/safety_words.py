@@ -20,8 +20,8 @@ _ASKED = (r"\b(?:what(?:'s|s)?|which|how\s+(?:much|big|large|high))\s+(?:(?:is|a
           rf"(?:{SAFETY_NAME}|(?:safety\s+)?margins?(?:\s+of\s+safety)?|reserve\s+factor)")
 _LEAD = r"(?:,\s*)?(?:\b(?:with|using|at|for|and|under|including|given)\s+)?(?:\b(?:an?|the|my|our)\s+)?\Z"
 _SENTENCES = r"(?<=[.?!;])(?<!\bo\.s\.)(?<!\bos\.)(?<!\b[fs]\.[fs]\.)\s+|\n+"
-_BARE = (r"^\W*(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|"
-         r'''it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.)(?!\w)\s*)*§\s*(?:(?:instead|then|now|please|rather|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|not\s+§\s*|[.,;:!?)"”]\s*)*\Z''')
+_BARE = (r"^(?:\W*(?=\w)(?:(?:and|or|but|no|not|now|then|so|ok|okay|yes|sorry|actually|oh|wait|hm+|maybe|perhaps|better|rather|please|also|i\s+(?:mean|meant|want|need)|let['’]?s|(?:what|how)\s+about|what\s+if|try|use|using|take|make|keep|set|change|put|go|raise|lower|increase|decrease|reduce|bump|"
+         r'''it|that|this|them|the|a|an|our|my|factors?|value|number|one|with|for|to|at|of|by|up|down|from|is|was|are|be|should|must|shall|would|could|can|say|only|just|about|least|same|again|instead|=|:|,|;|-|–|\.)(?!\w)\s*)*§|\W*§)\s*(?:(?:instead|then|now|please|rather|is|for|it|this|time|again|though|or\s+(?:more|so)|ok|okay|thanks)\b\s*|not\s+§\s*|[.,;:!?)"”]\s*)*\Z''')
 
 # the sentence that settles which factor counts, whatever the message names before it: the page writes it after the sentence it asked about,
 # since a reply of "2" put behind "2 on the adhesive and 1.5 on the plies" would be one more number that is not read

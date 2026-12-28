@@ -21,9 +21,12 @@ export const WORD = String.raw`\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${SMALL.sli
 const PART = String.raw`\b(?:an?[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b`;
 const UNREAD = String.raw`\b(?:zero|nought|hundreds?|thousands?|dozens?|couple|twice|thrice|double|triple|quadruple|[a-z]+fold|squared|cubed|a\s+(?:bit|fraction|little))\b|[√²³]`;
 const ATOM = `(?:${FIGURE}|${WORD}|${PART}|${UNREAD})`;
-const JOIN = String.raw`(?:[\s-]+and[\s-]+(?=${PART}|${GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|${WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*-?\s*\b(?:to|times|x|point)\b\s*-?\s*|\s*[-–−:/x×*·+^]+\s*|\s+|)`;
+const JOIN = String.raw`(?:[\s-]+and[\s-]+(?=${PART}|${GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|${WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*-?\s*\b(?:to|times|x|point)\b\s*-?\s*|\s*[-–−:/x×*·+^]+\s*|\s+|(?<![0-9])|(?![0-9]))`; // nothing between them, but never inside one row of digits
+const runOf = (more: string): string => String.raw`${ATOM}(?:${JOIN}${ATOM})${more}(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?`;
 /** The number words and signs that stand together; the last group is a sign or word of a share, or of so many times. */
-export const RUN = String.raw`${ATOM}(?:${JOIN}${ATOM})*(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?`;
+export const RUN = runOf("*");
+/** The same inside a longer pattern, of five numbers and words at most. "1.5" can be read as "1.5" or as "1" and ".5", so a pattern that fails behind a row of n numbers tries 2^n ways. */
+export const SHORT_RUN = runOf("{0,4}");
 
 const digits = (word: string): string => { const at = SMALL.indexOf(word); return at >= 0 && at < 9 ? String(at + 1) : /^[0-9]+$/.test(word) ? word : ""; };
 function plain(text: string): number | null {

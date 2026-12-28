@@ -37,6 +37,7 @@ import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
 import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
+import { typedMessage } from "@/lib/message-text";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
@@ -285,7 +286,7 @@ export function RepairChat() {
   useEffect(() => { if (early && modelKnown && opened) { setEarly(false); send(); } }, [early, modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function send(typed?: string) {
-    const message = (typed ?? input).trim();
+    const message = typedMessage(typed ?? input);
     if (!message) return;
     if (!modelKnown || !opened) { setInput(message); setEarly(true); return; } // stays in the box until the page can take it
     if (typed === undefined) setInput("");

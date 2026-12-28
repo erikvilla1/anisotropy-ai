@@ -1,0 +1,58 @@
+/** The longest message a chat page takes is read at once, whatever it holds (ADR-0144 amendment 48). Two checks, which take in a new reader by themselves: every pattern that
+ * the tests of the page's readers search a text with is tried on long repeated text, and so is every function of lib/ that takes one text. */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { QUICK, SIZES, TEXTS as LONG } from "./support/long-texts.mjs";
+
+const TEXTS = LONG as Record<string, string>;
+const TIME = 1000; // ms, for the longest message; most take under 50
+const PATTERN_TIME = 4000; // ms, for one pattern on all the long texts together
+
+/** The tests that send the page's readers their messages. A reader with a test of its own is added here. */
+const READERS = ["asked-factor", "asked-factor-plate", "asked-level", "asked-stress", "bolted-other-case", "cad-repair", "cad-shape", "cad-wing", "carried-words", "imported-model", "joint-chat", "joint-factor",
+  "joint-other-case", "laminate-chat", "load-change", "load-questions", "load-steps", "numbers-left", "other-case", "part-chat", "part-start", "plan-kinds", "plan-route", "plate-loading", "repair-chat", "repair-level",
+  "repair-safety", "result-failure", "result-question", "studio-chat", "way-asked", "way-pulled", "way-wing", "wing-chat", "work-intent"];
+
+test("no pattern a reader uses is slow on a long repeated text", async () => {
+  const out = mkdtempSync(path.join(tmpdir(), "patterns-")), seen = path.join(out, "seen"), files = readdirSync("tests");
+  mkdirSync(seen);
+  const queue = READERS.map((name) => `${name}.test.ts`);
+  assert.deepEqual(queue.filter((name) => !files.includes(name)), []);
+  const run = (file: string) => new Promise<void>((done) => execFile(process.execPath, ["--import", "tsx", "--import", pathToFileURL(path.resolve("tests/support/keep-patterns.mjs")).href, `tests/${file}`],
+    { env: { ...process.env, PATTERNS_OUT: out, PATTERNS_SEEN: seen, PATTERNS_MS: String(PATTERN_TIME), NODE_TEST_CONTEXT: undefined, NODE_OPTIONS: "" }, maxBuffer: 1 << 28 }, () => done())); // whether the file's own tests pass is its own run's to say
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let file = queue.shift(); file; file = queue.shift()) await run(file); }));
+  const found = readdirSync(out).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(out, name), "utf8")) as { tried: number; slow: { at: string; text: string; source: string }[] });
+  rmSync(out, { recursive: true });
+  assert.ok(found.reduce((sum, one) => sum + one.tried, 0) > 1500, "the readers' tests were not run, or their patterns not kept");
+  assert.deepEqual(found.flatMap((one) => one.slow), [], "a pattern takes too long on a long message: two parts of it can take the same characters, so that every split is tried");
+});
+
+/** The names a reader's text has. */
+const A_TEXT = /^export function (\w+)\((?:message|sentence|text|question|said|words|ask|asked|typed|input|statement)\w*: string(?:, \w+(?:\?:|: \w+ =| = )[^)]*)?\)/gm;
+
+test("every reader of one text reads the longest message within a second", async () => {
+  const slow: string[] = [];
+  let read = 0;
+  for (const file of readdirSync("lib").filter((name) => name.endsWith(".ts"))) {
+    const names = [...readFileSync(path.join("lib", file), "utf8").matchAll(A_TEXT)].map((m) => m[1]);
+    if (!names.length) continue;
+    const module = await import(pathToFileURL(path.resolve("lib", file)).href) as Record<string, (text: string) => unknown>;
+    for (const name of names) {
+      read += 1;
+      for (const [what, long] of Object.entries(TEXTS)) for (const size of SIZES) {
+        const text = `The bond carries 140 N/mm of shear. What is ${long.slice(0, size)} the load here?`, from = performance.now();
+        module[name](text);
+        const took = performance.now() - from;
+        if (took > TIME) { slow.push(`${file} ${name}: ${Math.round(took)} ms for ${size} characters of ${what}`); break; }
+        if (size > SIZES[0] && took < QUICK) break;
+      }
+    }
+  }
+  assert.ok(read > 60, `only ${read} readers were found`);
+  assert.deepEqual(slow, []);
+});

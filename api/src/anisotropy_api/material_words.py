@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from .bolted_words import written_in
 from .joint_words import answer_text, told, told_all
+from .message_text import REACH, ends_at, last_end, last_span, next_start, said_between
 
 Left = list[tuple[str, str, str, Any]]  # for each value left behind: the part, the value in words, its path and the value in the table's units
 
@@ -356,8 +358,8 @@ def _with_those_joined(sentence: str, start: int, stop: int, parts: tuple[str, .
     while (joined := _JOINED.match(sentence, stop)) and (more := [(match.end(), one) for pattern, one in rows if (match := pattern.match(sentence, joined.end()))]):
         stop, one = max(more)
         found += one
-    while joined := next((match for match in _JOINED.finditer(sentence, 0, start) if match.end() == start), None):
-        more = [(-match.start(), one) for pattern, one in rows for match in pattern.finditer(sentence, 0, joined.start()) if match.end() == joined.start()]
+    while joined := next((match for match in _JOINED.finditer(sentence, max(0, start - REACH), start) if match.end() == start), None):
+        more = [(-match.start(), one) for pattern, one in rows for match in pattern.finditer(sentence, max(0, joined.start() - REACH), joined.start()) if match.end() == joined.start()]
         if not more:
             break
         start, one = -max(more)[0], max(more)[1]
@@ -367,27 +369,40 @@ def _with_those_joined(sentence: str, start: int, stop: int, parts: tuple[str, .
     return tuple(dict.fromkeys(found))
 
 
+_NAME_ENDS = re.compile(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for|as)\b")
+_RIGHT_AFTER = 12  # characters: a part's word this near after a name is its own
+
+
 def _parts_near(sentence: str, start: int, stop: int, of: Vocabulary) -> tuple[tuple[str, ...], bool]:
     """The parts a name at `start` to `stop` is said of, and whether the part's own word comes right after it ("steel bolts")."""
     joined = lambda at, match, parts: _with_those_joined(sentence, at + match.start(), at + match.end(), parts, of)  # noqa: E731
-    after = re.split(r"[.?!](?=\s|$)|[;,]|\b(?:and|with|for|as)\b", sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in of.parts if (match := pattern.search(after))]
-    before = _SENTENCE.split(sentence[:start])[-1]
+    after = sentence[stop:next_start(_NAME_ENDS, sentence, stop)]
+    right_after = any((match := pattern.search(after[:REACH // 2])) and match.start() <= _RIGHT_AFTER for pattern, _ in of.parts)
+    found = [((match.start(), -match.end()), match, parts) for pattern, parts in of.parts if (match := pattern.search(after))] if right_after else []
+    first = min((place for place, _, _ in found), default=(len(after), 0))
+    begins = last_end(_SENTENCE, sentence, start)
+    before = sentence[begins:start]
     if (its := _FOR_IT.match(sentence, stop)) and (found_there := [(match.end() - match.start(), joined(0, match, one)) for pattern, one in of.parts if (match := pattern.match(sentence, its.end()))]):
         return max(found_there)[1], False  # "use Delrin for the outer plates"
-    if found and min(found)[0] <= 12:
-        parts = min(found)[2]
+    if first[0] <= _RIGHT_AFTER and found:
+        parts = min(joined(stop, match, parts) for place, match, parts in found if place == first)
         piece = re.split(r",|\band\b", before)[-1]
         own = [joined(start - len(piece), match, one) for pattern, one in of.sure if set(one) < set(parts) for match in pattern.finditer(piece)] if len(parts) > 1 or ONE in parts else []
         return (own[-1], False) if own else (parts, True)  # "the middle plate is a brass sheet now"
-    found = [(-match.end(), -(match.end() - match.start()), joined(start - len(before), match, parts)) for pattern, parts in of.parts for match in pattern.finditer(before)]
-    if found:
-        return min(found)[2], False
-    clause = _SENTENCE.split(sentence[stop:], maxsplit=1)[0]
-    found = [(match.start(), -match.end(), joined(stop, match, parts)) for pattern, parts in of.parts if (match := pattern.search(clause))]
-    return (min(found)[2], False) if found else ((), False)
+    nearest = [((-at[1], at[0] - at[1]), at, parts) for pattern, parts in of.parts if (at := last_span(pattern, sentence, begins, start))]
+    if nearest:
+        first = min(place for place, _, _ in nearest)
+        return min(_with_those_joined(sentence, *at, parts, of) for place, at, parts in nearest if place == first), False
+    ends = next_start(_SENTENCE, sentence, stop)
+    clause = sentence[stop:ends]
+    ahead = [((match.start(), -match.end()), match, parts) for pattern, parts in of.parts if said_between(pattern, sentence, stop, ends) and (match := pattern.search(clause))]
+    if ahead:
+        first = min(place for place, _, _ in ahead)
+        return min(joined(stop, match, parts) for place, match, parts in ahead if place == first), False
+    return (), False
 
 
+@lru_cache(maxsize=4096)
 def _plain(token: str, extra: frozenset[str] = frozenset()) -> bool:
     """Whether a word is one of the plain ones, whole or in each of its parts ("half-joint"), or a slip of the keys in a longer one."""
     word = token.lower().replace("’", "'")
@@ -480,13 +495,13 @@ def _codes(sentence: str, used: frozenset[float]) -> list[tuple[int, int]]:
 
     out = []
     for match in _LETTER_CODE.finditer(sentence):
-        if not value(match[1]) and (match[0][0] in "Aa" or not _OF_A_QUANTITY.search(sentence[:match.start()])):
+        if not value(match[1]) and (match[0][0] in "Aa" or not ends_at(_OF_A_QUANTITY, sentence, match.start())):
             out.append(match.span())
     out += [match.span() for match in _M_CODE.finditer(sentence) if not value(match[1])]
     for match in _PAIR_CODE.finditer(sentence):
         first, second = (match[1], match[2]) if match[1] else (match[3], match[4])
         apart = match[1] is None  # "18/8": a fraction below one, or one over itself, is no code
-        if not (apart and int(first) <= int(second)) and not (value(first) and value(second)) and not _OF_A_QUANTITY.search(sentence[:match.start()]):
+        if not (apart and int(first) <= int(second)) and not (value(first) and value(second)) and not ends_at(_OF_A_QUANTITY, sentence, match.start()):
             out.append(match.span())
     if not re.search(r"\bt[io]\s*=", sentence, re.I):  # there it is the thickness of the inner part
         out += [match.span() for match in _TI.finditer(sentence)]
@@ -510,7 +525,7 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary = BOLTED) ->
             number = float(token.replace(",", "")) if re.fullmatch(r"\d[\d,]*(?:\.\d+)?", token) else None
             if joined and re.fullmatch(r"\d{3,4}(?:-\d+)?|\d{1,2}(?:[.-]\d+)?", token):  # "aluminium 7075", "grade 5"
                 runs[-1] = (runs[-1][0], stop)
-            elif not alone and number not in used and (not _OF_AN_AMOUNT.search(_SENTENCE.split(sentence[:start])[-1]) or of.codes and _HAS_ITS_UNIT.search(sentence[:start]) and not _MEASURED.match(sentence, stop)):
+            elif not alone and number not in used and (not _OF_AN_AMOUNT.search(sentence, max(last_end(_SENTENCE, sentence, start), start - REACH), start) or of.codes and ends_at(_HAS_ITS_UNIT, sentence, start) and not _MEASURED.match(sentence, stop)):
                 runs.append((start, stop))
             continue
         if start not in kinds and _plain(token, of.plain):
@@ -541,17 +556,34 @@ def only_a_part(name: str, words: str) -> bool:
     return _A_PART_OF_IT.fullmatch(name) is not None and not _MADE.search(words)
 
 
+_INSTEAD = re.compile(r"\binstead\b", re.I)
+
+
+def takes(sentence: str, at: int) -> bool:
+    """Whether the words before a place have a material taken there ("use the"), or anywhere before it one taken instead."""
+    return ends_at(_TAKES, sentence, at) is not None or next_start(_INSTEAD, sentence, 0) < at
+
+
+@lru_cache(maxsize=256)
+def _named(sentence: str, held: tuple[object, ...], used: frozenset[float], of: Vocabulary) -> tuple[Named, ...]:
+    return tuple(_names_of(sentence, held, used, of))
+
+
 def named(sentence: str, held: tuple[object, ...] = (), used: frozenset[float] = frozenset(), of: Vocabulary = BOLTED) -> list[Named]:
     """Every material a sentence may name: each word of it that is not a plain one, but for the one it says something was before. A sentence that says only what
     something is no longer has that one. `held` are the names of the parts there are, whose own words only say which part is meant."""
+    return list(_named(sentence, held, used, of))
+
+
+def _names_of(sentence: str, held: tuple[object, ...], used: frozenset[float], of: Vocabulary) -> list[Named]:
     if _A_LOAD_AT.fullmatch(sentence):
         return []
     out, before, moved = [], [], []
     for start, stop in _unplaced(sentence, used, of):
-        ahead, words = sentence[:start], sentence[start:stop].strip()
+        words = sentence[start:stop].strip()
         parts, attached = _parts_near(sentence, start, stop, of)
-        which = attached and _WHICH.search(ahead) is not None and not _TAKES.search(ahead) and not re.search(r"\binstead\b(?!\s+of)", sentence)
-        was = _WAS.search(ahead) or _FROM.search(ahead) and re.match(r"[^.;!?]*?\b(?:in)?to\b", sentence[stop:])
+        which = attached and ends_at(_WHICH, sentence, start) is not None and not takes(sentence, start) and not re.search(r"\binstead\b(?!\s+of)", sentence)
+        was = ends_at(_WAS, sentence, start) or ends_at(_FROM, sentence, start) and re.match(r"[^.;!?]*?\b(?:in)?to\b", sentence[stop:])
         (before if was else out).append(Named(words, parts, which))
         if was and not (was.re is _WAS and _DENIED.search(was.group())):
             moved.append(before[-1])
@@ -569,11 +601,16 @@ def stay(left: Left) -> str:
 
 def parts_of(words: str, of: Vocabulary = BOLTED) -> set[str]:
     """The parts words speak of: "the middle plate" is that one, and "the plates" are all."""
+    return set(_parts_of(words, of))
+
+
+@lru_cache(maxsize=2048)
+def _parts_of(words: str, of: Vocabulary) -> frozenset[str]:
     out: set[str] = set()
     for pattern, parts in of.parts:
         words, found = pattern.subn(" ", words)
         out |= set(parts) if found else set()
-    return out
+    return frozenset(out)
 
 
 def is_named(new: str, held: object) -> bool:

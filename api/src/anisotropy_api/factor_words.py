@@ -29,7 +29,7 @@ _WORD = rf"\b(?:(?:{'|'.join(_TENS)})(?:[\s-]+(?:{'|'.join(_SMALL[:9])}))?|{'|'.
 _PART = r"\b(?:an?[\s-]+)?(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b"
 _UNREAD = r"\b(?:zero|nought|hundreds?|thousands?|dozens?|couple|twice|thrice|double|triple|quadruple|[a-z]+fold|squared|cubed|a\s+(?:bit|fraction|little))\b|[√²³]"
 _ATOM = rf"(?:{_FIGURE}|{_WORD}|{_PART}|{_UNREAD})"
-_JOIN = rf"(?:[\s-]+and[\s-]+(?={_PART}|{_GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|{_WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*-?\s*\b(?:to|times|x|point)\b\s*-?\s*|\s*[-–−:/x×*·+^]+\s*|\s+|)"
+_JOIN = rf"(?:[\s-]+and[\s-]+(?={_PART}|{_GLYPH}|[0-9]+\s*/\s*[0-9]|a\s+(?:bit|fraction|little)\b|{_WORD}[\s-]+(?:hal(?:f|ves)|thirds?|quarters?|fourths?|fifths?|sixths?|eighths?|tenths?)\b)|\s*-?\s*\b(?:to|times|x|point)\b\s*-?\s*|\s*[-–−:/x×*·+^]+\s*|\s+|(?<![0-9])|(?![0-9]))"  # nothing between them, but never inside one row of digits
 # the number words and signs that stand together; the last group is a sign or word of a share, or of so many times
 RUN = rf"{_ATOM}(?:{_JOIN}{_ATOM})*(?:\s*%|\s*per\s?cent\b|\s*[x×](?![a-z0-9])|\s*-?fold\b)?"
 
@@ -127,7 +127,7 @@ def runs_of(text: str) -> list[Run]:
     """Every run of a text; what is written in brackets is a layup and is none."""
     opened, found = re.sub(r"\[[^\]]*\]", lambda m: "~" * len(m[0]), text), []
     for m in compiled(RUN).finditer(opened):
-        if compiled(r"[a-z_]\Z").search(opened[:m.start()]) and re.match(r"[0-9.]", m[0]):  # "T300", "W18"
+        if compiled(r"[a-z_]\Z").search(opened[max(0, m.start() - 1):m.start()]) and re.match(r"[0-9.]", m[0]):  # "T300", "W18"
             continue
         found.append(Run(m.start(), m.end(), m[0], read_run(m[0])))
     return found

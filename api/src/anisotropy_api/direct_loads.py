@@ -13,7 +13,7 @@ _ATTRIBUTE = (r"(?:diam\w*|dia\b|size|holes?|material|spacing|pitch|heads?|shank
               r"(?:shear|bearing)\s+(?:strength|stress|allowable))")
 _MID = r"(?:(?!and\b|or\b|but\b|of\b|joints?\b|splices?\b|plates?\b|sheets?\b)[\w./%-]+\s+)"
 _A_BOLT = re.compile(rf"\b{_ONE}(?!['’]?s?[\s-]+(?:{_JOINING}|{_ATTRIBUTE}))", re.I)  # one of them, not a joint of them and not one's size
-_LENGTH = r"[\d./]+\s*-?\s*(?:mm|cm|m|in|inch(?:es)?)\b"
+_LENGTH = r"(?<![\d./])[\d./]++\s*-?\s*(?:mm|cm|m|in|inch(?:es)?)\b"
 _WIDTH_UNIT = r"(?:unit|mm|cm|m|metre|meter|millimet\w+|in|inch)\b"
 _PLATE = r"(?:plates?|sheets?|skins?|straps?|laminates?|lugs?|patch(?:es)?|covers?|members?|adherends?|bars?|panels?|fittings?|doublers?|webs?|flanges?|parts?)\b"
 _EACH_BARE = re.compile(rf"\b(?:each|every|apiece|individually|separately|respectively)\b(?!\s+(?:of\s+(?:the\s+)?)?(?:\w+\s+){{0,2}}(?:{_PLATE}|ends?\b))(?!\s+{_LENGTH})|\bper\b(?!\s+{_WIDTH_UNIT})"
@@ -51,9 +51,9 @@ _STRESS_ONLY = re.compile(r"^(?!.*(?:\bloads?\b|\bforces?\b|\d\s*(?:k?N|lbf?s?|k
 _PRONOUN = re.compile(r"^\W*(?:it|they|them|this|these|those|that|both|all|one|which|and|also|there)\b", re.I)
 _ASKS = re.compile(r"^\W*(?:what|which|how|find|give|calculate|compute|determine|does|do|is|will|can|check|tell|show|work\s+out)\b", re.I)
 _LAYOUT = re.compile(
-    rf"\b(?:rows?\W+(?:each\s+(?:of|with|has|have|having|holding)|of|with|has|have)\s+[\w-]+\s+(?:\S+\s+){{0,3}}?{_BOLT}(?:\s+each)?|[\w-]+\s+(?:\S+\s+){{0,3}}?{_BOLT}\s+(?:in|per|to)\s+(?:each|every|a|one|the)?\s*(?:single\s+)?row|{_BOLT}\s+per\s+row|(?:each|every)\s+row\s+(?:of|with|has|have|holds)\s+[\w-]+(?:\s+{_BOLT})?"
-    rf"|(?:in|with)\s+(?:one|a|a\s+single|\w+)\s+rows?|(?:one|a|a\s+single)\s+rows?\s+of\s+(?:\S+\s+){{0,3}}?{_BOLT})\b"
-    rf"|\b(?:straps?|covers?|plates?|doublers?|sheets?|patch(?:es)?|one|ones)\s+(?:(?!carr|with\b|and\b)[\w./-]+\s+){{0,4}}(?:on|to|at|over)\s+(?:each|either|both)\s+(?:of\s+(?:its|the)\s+)?(?:sides?|faces?)\b"
+    rf"\b(?:rows?\W+(?:each\s+(?:of|with|has|have|having|holding)|of|with|has|have)\s+[\w-]++\s+(?:\S++\s+){{0,3}}?{_BOLT}(?:\s+each)?|[\w-]++\s+(?:\S++\s+){{0,3}}?{_BOLT}\s+(?:in|per|to)\s+(?:each|every|a|one|the)?\s*(?:single\s+)?row|{_BOLT}\s+per\s+row|(?:each|every)\s+row\s+(?:of|with|has|have|holds)\s+[\w-]+(?:\s+{_BOLT})?"
+    rf"|(?:in|with)\s+(?:one|a|a\s+single|\w+)\s+rows?|(?:one|a|a\s+single)\s+rows?\s+of\s+(?:\S++\s+){{0,3}}?{_BOLT})\b"
+    rf"|\b(?:straps?|covers?|plates?|doublers?|sheets?|patch(?:es)?|one|ones)\s+(?:(?!carr|with\b|and\b)[\w./-]++\s+){{0,4}}(?:on|to|at|over)\s+(?:each|either|both)\s+(?:of\s+(?:its|the)\s+)?(?:sides?|faces?)\b"
     rf"|{_LENGTH}\s*(?:thick|wide|long|deep)?\s*(?:each|apiece)\b(?!\s+(?:carr|tak|see|hold|bear))|\bper\s+cent\b", re.I)  # how it is set out, which says nothing of a load
 _SENTENCE = re.compile(r"(?:[.?!](?!\d)(?=\s|$)|\n)")
 _CUT = re.compile(r"[;:()]|,(?!\d{3})|\s(?:and|but|while|whereas)\s", re.I)

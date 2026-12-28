@@ -16,12 +16,16 @@ It adds no value to a plan and changes none."""
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
+from .message_text import REACH, Taken, ends_at, found_in, last_end, next_start, span_at
 from .numbers_read import metric_threads
 from .planner_kinds import rows_listed
+from .proposals import TEXTS_KEPT
 
 _LENGTH = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4, "inches": 25.4, "mil": .0254, "mils": .0254}
 _FORCE = {"n": 1.0, "kn": 1e3, "mn": 1e6, "lb": 4.4482216152605, "lbs": 4.4482216152605, "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605}
@@ -75,7 +79,12 @@ def _measured(unit: str, number: float) -> tuple[str, float]:
 
 def written_in(text: str) -> list[Written]:
     """Every number a text writes, in order. Milli and mega are told by their capital: "5 mm" and "5 MN"."""
-    found = []
+    return list(_written_in(text))
+
+
+@lru_cache(maxsize=TEXTS_KEPT)
+def _written_in(text: str) -> tuple[Written, ...]:
+    found: list[Written] = []
     for m in _NUMBER.finditer(text):
         if found and m.start() < found[-1].stop:
             continue  # the 2 of "N/mm ^ 2"
@@ -83,7 +92,7 @@ def written_in(text: str) -> list[Written]:
         unit = _UNIT.match(text, m.end())
         quantity, value = _measured(unit[1], number) if unit else ("", number)
         found.append(Written(m.start(), unit.end() if unit else m.end(), quantity, value, number))
-    return found
+    return tuple(found)
 
 
 def _alike(a: float, b: float) -> bool:
@@ -109,9 +118,8 @@ def _places(entry: dict[str, Any], written: list[Written]) -> list[Written]:
 
 def _clause(sentence: str, place: Written) -> Clause:
     """The words round a number, up to the comma, "and" or full stop on each side."""
-    start = max((m.end() for m in _CLAUSE.finditer(sentence, 0, place.start)), default=0)
-    after = _CLAUSE.search(sentence, place.stop)
-    stop = after.start() if after else len(sentence)
+    start = last_end(_CLAUSE, sentence, place.start)
+    stop = next_start(_CLAUSE, sentence, place.stop)
     return Clause(sentence[start:place.start], sentence[place.stop:stop], sentence[start:stop])
 
 
@@ -157,10 +165,11 @@ _PITCH_WITH_LOAD = re.compile(rf"\b(?:axial|streamwise|load(?:ing)?[\s-]directio
 _PITCH_WITH_LOAD_NEXT = re.compile(rf"[^,;.\d]{{0,30}},?\s*(?:and\s+)?(?:(?:that\s+is|which\s+(?:is|runs)|measured|taken|running|set)\s+)?(?:{_WITH_LOAD})", re.I)
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
 def _said_to_be(sentence: str, place: Written) -> set[str]:
     """What the words right beside a number say it is; empty where they say nothing, or where they are those of a list of several values."""
     clause = _clause(sentence, place)
-    before = {name for name, pattern in _BEFORE.items() if pattern.search(clause.before)}
+    before = {name for name, pattern in _BEFORE.items() if ends_at(pattern, clause.before, len(clause.before))}
     after = {name for name, pattern in _AFTER.items() if pattern.search(clause.after)}
     if "the spacing across the load" in before | after or re.search(r"\bpitch\b", clause.before, re.I) and _PITCH_WITH_LOAD.search(clause.text):
         across = {"the spacing across the load"}
@@ -168,7 +177,7 @@ def _said_to_be(sentence: str, place: Written) -> set[str]:
             before, after = before - across | {"the spacing between the rows"}, after - across
         elif re.search(r"\brows?\b|\balong\b|\bboth\b|\beach\s+way", clause.text, re.I):  # "rows at 25 mm pitch"
             before, after = before - across, after - across
-    if _ROWS_APART.search(clause.before) and re.match(r"\s*apart\b(?!\s+(?:both|each|in\s+both))", clause.after, re.I):
+    if ends_at(_ROWS_APART, clause.before, len(clause.before)) and re.match(r"\s*apart\b(?!\s+(?:both|each|in\s+both))", clause.after, re.I):
         after = after | {"the spacing between the rows"}
     if _LISTED.search(sentence[max(0, place.start - 60):place.start]) and before & {"in tension", "in bearing", "in shear", "in compression"}:
         before = set()  # "strengths in tension, bearing and shear of 440, 800 and 260 MPa"
@@ -330,7 +339,7 @@ def _wrong_owner(entries: list[dict[str, Any]], sentence: str, written: list[Wri
         if key not in ("modulus", "shear_strength") or not (places := _places(entry, written)):
             continue
         clauses = [_clause(sentence, place).text for place in places]
-        bolts, plates = [bool(_BOLT_NAMED.search(c)) for c in clauses], [bool(_PLATE_NAMED.search(c)) for c in clauses]
+        bolts, plates = [bool(found_in(_BOLT_NAMED, c)) for c in clauses], [bool(found_in(_PLATE_NAMED, c)) for c in clauses]
         what = "modulus" if key == "modulus" else "shear strength"
         if path == "bolt" and all(plates) and not any(bolts):
             metal = next((m[1].lower() for m in re.finditer(rf"\b({_METALS})\s+(?:\w+\s+)?{_BOLT}\b", sentence, re.I)), None)
@@ -437,7 +446,7 @@ def sets_a_factor(sentence: str, start: int, stop: int) -> bool:
     """Whether a part of a message says no more than a factor on the load: "it must hold at 150 % of that". It asks for no step of its own, and `left_over`
     says it where no step states it. One that goes on to another request is a request."""
     text = sentence[start:stop]
-    holds = bool(_KEEPS.search(sentence[:start]) or _KEEPS.search(text[:20])) and bool(_HOLDS.search(text))
+    holds = bool(ends_at(_KEEPS, sentence, start) or ends_at(_KEEPS, text, 20)) and bool(_HOLDS.search(text))
     wants = any(_WANTS.search(text[:w.start]) and not _COUNTED.match(text[w.stop:]) for w in _numbers_said(text) if w.quantity in ("", "share"))
     return (holds or wants) and len(text.split()) <= 14 and not re.search(r"\?|\b(?:what|which|how|then|also)\b|\band\s+(?!(?:a|the|with|not|no|must|has|should|still|keep|stay)\b)", text, re.I) \
         and any(w.quantity in ("", "share") for w in _numbers_said(text))
@@ -446,13 +455,13 @@ def sets_a_factor(sentence: str, start: int, stop: int) -> bool:
 def _as_factors(place: Written, sentence: str) -> list[float]:
     """What a number of the sentence comes to as a factor on the load: itself, "150 %", or 1 and what is put on the load or kept as a margin ("50 % more", "200 % more", a
     margin of safety of 0.5). 40 % off a strength is not 40 % on a load, so a percentage is added only where the words beside it say so, and never where they name what is held back."""
-    before, after = sentence[:place.start], sentence[place.stop:]
-    margin = _MARGIN.search(before) or _MARGIN_AFTER.match(after)
+    after = sentence[place.stop:]
+    margin = ends_at(_MARGIN, sentence, place.start) or _MARGIN_AFTER.match(after)
     if place.quantity == "share":
-        plainly = margin or _ADDED.match(after) or _ADDED_BEFORE.search(before)
+        plainly = margin or _ADDED.match(after) or ends_at(_ADDED_BEFORE, sentence, place.start)
         if place.bare >= 100:
             return [1 + place.bare / 100] if plainly or _SPARE.match(after) else [place.bare / 100] if place.bare > 100 or _WHOLE.match(after) else []
-        added = plainly and not (margin and margin[2]) or _PUT_ON.match(re.sub(r"^\W*(?:safety\s+)?", "", after)) or re.match(r"^\s+safety\b", after, re.I) or _PUT_ON_BEFORE.search(before)
+        added = plainly and not (margin and margin[2]) or _PUT_ON.match(re.sub(r"^\W*(?:safety\s+)?", "", after)) or re.match(r"^\s+safety\b", after, re.I) or ends_at(_PUT_ON_BEFORE, sentence, place.start)
         near = _clause(sentence, place)
         if not added or re.match(r"^\s+(?:\w+\s+){0,3}?(?:below|under|off|less|lower|clear)\b", after, re.I) or not _ADDED.match(after) and _OF_STRENGTH.search(near.before + " | " + near.after):
             return []
@@ -481,14 +490,37 @@ def factor_written(written: str, unit: str | None, sentence: str) -> float | Non
     return value if any(_alike(value, f) for _, f in given) else None
 
 
+def part_of(sentence: str, at: int) -> str:
+    """The part of a message a place stands in, from one full stop, question mark or semicolon to the next; "" where it stands on one."""
+    spot = span_at(_PARTS, sentence, at)
+    return sentence[slice(*spot)] if spot else ""
+
+
 def named_factors(sentence: str) -> list[Written]:
     """The numbers beside the name of a factor of safety, and not of a load or an impact factor said with it."""
+    return list(_named(sentence))
+
+
+_PARTED = re.compile(r"[;?!,]|\.(?!\d)|\band\b")
+
+
+@lru_cache(maxsize=TEXTS_KEPT)
+def _named(sentence: str) -> tuple[Written, ...]:
     bare, out = [w for w in _numbers_said(sentence) if w.quantity in ("", "share")], []
+    stops = [w.stop for w in bare]  # in order, as the numbers are
     for m in _NAMED.finditer(sentence):
-        right = next((w for w in bare if w.stop > m.end() - 1 and not re.search(r"[;?!,]|\.(?!\d)|\band\b", sentence[m.end():w.start])), None)
-        left = next((w for w in reversed(bare) if w.stop <= m.start() and not sentence[w.stop:m.start()].strip(" x×:1-")), None)
+        parted = _PARTED.search(sentence, m.end())  # past this no number is the name's own
+        right = None
+        for w in bare[bisect_right(stops, m.end() - 1):]:
+            if parted and w.start >= parted.end():
+                break
+            if not _PARTED.search(sentence[m.end():w.start]):
+                right = w
+                break
+        near = bisect_right(stops, m.start()) - 1
+        left = bare[near] if near >= 0 and not sentence[stops[near]:m.start()].strip(" x×:1-") else None
         out += [left or right] if left or right else []
-    return out
+    return tuple(out)
 
 
 def factored_values(entries: list[dict[str, Any]], sentence: str, counted: Collection[str] = ()) -> list[str]:
@@ -544,6 +576,7 @@ def not_worked(sentence: str) -> tuple[str, str] | None:
 NO_FACTOR = "no_factor"  # the server's own reason: a factor the message names and no step states, or a number that may be one
 NOT_USED = "not_used"  # the server's own reason: a value the message gives that no step of the plan uses (ADR-0236 amendment 7)
 HELD_ALREADY = "held_already"  # the server's own reason: a value the message writes that the joint holds and no step states anew
+_CLAUSE_WORDS = 40
 _SHOWN_WORDS = 14  # a clause longer than this is shown by the words nearest its number
 
 
@@ -554,7 +587,8 @@ def _spans(sentence: str, quotes: Iterable[str]) -> list[tuple[int, int]]:
 def _quoted(sentence: str, start: int, stop: int) -> str:
     """The clause round a value, in the sentence's own words; the nearest of them where it is long."""
     clause = _clause(sentence, Written(start, stop, "", 0.0, 0.0))
-    before, value, after = clause.before.split(), sentence[start:stop], clause.after.split()
+    # no more words on either side are ever shown or decide what is, and a pasted table may be one clause
+    before, value, after = clause.before.split()[-_CLAUSE_WORDS:], sentence[start:stop], clause.after.split(None, _CLAUSE_WORDS)[:_CLAUSE_WORDS]
     # another number in the clause has its own words, which are left out where enough of them are this one's
     near = max((k + 1 for k, word in enumerate(before) if re.search(r"\d", word)), default=0)
     near += near > 0 and near < len(before) and bool(_UNIT.fullmatch(" " + before[near].strip(",.")))
@@ -588,7 +622,9 @@ _ONE_SAID = re.compile(r"\b(?:of|is|be|least|above|over|to|by|at|than)\s+(one)\b
 _DIGITS = re.compile(r"(?<![\d.,/])(?:(\d+)\s+)?(\d+/\d*\.?\d+|\d+(?:[.,]\d+)?|\.\d+)(?![\d]|[.,/]\d)")
 _VULGAR = {"¼": .25, "½": .5, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125, "⅜": .375, "⅝": .625, "⅞": .875}
 _NO_INCH = re.compile(r"^\s?in\s+(?:hand|reserve|shear|bearing|tension|compression|bending|torsion|pure|service|use|operation|flight|all|total|the|every|each|both|any|mind|them|it)\b", re.I)  # "1.5 in hand"
-_LIST_ON = re.compile(rf"^(?:\s*(?:,\s*(?:and|or)|,|/|and|or|to|by|x|×|-|–|&)\s*{_NUMBER.pattern[len(r'(?<![\w.,/^#])'):]})+", re.I)
+_ONE_MORE = rf"^(?:\s*(?:,\s*(?:and|or)|,|/|and|or|to|by|x|×|-|–|&)\s*{_NUMBER.pattern[len(r'(?<![\w.,/^#])'):]})"
+_LIST_ON = re.compile(rf"{_ONE_MORE}+", re.I)
+_LISTED_ON = re.compile(_ONE_MORE, re.I)  # whether a list goes on at all, for which its next number is enough
 _LIKE_A_PLATE = r"(?:plates?|sheets?|skins?|straps?|laminates?|lugs?|patch(?:es)?|covers?|members?|adherends?|bars?|panels?|flanges?|sides?|splices?|doublers?|parts|pieces|halves|metals|materials|layers)"
 _JOINING = rf"(?:on|for|in|to|at|of|with|the|and|times|x|over|against|by|per|as|all|both|these|those|this|that|our|its|every|each|{_BOLT}|rows?)"
 # "two 5 mm, 60 mm wide plates": what is counted follows the count, with only sizes and plain words between and a comma only after a size
@@ -626,24 +662,33 @@ class _Use:
     places: list[Written] = field(default_factory=list)
 
 
+_ONE_TO = re.compile(r"\d\s*(?::|to)\s*$")
+
+
 def _numbers_said(sentence: str) -> list[Written]:
     """Every number of a sentence with where it stands: figures with their unit or none, fractions, percentages, and numbers in words. Names with a number in
     them (an alloy, a thread, a layup) are none, and neither is 0. 1 and 100 % are: a margin of 1 is a factor of 2, and 100 % more is twice the load."""
-    taken = [(m.start(), m.end()) for m in _NAMES.finditer(sentence)]
+    return list(_numbers_of(sentence))
+
+
+@lru_cache(maxsize=TEXTS_KEPT)
+def _numbers_of(sentence: str) -> tuple[Written, ...]:
+    taken = Taken(sentence, (m.span() for m in _NAMES.finditer(sentence)))
     listed = [m for m in re.finditer(r"(?:^|\s)\(?(\d)\)(?=\s)", sentence)]
     if len(listed) > 1 and [int(m[1]) for m in listed] == list(range(1, len(listed) + 1)):
-        taken += [(m.start(), m.end()) for m in listed]
-    free = lambda start, stop: not any(a < stop and start < b for a, b in taken)  # noqa: E731
+        for m in listed:
+            taken.add(*m.span())
+    free = taken.free
     out: list[Written] = []
 
     def add(w: Written) -> None:
-        taken.append((w.start, w.stop))
-        if w.bare and not (w.bare == 1 and re.search(r"\d\s*(?::|to)\s*$", sentence[:w.start])):  # "1.5:1" is 1.5
+        taken.add(w.start, w.stop)
+        if w.bare and not (w.bare == 1 and ends_at(_ONE_TO, sentence, w.start)):  # "1.5:1" is 1.5
             out.append(w)
 
     for m in _THREAD.finditer(sentence):
         add(Written(m.start(), m.end(), "length", float(m[1]), float(m[1])))
-    for m in re.finditer(rf"(\d+)?\s?([{''.join(_VULGAR)}])", sentence):
+    for m in re.finditer(rf"(?:(?<!\d)(\d++))?\s?([{''.join(_VULGAR)}])", sentence):
         value = float(m[1] or 0) + _VULGAR[m[2]]
         unit = _UNIT.match(sentence, m.end())
         quantity, measure = _measured(unit[1], value) if unit else ("", value)
@@ -673,7 +718,7 @@ def _numbers_said(sentence: str) -> list[Written]:
             add(Written(w.start, first.end(), "", w.bare, w.bare) if first and w.quantity == "length" and _NO_INCH.match(sentence[first.end():]) else w)
     for m in _DIGITS.finditer(sentence):  # what is written close to a letter: "x1.5", "1.5P"
         digits(m)
-    return sorted(out, key=lambda w: w.start)
+    return tuple(sorted(out, key=lambda w: w.start))
 
 
 def _uses(raw: Iterable[dict[str, Any]], kept: Iterable[dict[str, Any]]) -> list[_Use]:
@@ -745,7 +790,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
             return False
         words, key = sentence[max(0, place.start - 40):place.start] + " | " + after[place.start], use.path.rpartition(".")[2]
         near = _clause(sentence, place)
-        return not place.quantity and not _LIST_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
+        return not place.quantity and not _LISTED_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
 
     factors = named_factors(sentence) if counted else []
 
@@ -755,7 +800,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if use.path in counted and use.worked and not use.quantity and any(place.start < f.stop and f.start < place.stop for f in factors):
             return False  # a number the message names as a factor is never a count
         return not use.worked or bool(use.quantity) or use.path not in counted or bool(
-            any(pattern.match(after[place.start]) for pattern in (_BOLTS_COUNTED, _COUNTED, _PLATES_COUNTED, _A_TIMES)) or _EACH_OF.search(sentence[:place.start]) or _SO_MANY.search(sentence[:place.start]) and re.match(r"\s*(?:[.;]|$)", after[place.start]))
+            any(pattern.match(after[place.start]) for pattern in (_BOLTS_COUNTED, _COUNTED, _PLATES_COUNTED, _A_TIMES)) or ends_at(_EACH_OF, sentence, place.start) or ends_at(_SO_MANY, sentence, place.start) and re.match(r"\s*(?:[.;]|$)", after[place.start]))
 
     def take(match) -> None:
         for place in places:
@@ -765,7 +810,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
 
     take(lambda u, p: _is_said(u, p, sentence))
     # a list with its unit at the end, "440, 800 and 260 MPa", and values whose unit is said once for all of them
-    take(lambda u, p: not p.quantity and bool(u.quantity) and u.path != "safety.factor" and bool(_LIST_ON.match(after[p.start])) and _alike(u.bare, p.bare))
+    take(lambda u, p: not p.quantity and bool(u.quantity) and u.path != "safety.factor" and bool(_LISTED_ON.match(after[p.start])) and _alike(u.bare, p.bare))
     take(lambda u, p: (not p.quantity or not u.quantity) and u.path != "safety.factor" and _alike(u.bare, p.bare) and not (p.quantity == "share"))
     take(lambda u, p: u.worked and not u.quantity and not p.quantity and 0 < p.bare < 1 and _alike(u.bare * p.bare, 1))  # "a quarter of 128 mm" as 128 mm / 4
 
@@ -773,7 +818,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if use.path.startswith("applied.") and use.lowers and not _SHARED_OUT.match(after[start]):
             del placed[start]
     for p in places:  # "a second load of 25 kN" beside the 25 kN there is: one load stated is not both
-        if p.start in placed and p.quantity in ("force", "line") and not placed[p.start].worked and placed[p.start].path.startswith("applied.") and _ONE_MORE.search(sentence[:p.start]):
+        if p.start in placed and p.quantity in ("force", "line") and not placed[p.start].worked and placed[p.start].path.startswith("applied.") and ends_at(_ONE_MORE, sentence, p.start):
             del placed[p.start]
     stated = {str(entry.get("path")): entry.get("value") for entry in kept}
     was = [row for row in (held or {}).get("rows") or [] if isinstance(row, dict)]
@@ -784,19 +829,23 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
     before_held = _held_numbers(held)
     texts = " ".join(str(entry.get("value")) for entry in kept if isinstance(entry.get("value"), str)).lower()  # words and names, never a number
 
+    used = [q for q in places if q.start in placed]
+
     def accounted(p: Written) -> bool:
-        head, tail, word = sentence[:p.start], after[p.start], sentence[p.start:p.stop].lower()
-        again = [q for q in places if q.start in placed and q.quantity == p.quantity and _alike(q.value, p.value)]  # the same value, used where it was written before
+        head, tail, word = sentence[max(0, p.start - REACH):p.start], after[p.start], sentence[p.start:p.stop].lower()
+        again = [q for q in used if q.quantity == p.quantity and _alike(q.value, p.value)]  # the same value, used where it was written before
         if not p.quantity:
             if word in ("double", "twin") and _OF_SHEAR.match(tail) or word == "half" and re.search(r"\bhalf\b", texts) or word[:1].isdigit() and len(word) > 3 and re.search(rf"(?<![\w.,]){re.escape(word)}(?![\w]|[.,]\d)", texts):
                 return True
             if (noun := _COUNTED.match(tail)) or _BOLTS_COUNTED.match(tail):  # it counts bolts or rows, and the joint has as many
                 return any(_alike(p.bare, n) for n in ([rows] if noun and re.search(r"row", noun[0], re.I) else of_bolts) if n)
-            return bool(_KTE.search(head)) and (p.bare == 1 or any(_KTE.search(sentence[:q.start]) for q in again))
-        if _WAS.search(head) and any(q == p.quantity and _alike(n, p.value) for q, n in before_held):
+            return bool(ends_at(_KTE, sentence, p.start)) and (p.bare == 1 or any(ends_at(_KTE, sentence, q.start) for q in again))
+        if ends_at(_WAS, sentence, p.start) and any(q == p.quantity and _alike(n, p.value) for q, n in before_held):
             return True
-        part = next((m for m in _PARTS.finditer(sentence) if m.start() <= p.start < m.end()), None)
-        if not again or part and _MORE.search(part[0]):
+        if not again:
+            return False
+        part = _PARTS.match(sentence, spot[0]) if (spot := span_at(_PARTS, sentence, p.start)) else None
+        if part and found_in(_MORE, part[0]):
             return False
         if p.quantity in ("force", "line"):
             said = sentence[part.start():p.start] if part else ""
@@ -937,7 +986,7 @@ _NEVER_WORKED = re.compile(r"\bstagger\w*|\bzig-?\s?zag\w*|\b(?:diamond|triangul
                            # the same told in another way: a bolt by the threaded stock it is made of or by what is cut from its middle, a load by how often it comes, a bolt that is not there, and a thickness that changes
                            r"|\ball-?\s?thread\b|\bstudding\b|\bthreaded\s+(?:rods?|bars?|studs?|stock|steel|bolts?|fasteners?)\b|\b(?:set|grub)\s?screws?\b"
                            rf"|\b{_BOLT}\b[^.;?!]{{0,40}}\b(?:hollowed|bored|gun-?drilled|drilled\s+(?:out|through|down|along))\b|\b(?:hollow(?:ed|ing)?|bor(?:e|ed|ing)|drill(?:ed|ing)?)\s+(?:out\s+|through\s+|down\s+|along\s+)?(?:the\s+)?(?:(?:middle|core|centre|center|axis)\s+of\s+)?(?:the\s+|each\s+|every\s+|all\s+)?{_BOLT}\b(?!\s+holes?)|\bhollow(?:ed|ing)\b|\bbore\b[^.;?!]{{0,30}}\b{_BOLT}\b"
-                           r"|\b(?:thousands?|millions?|hundreds?|many|several|\d[\d,. ]*(?:k|million|thousand)?)\s+(?:times\b(?!\s+(?:the|as|that|this|our|its|your|larger|bigger|stronger|more|thicker|wider|over|higher|its|\d))|(?:load(?:ing)?s?|flights?|landings?|repetitions?|repeats|applications?|passes|hits)\b)|\bon\s+and\s+off\b|\bagain\s+and\s+again\b|\bover\s+and\s+over\b|\b(?:every|each|per|a)\s+(?:second|minute|hour|day|flight|landing)\b|\bback\s+and\s+forth\b"
+                           r"|\b(?:thousands?|millions?|hundreds?|many|several|\d[\d,. ]{0,60}(?:k|million|thousand)?)\s+(?:times\b(?!\s+(?:the|as|that|this|our|its|your|larger|bigger|stronger|more|thicker|wider|over|higher|its|\d))|(?:load(?:ing)?s?|flights?|landings?|repetitions?|repeats|applications?|passes|hits)\b)|\bon\s+and\s+off\b|\bagain\s+and\s+again\b|\bover\s+and\s+over\b|\b(?:every|each|per|a)\s+(?:second|minute|hour|day|flight|landing)\b|\bback\s+and\s+forth\b"
                            rf"|\b(?:missing|broken|cracked|snapped|sheared[\s-]off|failed|lost|loose|removed|left\s+out|fallen\s+out|absent)\s+(?:\w+\s+)?{_BOLT}\b|\b{_BOLT}\b(?!\s+(?:fail|hole))[^.;?!]{{0,30}}\b(?:(?:is|are|was|were|has|have|had|got|came|come|went|gone|been)\s+(?:\w+\s+)?(?:missing|broken|cracked|snapped|sheared\s+off|failed|lost|loose|removed|left\s+out|fallen\s+out|out|gone|absent|not\s+there)|(?:broke|snapped|fell\s+out|sheared\s+off|is\s+not\s+there))\b|\b(?:without|lacks?|lost|losing|minus)\s+(?:one|two|a|the|1|2)\s+(?:\w+\s+)?{_BOLT}\b|\bempty\s+holes?\b"
                            r"|\bstepped\b|\bsteps?\s+(?:down|up|in|from|to)\b|\ba\s+step\b|\btaper\w*|\bpocket(?:s|ed)?\b|\bthins?\s+(?:down|out|to)\b|\bthickness\s+(?:changes|drops|varies|falls|goes|steps|runs)\b|\brecess(?:es|ed)?\b|\brebate[sd]?\b|\bjoggled?\b", re.I)
 _IS_NOT = re.compile(r"\b(?:not|no|never|without|neither|nor|none|isn['’]t|aren['’]t|outside|excluded?|unthreaded|clear\s+of|out\s+of\s+the\s+(?:shear|joint|plates?|grip|holes?|bearing))\b", re.I)
@@ -956,10 +1005,16 @@ def _is_count(sentence: str, place: Written) -> bool:
 _LABEL = re.compile(r"\b(plate|sheet|strap|member|laminate)\s+(\d)(?=\s*(?:is|has|takes?|and|carries|[,:=)]))", re.I)
 
 
+@lru_cache(maxsize=TEXTS_KEPT)
+def _labels(sentence: str) -> tuple[frozenset[int], frozenset[int]]:
+    labels = list(_LABEL.finditer(sentence))
+    return frozenset(m.start(2) for m in labels), frozenset(int(m[2]) for m in labels)
+
+
 def _labelled(sentence: str, place: Written, plates: Iterable[int]) -> bool:
     """Whether a number only tells one plate from the other: "plate 1 is 5 mm and plate 2 is 4 mm", every plate of them numbered."""
-    labels = [m for m in _LABEL.finditer(sentence)]
-    return any(m.start(2) == place.start for m in labels) and {int(m[2]) for m in labels} in ({1, 2}, {1, 2, 3}) and max(int(m[2]) for m in labels) in plates
+    at, numbers = _labels(sentence)
+    return place.start in at and numbers in ({1, 2}, {1, 2, 3}) and max(numbers) in plates
 
 
 _THING = re.compile(r"\b(?:bolt|fastener|rivet|pin|screw|hole|plate|sheet|skin|strap|patch|cover|lug|wid|pitch|apart|edge|end|bearing|shear|tension|thick)", re.I)
@@ -1018,7 +1073,7 @@ def _settled_by(sentence: str, place: Written, part: str, counted: bool) -> str 
         return None
     if any(place.start == w.start for w in named):
         return round(comes_to[0], 9) if not counted and len({w.bare for w in named}) == 1 and _of_the_joint(part) else None
-    return None if counted or named or len(comes_to) > 1 or _OF_STRENGTH.search(part) or _PUT_OFF.search(part) else round(comes_to[0], 9)
+    return None if counted or named or len(comes_to) > 1 or found_in(_OF_STRENGTH, part) or found_in(_PUT_OFF, part) else round(comes_to[0], 9)
 
 
 def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[str], counted: bool = False) -> list[dict[str, Any]]:
@@ -1027,7 +1082,7 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
     for place, reason in left:
         if reason != NO_FACTOR and any(a <= place.start < b for a, b in spans):
             continue
-        part = next((p[0].strip() for p in _PARTS.finditer(sentence) if p.start() <= place.start < p.end()), "")
+        part = part_of(sentence, place.start).strip()
         quote = part if reason == NO_FACTOR and 0 < len(part.split()) <= _SHOWN_WORDS else _quoted(sentence, place.start, place.stop)
         said = {"quote": quote, "reason": reason} | ({"settled_by": by} if reason == NO_FACTOR and (by := _settled_by(sentence, place, part, counted)) else {})
         if said not in out:  # one part may leave out a factor and a value: each is settled in its own way

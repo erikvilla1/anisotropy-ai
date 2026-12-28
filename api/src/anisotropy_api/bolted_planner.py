@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any
 
 from anisotropy_engine.another_material import renamed
@@ -32,6 +33,7 @@ from .bolted_words import NO_FACTOR, change_of_strength, factor_tried, factor_wr
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .load_part import loads, worked_from_a_part
+from .message_text import ends_at, last_end, next_start
 from .numbers_read import fastener_sizes, inch_marks, metric_threads
 from .planner import MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, settling, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, only_set_out, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
@@ -521,10 +523,14 @@ def _only_what_it_goes_on(sentence: str, start: int, stop: int, part: str) -> bo
 def _of_a_part_not_known(sentence: str, name: str) -> bool:
     """Whether a material is said of a word for a part that this joint has for neither plate, in a piece of the message that names no other: "each strap
     carries 15 kN, the bracket is titanium now". Which plate that is nobody has said, and the strap beside it is no answer."""
-    for piece in re.split(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then|with)\b", sentence, flags=re.I):
-        if name.lower() in piece.lower() and re.search(rf"(?<![\w-]){material_words._PART_WORDS}(?![\w/-])", piece, re.I) and not material_words.parts_of(piece):
-            return True
-    return False
+    return any(name.lower() in piece for piece in _of_no_part(sentence))
+
+
+@lru_cache(maxsize=64)
+def _of_no_part(sentence: str) -> tuple[str, ...]:
+    """The pieces of a sentence with such a word, in lower case."""
+    pieces = re.split(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then|with)\b", sentence, flags=re.I)
+    return tuple(piece.lower() for piece in pieces if re.search(rf"(?<![\w-]){material_words._PART_WORDS}(?![\w/-])", piece, re.I) and not material_words.parts_of(piece))
 
 
 def _parts_changed(sentence: str, table: dict[str, Any], entries: list[dict[str, Any]], carried: Carried = ()) -> dict[str, str]:
@@ -672,10 +678,11 @@ _ALL_ALIKE = re.compile(rf"\b(?:alike|likewise)\b|\bsame\s+(?:materials?|metals?
 _CENTRE = re.compile(r"\bcent(?:re|er)\b(?!\s*(?:-|to\b|line|distance|spacing|plate|sheet|member|bar|one))|\b(?:the\s+)?(?:one\s+)?in\s+the\s+cent(?:re|er)\b", re.I)
 _CUTS = re.compile(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then|with)\b", re.I)
 _STOPS = re.compile(r"[,;:()]|[.?!](?=\s|$)|\b(?:and|but|while|whereas|then)\b", re.I)
-_LENGTH_OR_LOAD = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:\s*/\s*\d+)?(?:\s*(?:,|or|and|to|x)\s*\d[\d.]*)*\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?s?|kips?|\"|″)(?:\s*(?:/|per)\s*(?:mm|cm|m|in(?:ch)?|ft))?(?![\w/]|\s*(?:[/^*×·]|\d|per\s+(?!(?:bolts?|fasteners?|rivets?|screws?|rows?|columns?|holes?|plates?|sides?)\b)))|\bM\s?\d{1,2}(?=\s+(?:steel\s+)?(?:bolts?|fasteners?|screws?))|(?<=bolts\sare\s)M\s?\d{1,2}\b|(?<=bolts\sof\s)M\s?\d{1,2}\b|(?<=bolt\sis\s)M\s?\d{1,2}\b", re.I)
+# A list here has at most 60 numbers: a longer one is a table, and each of its numbers would be tried with all that follow it.
+_LENGTH_OR_LOAD = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:\s*/\s*\d+)?(?:\s*(?:,|or|and|to|x)\s*\d[\d.]*){0,60}\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?s?|kips?|\"|″)(?:\s*(?:/|per)\s*(?:mm|cm|m|in(?:ch)?|ft))?(?![\w/]|\s*(?:[/^*×·]|\d|per\s+(?!(?:bolts?|fasteners?|rivets?|screws?|rows?|columns?|holes?|plates?|sides?)\b)))|\bM\s?\d{1,2}(?=\s+(?:steel\s+)?(?:bolts?|fasteners?|screws?))|(?<=bolts\sare\s)M\s?\d{1,2}\b|(?<=bolts\sof\s)M\s?\d{1,2}\b|(?<=bolt\sis\s)M\s?\d{1,2}\b", re.I)
 _A_SIGN = re.compile(r"[^\w\s.,;:?!()'’\"“”″-]")  # "%", "^", "/", "+", "=", "~": what is left of a sum, a share or a unit that was not read
 _SAFETY = re.compile(r"\b(?:safety\s+factor|factor\s+of\s+safety)(?:\s+(?:of|is|=|at)\s*)?\s*\d+(?:\.\d+)?\b", re.I)
-_VALUE = re.compile(r"\b(?:an?\s+|the\s+)?(?:(?:tension|tensile|bearing|shear)\s+)?(?:strength|modulus|stiffness)\s+(?:of|is|=)?\s*\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)\b|\b\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)(?:\s+in\s+(?:tension|bearing|shear))?\b", re.I)
+_VALUE = re.compile(r"\b(?:an?\s+|the\s+)?(?:(?:tension|tensile|bearing|shear)\s+)?(?:strength|modulus|stiffness)\s+(?:of|is|=)?\s*\d[\d,.]*+\s*(?:[kMG]?Pa|[kM]?si)\b|\b\d[\d,.]*+\s*(?:[kMG]?Pa|[kM]?si)(?:\s+in\s+(?:tension|bearing|shear))?\b", re.I)
 _SAME_SIZE = re.compile(rf"\b(?:the\s+)?(?:same|equal)\s+(?:{_DIMENSION}|loads?|pitch|spacing|holes?|diameter|rows?|layout)\b(?!\s+(?:and|&))", re.I)
 _KEEPS = re.compile(r"\b(?:keep\w*|kept|stay\w*|remain\w*|leav\w+)\b(?:(?![,;.]).)*?\b(?:(?:the\s+)?same|unchanged|untouched|alone|as\s+(?:it|they)\s+(?:is|are|was|were)|as[\s-]is)\b|\bas\s+(?:it|they)\s+(?:is|are|was|were)\b|\bas[\s-]is\b(?!\s+(?:the|our)\b)"
                     r"|\b(?:unchanged|untouched)\b|\b(?:does|do|did|will)(?:\s+not|n['’]t)\s+change\b", re.I)
@@ -1003,7 +1010,7 @@ _GIVES_ONE = re.compile("|".join(rf"(?:{one})" for one in (
     rf"make\s+<p>\s+(?:(?:of|from|in|out\s+of)\s+)?{_THE_NEW}",
     rf"(?:use|try|take)\s+{_THE_NEW}\s+(?:for|as)\s+<p>",
 )), re.I)
-_ONE_VALUE = re.compile(rf"\bE\s*(?:=|is|of)?\s*\d[\d,.]*\s*(?:[kMG]?Pa|[kM]?si)\b|{_VALUE.pattern}|(?:{_LENGTH_OR_LOAD.pattern})(?:\s+(?:thick|wide|long))?", re.I)
+_ONE_VALUE = re.compile(rf"\bE\s*(?:=|is|of)?\s*\d[\d,.]*+\s*(?:[kMG]?Pa|[kM]?si)\b|{_VALUE.pattern}|(?:{_LENGTH_OR_LOAD.pattern})(?:\s+(?:thick|wide|long))?", re.I)
 
 
 def _gives_one(words: str, given: set[str], news: list[str], held: dict[str, str | None]) -> bool:
@@ -1012,6 +1019,8 @@ def _gives_one(words: str, given: set[str], news: list[str], held: dict[str, str
     if not all(re.fullmatch(rf"(?:(?:{_STUFF}|alloy|A?\d{{2,4}}(?:-T\d{{1,4}})?|\d\d-\d(?:PH)?)(?:\s+|$))+", name, re.I) for name in news):
         return False  # "steel hardware", "x3 steel": what is no material's may stand in the name
     for name in sorted(news, key=len, reverse=True):
+        if name.isascii() and words.isascii() and name.lower() not in words.lower():
+            continue
         words = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "<m>", words, flags=re.I)
     words = _ONE_VALUE.sub("<v>", words)
     words = re.sub(rf"(?:(?:the|our)\s+)?{_A_PART}", lambda match: "<p>" if _which(match.group()) in given else match.group(), _CENTRE.sub(" middle plate ", words), flags=re.I)
@@ -1129,6 +1138,8 @@ _OTHERS_STAY = re.compile(rf"(?:^\W*|[,;]\s*|(?<!\bonly)(?<!\bjust)\s+(?=and\b|b
 def _marked(words: str, given: set[str], news: list[str], held: dict[str, str | None]) -> str:
     """Words with each part of `given` as "<p>", each other one of the joint as "<o>", each new material as "<m>" and each value or size as "<v>"."""
     for name in sorted(news, key=len, reverse=True):
+        if name.isascii() and words.isascii() and name.lower() not in words.lower():
+            continue
         words = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "<m>", words, flags=re.I)
     words = _ONE_VALUE.sub("<v>", words)
     words = re.sub(rf"(?:(?:the|our)\s+)?{_A_PART}", lambda match: {True: "<p>", False: "<o>", None: match.group()}[part in given if (part := _which(match.group())) else None], _CENTRE.sub(" middle plate ", words), flags=re.I)
@@ -1245,8 +1256,8 @@ _ALSO_ASKED = frozenset("why before after there that not still so then happen ha
 _ALL_OR_IT = re.compile(rf"{_EVERY.pattern}|\b(?:it|they|them|these|those|ones?)\s+(?:(?:is|are|be|now|all|to|of|from|in|as)\s+)*(?:the|our)\b", re.I)
 _ALSO_SAID = frozenset("use bring reduce reduces reduced increase increases increased drop drops lower raise raises cut should compare set go goes pull pulls pulled see sees we i".split())
 _EACH_OF_IT = re.compile(rf"\b(?:each|every|both|all)\s+(?:(?:of\s+)?(?:the|our)\s+)?(?={_A_PART})", re.I)
-_SEVERAL_VALUES = re.compile(r"(?<![\w.])(?:\d+(?:\.\d+)?\s*(?:,|\band\b|\bor\b)\s*(?:(?:and|or)\s+)?)+(?=\d+(?:\.\d+)?\s*(?:[kMG]?Pa|[kM]?si)\b)", re.I)  # "70, 72 and " of "70, 72 and 74 GPa"
-_SEVERAL_SIZES = re.compile(r"(?<![\w.])(?<!\b[A-Z]\s)(?<!\d\s)(?:\d+(?:\.\d+)?\s*,\s*)*\d+(?:\.\d+)?\s*,?\s*\bor\s+(?=\d+(?:\.\d+)?\s*(?:mm|cm|in\b|inch|k?N\b|lbf?\b|bolts?|rows?|holes?))", re.I)  # "5, 6 or " of "5, 6 or 8 mm", and not "36, 5 mm"
+_SEVERAL_VALUES = re.compile(r"(?<![\w.])(?:\d+(?:\.\d+)?\s*(?:,|\band\b|\bor\b)\s*(?:(?:and|or)\s+)?){1,60}(?=\d+(?:\.\d+)?\s*(?:[kMG]?Pa|[kM]?si)\b)", re.I)  # "70, 72 and " of "70, 72 and 74 GPa"
+_SEVERAL_SIZES = re.compile(r"(?<![\w.])(?<!\b[A-Z]\s)(?<!\d\s)(?:\d+(?:\.\d+)?\s*,\s*){0,60}\d+(?:\.\d+)?\s*,?\s*\bor\s+(?=\d+(?:\.\d+)?\s*(?:mm|cm|in\b|inch|k?N\b|lbf?\b|bolts?|rows?|holes?))", re.I)  # "5, 6 or " of "5, 6 or 8 mm", and not "36, 5 mm"
 _LIST_MARK = re.compile(r"(?:^|(?<=[.?!;\n]))\s*\(?\d\s*\)")  # "2) What fails first?"
 _IS_A_RATIO = re.compile(r"\b(?:margins?|ratios?|[ew]\s?/\s?d)\b", re.I)
 _ANOTHERS = re.compile(r"\bthe\s+other\s+(?=\w)", re.I)  # "from the other joint" is not of both plates
@@ -1289,7 +1300,7 @@ def _by_place(sentence: str, table: dict[str, Any]) -> ByPlace:
 
     def take(start: int, stop: int, of: tuple[str, ...]) -> None:
         if of in _AT_A_PLACE and not any(start < b and a < stop for a, b, _ in found):
-            position = _POSITION.search(sentence[:start])
+            position = ends_at(_POSITION, sentence, start)
             if position and position.lastgroup and of != (position.lastgroup,) and position.lastgroup in of:
                 of = (position.lastgroup,)
             if position and of != (position.lastgroup,):
@@ -1304,8 +1315,8 @@ def _by_place(sentence: str, table: dict[str, Any]) -> ByPlace:
         take(*match.span(), tuple(part for part, held in names.items() if word in {_one_of(each) for each in a_part.findall(held)}))
     for start, stop in material_words._unplaced(sentence, frozenset()):
         ahead, after = sentence[:start], sentence[stop:]
-        own = f"{material_words._SENTENCE.split(ahead)[-1]} {material_words._SENTENCE.split(after, maxsplit=1)[0]}"
-        if re.search(r"\b(?:the|our|this|that)\s+$", ahead, re.I) and not material_words._TAKES.search(ahead) and (not material_words.parts_of(own) or _SUBJECT.match(after) and re.search(r"(?:^|[,;:.?!]|\band|\bbut|\bwhile)\s*(?:the|our|this|that)\s+$", ahead, re.I)):
+        own = f"{sentence[last_end(material_words._SENTENCE, sentence, start):start]} {sentence[stop:next_start(material_words._SENTENCE, sentence, stop)]}"
+        if re.search(r"\b(?:the|our|this|that)\s+$", ahead, re.I) and not material_words.takes(sentence, start) and (not material_words.parts_of(own) or _SUBJECT.match(after) and re.search(r"(?:^|[,;:.?!]|\band|\bbut|\bwhile)\s*(?:the|our|this|that)\s+$", ahead, re.I)):
             take(start, stop, tuple(part for part, held in names.items() if material_words.is_named(sentence[start:stop], held)))
     text, at, spans, swaps = "", 0, [], []
     for start, stop, of in sorted(found):
@@ -1343,7 +1354,7 @@ _A_SIZE_THEN_A_SLASH = re.compile(r"(?<=\d)(\s*(?:mm|cm|in|inch(?:es)?)(?:\s+(?:
 _OLD = r"(?<![\w.,/-])\d+(?:\.\d+)?(?:\s*(?:mm|cm|in|N|kN|lbf?)(?:\s*/\s*(?:mm|in))?\b)?"
 # a number with no unit after it
 _NO_UNIT = r"(?![\w/]|[.,]\d|\s*-?\s*(?:mm|cm|m|in|inch(?:es)?|ft|mils?|k?N|MN|lbf?|kips?|[kMG]?Pa|[kM]?si|\d)\b|\s*[\"″])"
-_NEXT = r"(?P<new>\d[\d,]*(?:\.\d+)?)(?P<unit>\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?|kips?|[kMG]?Pa|[kM]?si|\"|″)(?:\s*/\s*(?:mm|in|m|ft)\b)?(?!\w)|\s+(?:rows?|bolts?|fasteners?|rivets?|columns?|holes?)\b)?"
+_NEXT = r"(?P<new>(?<!\d)\d[\d,]*+(?:\.\d++)?)(?P<unit>\s*-?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|mils?|k?N|MN|lbf?|kips?|[kMG]?Pa|[kM]?si|\"|″)(?:\s*/\s*(?:mm|in|m|ft)\b)?(?!\w)|\s+(?:rows?|bolts?|fasteners?|rivets?|columns?|holes?)\b)?"
 _THEN_THE_NEW = re.compile(rf"(?:(?:\b(?:up|down)\s+)?\bfrom\s+{_OLD}\s+(?:(?:up|down|over)\s+)?to\s+|(?<=goes\s){_OLD}\s+to\s+|{_OLD}\s*(?:-+>|=>|→)\s*|\bnot\s+{_OLD}\s*,?\s+but\s+)(?={_NEXT})", re.I)
 _AFTER_THE_NEW = re.compile(rf"{_NEXT}(?P<old>\s*,?\s*\(?\s*(?:(?:and\s+)?not|instead\s+of|rather\s+than|(?:up|down)\s+from|in\s+place\s+of)\s+{_OLD}{_NO_UNIT}(?!\s+(?:to|but)\b)(?:\s*\))?)", re.I)
 _A_NUMBER = re.compile(r"(?P<n>(?<![\w.,/-])\d+(?:\.\d+)?)(?:\s*(?:mm|cm|in|N|kN|lbf?)(?:\s*/\s*(?:mm|in))?\b)?(?![\w/-]|[.,]\d|\s+\d)")
@@ -1369,9 +1380,9 @@ def _without_old_values(text: str, used: frozenset[float], held: frozenset[float
     text = _AFTER_THE_NEW.sub(lambda match: match.group()[:match.start("old") - match.start()] + " " * len(match["old"]) if is_new(match) else match.group(), text)
     for match in reversed(list(_A_NUMBER.finditer(text))):
         ahead = text[:match.start()]
-        said, then = _IT_WAS.search(ahead), _AS_BEFORE.match(text, match.end())
+        said, then = ends_at(_IT_WAS, text, match.start()), _AS_BEFORE.match(text, match.end())
         stood = float(match["n"]) in held or float(match["n"]) <= 12 and (said or then) and material_words._SIZED.search(text)  # "5 mm, it was 6", where it is 7
-        if stood and not re.search(r"\b[A-Z]{1,2}\s$|\d\s$", ahead) and (said or then or not _MADE_OF.search(ahead) and not re.match(rf"\s+{_PLATES}\b", text[match.end():], re.I)):
+        if stood and not re.search(r"\b[A-Z]{1,2}\s$|\d\s$", ahead[-4:]) and (said or then or not ends_at(_MADE_OF, text, match.start()) and not re.match(rf"\s+{_PLATES}\b", text[match.end():], re.I)):
             start, stop = said.start() if said else match.start(), then.end() if then else match.end()
             text = text[:start] + " " * (stop - start) + text[stop:]
     return text
@@ -1485,6 +1496,7 @@ def _more_said(by: ByPlace, table: dict[str, Any], entries: list[dict[str, Any]]
                 its_name = str(((table.get(_KEYS[part][0]) or {}).get(_KEYS[part][1]) if _KEYS[part][1] else table.get("bolt") or {}).get("name") or "")
                 out.append(Alike((part,), None, next((each for each in quotes if renamed(its_name, each)), f"{quotes[0]} (another)"), (0, 0), False))
 
+    in_sentence: dict[int, set[str]] = {}  # the parts each sentence speaks of, read once
     for start, stop, n in pieces:
         text, as_said = by.text[start:stop], whole_text[start:stop]
         whole = [piece for piece in pieces if piece[2] == n]
@@ -1504,7 +1516,9 @@ def _more_said(by: ByPlace, table: dict[str, Any], entries: list[dict[str, Any]]
             continue  # another part's new material, which is asked about there
         tie = _A_TIE.search(text) if mine and "bolt" not in mine else None
         touched = _plates_or_bolts([entry["path"] for entry in entries]) - {"bolt"}
-        near = {part for a, b, m in pieces if m == n for part in _plates_and_bolts(by.text[a:b])} | touched
+        if n not in in_sentence:
+            in_sentence[n] = {part for a, b, m in pieces if m == n for part in _plates_and_bolts(by.text[a:b])}
+        near = in_sentence[n] | touched
         if tie and (made := tuple(sorted(near - set(mine) - {"bolt"})) or (tuple(touched) if len(touched) < len(mine) else ())):
             if not _same_values(table):
                 ask(made, as_said)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import re
+from math import isfinite
 from collections.abc import Iterable, Iterator
 from typing import Any
 
@@ -26,6 +27,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from . import bolted_words as words
 from .bolted_words import NOT_USED, Written, _alike, _clause, _of, _places, _quoted, _shown, _spans, written_in
+from .message_text import LIST_REACH, REACH, ends_at, found_in
 
 # ------------------------------------------------------------------------------------------------------------- what a value is said to be
 
@@ -529,7 +531,7 @@ def rare_values(entries: list[dict[str, Any]], sentence: str, whole: bool, held:
 
 # ------------------------------------------------------------------------------------------------------------------ values nothing used
 
-_INTERVAL = re.compile(r"(?:[\d.]+\s*[A-Za-z]*\s*[<≤>≥]=?\s*)?\b[A-Za-z]\s*[<≤>≥]=?\s*[\d.]+\s*[A-Za-z]*")  # "0 < x < 70 mm" says where, not what
+_INTERVAL = re.compile(r"(?:(?<![\d.])[\d.]++\s*[A-Za-z]*\s*[<≤>≥]=?\s*)?\b[A-Za-z]\s*[<≤>≥]=?\s*[\d.]+\s*[A-Za-z]*")  # "0 < x < 70 mm" says where, not what
 
 
 def _ends(steps: Any) -> list[float]:
@@ -567,10 +569,10 @@ _COUNT_KEYS = ("count", "divisions", "plies", "plies_per_step", "load_in_plies",
 def _counts_parts(p: Written, sentence: str) -> bool:
     """Whether the words beside a bare number make it a count of parts, a label or one of a list. Only a whole number counts parts: one and a half is no number of loads,
     strengths or steps. So many design loads are a multiple of the load, and no count of it (amendment 50)."""
-    head, tail = sentence[:p.start], sentence[p.stop:]
-    if abs(p.bare - round(p.bare)) > 1e-9:
-        return bool(_PART_SIZES.match(tail) or _NUMBERED.search(head))
-    return bool(_COUNTED.match(tail) or _TOLD_APART.match(tail) and not _HELD.search(head) or _THE_SEVERAL.search(head) and _SEVERAL.match(tail) or _LABELLED.search(head) or _IN_A_LIST.search(head) and not _ON_THE_LOAD.match(tail)
+    tail = sentence[p.stop:]
+    if not isfinite(p.bare) or abs(p.bare - round(p.bare)) > 1e-9:  # hundreds of digits in a row are no count
+        return bool(_PART_SIZES.match(tail) or ends_at(_NUMBERED, sentence, p.start))
+    return bool(_COUNTED.match(tail) or _TOLD_APART.match(tail) and not ends_at(_HELD, sentence, p.start) or ends_at(_THE_SEVERAL, sentence, p.start) and _SEVERAL.match(tail) or not sentence[max(0, p.start - REACH):p.start].rstrip()[-1:].isdigit() and ends_at(_LABELLED, sentence, p.start, LIST_REACH) or ends_at(_IN_A_LIST, sentence, p.start) and not _ON_THE_LOAD.match(tail)
                 or re.match(r"(?:st|nd|rd|th|[a-wyz])\b", tail))
 
 
@@ -601,7 +603,7 @@ def _of_bonds(sentence: str, questions: Iterable[str], factor: float | None) -> 
     def takes(path: str, p: Written) -> bool:
         if p.start in named:
             return path == "safety.factor"
-        if path == "safety.factor" and beside_the_factor and not _THE_FACTOR.search(sentence[:p.start]):
+        if path == "safety.factor" and beside_the_factor and not ends_at(_THE_FACTOR, sentence, p.start):
             return False  # "Shock multiplies the load by 1.5" beside a factor of safety of 1.5 is a second one, and not that one said again
         return path.rpartition(".")[2] not in _COUNT_KEYS or not p.quantity and bool(_COUNTED.match(tail := sentence[p.stop:]) or re.match(r"\s*(?:x|×)\s*\d", tail) or re.search(rf"\b{_COUNTS}\s*(?:is|are|=|:|of|into)?\s*$", sentence[:p.start], re.I))
 
@@ -628,12 +630,12 @@ def _is_a_size(sentence: str, p: Written) -> bool:
     a value the plan states, and one put aside first would leave that value free to stand for another number. The size stands on the number's own line: a new line may open
     a new sentence."""
     head, tail = sentence[:p.start].rpartition("\n")[2], sentence[p.stop:].partition("\n")[0]
-    if p.quantity == "" and p.bare < 1 and (near := _RATIO.search(head)) and not _MARGIN_SAID.search(near[0] + " | " + tail[:30]):
+    if p.quantity == "" and p.bare < 1 and (near := ends_at(_RATIO, head, len(head))) and not _MARGIN_SAID.search(near[0] + " | " + tail[:30]):
         return True
-    if p.quantity == "" and _SIZE_CHANGED.search(head):
+    if p.quantity == "" and ends_at(_SIZE_CHANGED, head, len(head)):
         return True
     if p.quantity == "" and p.bare == 0.5 and re.match(r"half|1\s*/\s*2|½", sentence[p.start:p.stop], re.I):
-        return bool(_HALF_A_SIZE.match(tail) or _BY_SYMMETRY.search(_clause(sentence, p).text) or _SIZE_HALVED.search(head) or _A_SIDE.search(head) and not re.match(rf"[^.;?!]*{words._OF_STRENGTH.pattern}|[^.;?!]*\b(?:loads?|limits?|capacity|force)\b", tail, re.I))
+        return bool(_HALF_A_SIZE.match(tail) or _BY_SYMMETRY.search(_clause(sentence, p).text) or ends_at(_SIZE_HALVED, head, len(head)) or ends_at(_A_SIDE, head, len(head)) and not re.match(rf"[^.;?!]*{words._OF_STRENGTH.pattern}|[^.;?!]*\b(?:loads?|limits?|capacity|force)\b", tail, re.I))
     if (p.bare <= 1 or p.quantity == "share" and p.bare < 100) and _OF_A_SIZE.match(tail) or p.bare == 2 and re.fullmatch(r"twice|double|two\s+times", sentence[p.start:p.stop], re.I) and _OF_A_SIZE.match(tail):
         return True
     return False
@@ -646,12 +648,12 @@ _OF_THE_LOAD_SAID = re.compile(r"\b(?:margins?|reserves?|overload|utili[sz]ation
 def _lowers_a_strength(sentence: str, p: Written) -> bool:
     """Whether a number nothing used may be put on a strength or another value of the joint, and not on the load: "the strength is reduced by 20 %", "it keeps 80 % when wet".
     A factor of safety stated later does not settle that, since the value would stay as high as it was. In doubt it is taken as put on the value, which asks for more."""
-    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
-    if words._OF_STRENGTH.search(part):
-        return p.bare > 0 or not words._NAMED.search(part)
-    head, tail = sentence[:p.start], sentence[p.stop:]
+    part = words.part_of(sentence, p.start)
+    if found_in(words._OF_STRENGTH, part):
+        return p.bare > 0 or not found_in(words._NAMED, part)
+    tail = sentence[p.stop:]
     below = 0 < p.bare < (100 if p.quantity == "share" else 1)
-    return below and not (words._ADDED.match(tail) or words._ADDED_BEFORE.search(head) or words._SPARE.match(tail) or _OF_THE_LOAD_SAID.search(part))
+    return below and not (words._ADDED.match(tail) or ends_at(words._ADDED_BEFORE, sentence, p.start) or words._SPARE.match(tail) or found_in(_OF_THE_LOAD_SAID, part))
 
 
 _PUTS_ON = re.compile(r"\b(?:factor\w*|safety|loads?|loaded|strengths?|strong\w*|weak\w*|margins?|reserves?|times|twice|double\w*|triple\w*|halv\w*|half|rais\w*|lower\w*|increas\w*|decreas\w*|reduc\w*|multipl\w*|"
@@ -666,14 +668,14 @@ def _part_of_a_name(sentence: str, p: Written) -> bool:
         return False
     at = sentence.find(digits, p.start)
     after = sentence[at + len(digits):]
-    if (head := re.search(r"(?<![\w.])[A-Za-zνητσαγλ]{1,3}_?\Z", sentence[:at])) and (rest := re.match(r"[A-Za-z]{0,3}(?!\w)", after)):
+    if (head := re.search(r"(?<![\w.])[A-Za-zνητσαγλ]{1,3}_?\Z", sentence[max(0, at - 5):at])) and (rest := re.match(r"[A-Za-z]{0,3}(?!\w)", after)):
         name = head[0] + digits + rest[0]
         return not re.fullmatch(r"(?:x|sf|fs|fos|lf|kf|kt|kdf)", head[0].strip("_"), re.I) and bool(re.search(rf"(?<!\w){re.escape(name)}\s*=", sentence))
     line = sentence[:at].rpartition("\n")[2]
     if not line.strip() and re.match(r"[.)]\s+[A-Z]", after):  # an item's number stands with the one before it or after it, each at the start of a line
         return any(re.search(rf"(?:^|\n)\s*{int(digits) + step}[.)]\s", sentence) for step in (-1, 1))
-    part = next((m[0] for m in words._PARTS.finditer(sentence) if m.start() <= p.start < m.end()), "")
-    return bool(_LISTED_BY.search(sentence[:at])) and re.match(r"(?!\.\d|\s*[x×*%])", after) is not None and not _PUTS_ON.search(part)
+    part = words.part_of(sentence, p.start)
+    return bool(ends_at(_LISTED_BY, sentence, at)) and re.match(r"(?!\.\d|\s*[x×*%])", after) is not None and not found_in(_PUTS_ON, part)
 
 
 def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, Any]], questions: Iterable[str], held: Any, factor: float | None, tried: str | None, listed: Iterable[float] = (), counted: Iterable[str] = ()) -> list[tuple[Written, str]]:
@@ -686,7 +688,7 @@ def factors_left(sentence: str, raw: list[dict[str, Any]], kept: list[dict[str, 
     for place, reason in words.left_over(sentence, raw, kept, held, factor, tried, _of_bonds(sentence, questions, factor), frozenset(counted)):
         if place.quantity not in ("", "share"):
             continue
-        if place.bare and place.start not in named and (_is_a_size(sentence, place) or reason != words.NO_FACTOR and (_in_a_list(sentence, place, listed) or _OTHER_UNIT.match(sentence[place.stop:]) or _A_LETTER.search(sentence[:place.start]))):
+        if place.bare and place.start not in named and (_is_a_size(sentence, place) or reason != words.NO_FACTOR and (_in_a_list(sentence, place, listed) or _OTHER_UNIT.match(sentence[place.stop:]) or ends_at(_A_LETTER, sentence, place.start))):
             continue
         if place.start not in named and _part_of_a_name(sentence, place):
             continue
@@ -711,7 +713,7 @@ def _as_read(text: str) -> str:
 
 def _in_a_list(sentence: str, place: Written, listed: Iterable[float]) -> bool:
     """Whether a bare number is one of a list whose last one has the unit ("at 20, 30 and 40 mm") and the plan states it."""
-    return bool((row := words._LIST_ON.match(sentence[place.stop:])) and words._UNIT.match(sentence, place.stop + row.end())) and any(_alike(place.bare, value) for value in listed)
+    return any(_alike(place.bare, value) for value in listed) and bool((row := words._LIST_ON.match(sentence[place.stop:])) and words._UNIT.match(sentence, place.stop + row.end()))
 
 
 def _values_unused(sentence: str, steps: list[dict[str, Any]], held: Any, listed: Iterable[str]) -> list[str]:
