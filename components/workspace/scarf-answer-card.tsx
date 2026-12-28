@@ -61,7 +61,7 @@ export function ScarfCompareCard({ compared, worked, old, read = [], beside = fa
 /** A new statement's values before anything is worked with them, the laminate's beside the patch's, with the one yes that works them (ADR-0243 amendment 8). No load, length or
  * comparison is here: the server gives none before the yes. `onYes` is left out once something was said after it. */
 export function ScarfConfirm({ table, seen, steps, left, again, onYes }: { table: ScarfTable; seen: ScarfShown; steps: PlanStep[]; left: UnreadLine[]; again?: boolean; onYes?: () => void }) {
-  const compared = steps.filter((s) => s.tool === "compare").map((s) => s.change as { path: string; values: { value: unknown; unit?: string | null }[] }), check = scarfCheck(table, seen, compared);
+  const compared = steps.filter((s) => s.tool === "compare").map((s) => s.change as { path: string; values: { value: unknown; unit?: string | null }[] }), check = scarfCheck(table, seen, compared, steps.flatMap((s) => (s.tool === "describe" ? (s.change as { stated?: { path?: string; worked?: string }[] }).stated ?? [] : [])));
   return (
     <div className="ac-ask" data-testid="scarf-confirm">
       <p>{again ? CONFIRM_HOW : CONFIRM}</p>

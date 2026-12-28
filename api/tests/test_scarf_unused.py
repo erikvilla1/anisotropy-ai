@@ -1,6 +1,7 @@
 """Every number of a message about a scarf is found in a value its plan uses, or is named (ADR-0243 amendment 6): a strength the message lowers and the plan does
 not reads high, whatever words lower it. The model is played by plans written here: nothing calls one."""
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -8,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from anisotropy_api import scarf_planner as sp
-from anisotropy_api.scarf_unused import _kind
+from anisotropy_api.assistant import Reading
+from anisotropy_api.scarf_unused import _kind, only_lowers
 
 from test_scarf_planner import ALIKE, ALIKE_VALUES, PLY, PLY_SAID, plan, said, step
 
@@ -339,3 +341,168 @@ def test_a_word_that_is_no_part_of_the_change_names_the_old_number_wherever_it_s
     for gap in range(len(pieces) + 1):
         said_so = " ".join([*pieces[:gap], "fribbled", *pieces[gap:]]).replace("_", " ") + "."
         assert any(old in quote for quote in left(said_so, PLATE_700)), said_so
+
+
+class Tries:
+    """A model that answers with the next of the plans given, None for no answer, and keeps the reasons it is given back."""
+
+    def __init__(self, *raws):
+        self.raws, self.reasons = list(raws), []
+
+    def plan(self, view, schema, system=None):
+        self.reasons.append(next((part["reasons"] for part in view.values() if isinstance(part, dict) and "reasons" in part), None))
+        return Reading(self.raws.pop(0), "model", "none")
+
+
+def raw_of(value: str | None, words: str) -> dict:
+    stated = [said(e["path"], value or e["value"], e["unit"] if not value else "") if e["path"] == LAMINATE else said("scarf.slope", "20") if e["path"] == "scarf.slope" else e for e in ALIKE_VALUES]
+    return plan(step("describe", SCARF.partition(",")[0], stated, True), step("answer", ASK, question=ASK, asks="strength"))
+
+
+def tried(words: str, *values, table: dict | None = None):
+    who = Tries(*[raw if raw is None or isinstance(raw, dict) else raw_of(raw or None, words) for raw in values])
+    return sp.make_scarf_plan(who, f"{SCARF} {words} {ASK}", table or {}, []), who.reasons
+
+
+@pytest.mark.parametrize("words, working", [one for one in LOWERED if not one[0].startswith("Divide")])
+def test_a_plan_that_leaves_a_lowered_strength_as_it_was_is_asked_for_once_more(words, working):
+    made, reasons = tried(words, "", working)
+    assert made.state == "proposed" and not made.unread and len(reasons) == 2 and "worked in" in reasons[1][0] and not re.search(r"400|1200", reasons[1][0])
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(1200, rel=1e-3)
+
+
+@pytest.mark.parametrize("second", ["", None, plan(), plan(step("answer", "no words of it", question=ASK, asks="strength"))])
+def test_where_the_second_plan_is_no_better_the_first_stands_with_the_words_named(second):
+    words = LOWERED[1][0]
+    made, reasons = tried(words, "", second)
+    assert made.state == "proposed" and len(reasons) == 2 and len(made.unread) == 1 and made.unread[0]["quote"] in words
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(1500, rel=1e-3)
+
+
+@pytest.mark.parametrize("words", ["The laminate's strength is 20 % higher when it is cold.", "The laminate's modulus is reduced by 20 %.",
+                                   "Divide the laminate's strength by 1.25.", "A strength of 80 MPa was found on another film."])
+def test_only_a_strength_said_to_be_lower_is_asked_for_again(words):
+    """Were the words read wrongly, a plan that raised a strength as it was told to would read the load too high."""
+    made, reasons = tried(words, "")
+    assert made.state == "proposed" and reasons == [None] and made.unread
+
+
+def test_a_plan_with_the_lowered_strength_in_it_is_asked_for_once():
+    made, reasons = tried(*LOWERED[3])
+    assert made.state == "proposed" and reasons == [None] and not made.unread
+
+
+TWO = "A 2.5 mm skin of 57 GPa and 560 MPa has a patch of 3 mm, 74 GPa and 395 MPa, a flush scarf of 45 to 1. The adhesive is 0.21 mm thick, with a shear modulus of 610 MPa, 37 MPa in shear and a plastic strain of 0.4."
+
+
+def two(strength: str = "395", unit: str = "MPa", **others: str) -> dict:
+    stated = {"laminate.thickness": ("2.5", "mm"), "laminate.modulus": ("57", "GPa"), "laminate.tension_strength": ("560", "MPa"), "patch.thickness": ("3", "mm"), "patch.modulus": ("74", "GPa"),
+              "patch.tension_strength": (strength, unit), "scarf.slope": ("45", ""), "adhesive.thickness": ("0.21", "mm"), "adhesive.shear_modulus": ("610", "MPa"),
+              "adhesive.shear_strength": ("37", "MPa"), "adhesive.plastic_strain": ("0.4", "")} | {path.replace("__", "."): (value, "") for path, value in others.items()}
+    return plan(step("describe", TWO.partition(",")[0], [said(path, value, u) for path, (value, u) in stated.items()], True), step("answer", ASK, question=ASK, asks="strength"))
+
+
+def second_of(words: str, raw: dict):
+    who = Tries(two(), raw)
+    made = sp.make_scarf_plan(who, f"{TWO} {words} {ASK}", {}, [])
+    assert made.state == "proposed" and len(who.reasons) == 2, who.reasons
+    return sp.worked({}, made.steps)["report"]["strength"]["load"], named(made)
+
+
+BY_15 = "Reduce the patch's strength by 15 % for hot and wet."
+
+
+@pytest.mark.parametrize("words, raw", [
+    (BY_15, two("= 395 MPa / (1 - 15 %)", "")), (BY_15, two("= 395 MPa * (1 + 15 %)", "")), ("Knock the patch's strength down to 85 %.", two("= 560 MPa * 85 %", "")),
+    (BY_15, two(laminate__tension_strength="= 560 MPa * (1 - 15 %)")), (BY_15, two("= 395 MPa * (1 - 15 %)", "", scarf__slope="= 45 * (1 - 15 %)")),
+    (BY_15, plan(question="Is the patch's strength 395 MPa or lower?"))])
+def test_a_second_plan_that_does_more_or_other_than_lower_that_strength_is_not_taken(words, raw):
+    """Each stood on its own before, and the first three read 901, 880 and 923 N/mm where the first plan has 766 and 651 is right (the reviewer's cases, VR-1101)."""
+    load, left = second_of(words, raw)
+    assert load == pytest.approx(second_of(words, two())[0]) and len(left) == 1 and left[0] in words
+
+
+@pytest.mark.parametrize("words, working", [(BY_15, "= 395 MPa * (1 - 15 %)"), ("Knock the patch's strength down to 85 %.", "= 395 MPa * 85 %")])
+def test_a_second_plan_that_lowers_that_strength_and_nothing_else_is_taken(words, working):
+    load, left = second_of(words, two(working, ""))
+    assert load == pytest.approx(second_of(words, two())[0] * .85) and not left
+
+
+def test_what_goes_back_leaves_it_open_whether_the_strength_is_lowered_already():
+    who = Tries(two(), two())
+    made = sp.make_scarf_plan(who, f"{TWO} The patch's strength is already knocked down to 85 %. {ASK}", {}, [])
+    assert "Where it says that is done already" in who.reasons[1][0] and made.state == "proposed" and len(named(made)) == 1
+
+
+@pytest.mark.parametrize("words, raw, right", [
+    ("The adhesive's shear strength drops by 40 % when wet.", two(adhesive__shear_strength="= 37 MPa * (1 - 40 %)"), None),
+    ("The patch's strength is reduced by 60 MPa.", two("= 395 MPa - 60 MPa", ""), 335 / 395)])
+def test_a_lowered_adhesive_and_an_amount_taken_off_are_taken(words, raw, right):
+    """Two kinds of right second plan the reviewer's second look found refused, or not asked for."""
+    load, left = second_of(words, raw)
+    assert not left and load == pytest.approx(second_of(words, two())[0] * (right or 1))
+
+
+def test_an_amount_taken_off_is_not_the_strength():
+    words = "The patch's strength is reduced by 60 MPa."
+    load, left = second_of(words, two("60", "MPa"))
+    assert load == pytest.approx(second_of(words, two())[0]) and left == [words.rstrip(".")]
+
+
+EACH = two("= 395 MPa * (1 - 15 %)", "", laminate__tension_strength="= 560 MPa * (1 - 15 %)")
+
+
+@pytest.mark.parametrize("sides", ["Both laminates lose", "The laminates lose", "The skins lose", "Both plates lose", "The adherends lose", "Both parts lose"])
+def test_a_lowering_of_both_sides_worked_into_one_is_named(sides):
+    words, one = f"{sides} 15 % of their strength.", two(laminate__tension_strength="= 560 MPa * (1 - 15 %)")
+    checked = sp.check_scarf_plan(one, f"{TWO} {words} {ASK}", {}, shows=True)
+    assert checked.ok and named(checked) == [words.rstrip(".")]
+    assert second_of(words, one)[1] == [words.rstrip(".")]
+    load, left = second_of(words, EACH)
+    assert not left and load == pytest.approx(.85 * second_of(words, two())[0])
+
+
+def test_a_patch_lowered_beside_values_stated_for_both_sides_is_taken():
+    """The values said of both sides become the patch's own, equal ones, and are no change."""
+    given = "The laminate is 2.5 mm thick, 57 GPa and 560 MPa in tension, and the patch is the same. The scarf is 45 to 1. The adhesive is 0.21 mm thick, with a shear modulus of 610 MPa and a shear strength of 37 MPa."
+    words = "Reduce the patch's strength by 15 %."
+    sentence = f"{given} {words} {ASK}"
+    both = [said("both.thickness", "2.5", "mm"), said("both.modulus", "57", "GPa"), said("both.tension_strength", "560", "MPa"), said("scarf.slope", "45"), said("adhesive.thickness", "0.21", "mm"),
+            said("adhesive.shear_modulus", "610", "MPa"), said("adhesive.shear_strength", "37", "MPa")]
+    first = plan(step("describe", given.partition(",")[0], both, True), step("answer", ASK, question=ASK, asks="strength"))
+    second = copy.deepcopy(first)
+    second["steps"][0]["args"]["stated"].append(said("patch.tension_strength", "= 560 MPa * (1 - 15 %)"))
+    model = Tries(first, second)
+    made = sp.make_scarf_plan(model, sentence, {}, [])
+    assert made.state == "proposed" and len(model.reasons) == 2
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(0.85 * 1400, rel=1e-3)
+
+
+def test_a_thickness_of_the_patchs_own_is_told_from_the_cuts():
+    whole = {"units": "mm-MPa", "laminate": {"thickness": 6.0, "modulus": 57000.0, "tension_strength": 560.0}, "scarf": {"slope": 45.0, "depth": 2.0}}
+    own = {**whole, "patch": {"thickness": 6.0, "modulus": 57000.0, "tension_strength": 476.0}}
+    needs = {"patch.tension_strength": [476.0]}
+    assert only_lowers(whole, {**own, "both": ["thickness"]}, needs) and not only_lowers(whole, own, needs)
+
+
+SWAPPED = two("= 560 MPa * (1 - 15 %)", "", laminate__tension_strength="= 395 MPa * (1 - 15 %)")
+UNTOLD = TWO.replace("57 GPa and 560 MPa has", "57 GPa has").replace("74 GPa and 395 MPa", "74 GPa") + " The strengths are 560 MPa and 395 MPa."
+
+
+@pytest.mark.parametrize("given, words, raw", [
+    (TWO, "Both laminates lose 15 % of their strength.", SWAPPED),  # the wrong way round
+    (UNTOLD, "Both laminates lose 15 % of their strength.", EACH),  # nothing says which is which, lowered or not
+])
+def test_two_strengths_lowered_by_one_number_are_still_asked_of(given, words, raw):
+    raw = copy.deepcopy(raw)
+    raw["steps"][0]["quote"] = given.partition(",")[0]
+    checked = sp.check_scarf_plan(raw, f"{given} {words} {ASK}", {}, shows=True)
+    assert not checked.ok and checked.asking
+
+
+@pytest.mark.parametrize("words", ["The patch's strength falls by 60 MPa.", "The patch's strength is 60 MPa lower when wet.", "Take 60 MPa off the patch's strength.", "The patch's strength loses 60 MPa.",
+                                   "The patch loses 60 MPa of its strength."])
+def test_an_amount_taken_off_is_read_in_other_words(words):
+    load, left = second_of(words, two("= 395 MPa - 60 MPa", ""))
+    assert not left and load == pytest.approx(335 / 395 * second_of(words, two())[0])
+    assert second_of(words, two("60", "MPa"))[1] == [words.rstrip(".")]
