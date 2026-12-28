@@ -59,7 +59,9 @@ def choices() -> dict:
             continue
         if record.ply_thickness_m and record.density_kg_per_m3 and record.lamina.strengths is not None:
             materials.append({"id": material_id, "name": record.name, "bases": ["mean", *([bases[material_id]] if material_id in bases else [])]})
-    return {"example": tomllib.loads(EXAMPLE.read_text(encoding="utf-8")), "materials": materials, "cores": cores}
+    # every material of the library by name, so a page that only names one (the part's tree and its report) never shows its id
+    names = {d["material_id"]: d["name"] for d in list_datasets()}
+    return {"example": tomllib.loads(EXAMPLE.read_text(encoding="utf-8")), "materials": materials, "cores": cores, "names": names}
 
 
 def text() -> str:

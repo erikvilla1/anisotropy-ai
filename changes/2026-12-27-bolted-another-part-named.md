@@ -1,0 +1,1 @@
+Fixed: where a message gives one plate of a bolted joint a new material and names another part beside it ("swap the middle plate and the hardware for 2024 aluminium"), the other parts are asked about, and no longer keep their old strengths unasked (ADR-0236 amendment 20).

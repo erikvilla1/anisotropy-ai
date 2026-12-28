@@ -3,6 +3,7 @@
 /** What makes a joint stronger (ADR-0236 amendment 1, ADR-0238 amendment 4): the words, a bar for each input from the least to the most its
  * changes bring, with the joint as it is a line through them all, and every trial in a table. The numbers are the engine's. */
 
+import type { Checks } from "@/lib/load-stands";
 import { useState, type ReactNode } from "react";
 import { improveView, type Improved, type ImproveView } from "@/lib/improve";
 import { shown } from "@/lib/repair";
@@ -39,7 +40,7 @@ function ImproveBars({ view }: { view: ImproveView }) {
   );
 }
 
-export function ImproveCard({ found, under, check, bonded, method, folds = [], old, actions, used }: { found: Improved; under?: string[]; check?: string | null; bonded?: { pushed: boolean; single: boolean }; method: string; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode }) {
+export function ImproveCard({ found, under, check, bonded, method, folds = [], old, actions, used }: { found: Improved; under?: string[]; check?: Pick<Checks, "width" | "strengths"> | null; bonded?: { pushed: boolean; single: boolean; sheared?: boolean }; method: string; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode }) {
   if (found.refused) return <div className="ac-gap" data-testid="improve-gap"><p><strong>What would help could not be worked</strong></p><p>{found.refused}</p></div>;
   const view = improveView(found, under, bonded);
   return <AnswerCard testId="improve-card" answers={[{ lead: view.lead, second: view.second, rest: view.rest, check }]} method={method} old={old} actions={actions} used={used}

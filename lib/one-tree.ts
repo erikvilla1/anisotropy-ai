@@ -74,14 +74,21 @@ function effectOf(step: PlanStep): Effect {
 /** A step's source: the engineer's words when the step quotes them, else the agent that wrote it. */
 const stepSource = (step: PlanStep): { source: RowSource; quote: string | null } => (step.quote ? { source: "said", quote: step.quote } : { source: "agent", quote: null });
 
+/** Two sentences that set one thing, in order: written so that “…” round it reads “the first”, then “the second”. */
+const thenWords = (before: Sources[string] | undefined, now: Sources[string]): Sources[string] => {
+  if (before?.source !== "said" || !before.quote || !now.quote) return now;
+  return before.quote.endsWith(now.quote) ? before : { source: "said", quote: `${before.quote}”, then “${now.quote}` }; // one sentence can take two steps
+};
+
 /** The sources once a plan is approved: each thing a step made takes the step's source; a thing a step only took walls or edges from
- * keeps its own. Things no longer in the setup are dropped by `partTree`, which lists the setup alone. */
+ * keeps its own; a layup whose plies or material a later sentence changed has that sentence after the one that made it. Things no longer in the setup are dropped by `partTree`, which lists the setup alone. */
 export function sourcesAfter(before: Sources, plan: Plan): Sources {
   const after = { ...before };
   for (const step of plan.steps) {
     if (!step.change) continue;
     const from = stepSource(step);
     for (const id of effectOf(step).made) after[id] = from;
+    if (step.change.action === "add_plies" || step.change.action === "change_material") for (const id of effectOf(step).changed) after[id] = thenWords(after[id], from);
     if (step.change.action === "criterion") after.criterion = from;
   }
   return after;

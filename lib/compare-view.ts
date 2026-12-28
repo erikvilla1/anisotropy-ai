@@ -1,13 +1,16 @@
 /** A comparison as the conversation shows it (ADR-0184 amendment 32): the answer in words, the graph over the values compared and a row for
  * each. The joint's and the repair's pages each fill one from their engine's answer; nothing here computes a result (ADR-0001). */
+import type { Checks } from "./load-stands";
 import type { PlotMark, PlotSeries } from "@/components/workspace/card-plot";
 import { shown } from "./repair";
 
 export type CompareView = {
   lead: string; second: string | null; rest: string[]; method: string;
-  /** what the reader is asked to check, right under the lead */ check?: string | null;
+  /** what the reader is asked to check, right under the lead */ check?: Pick<Checks, "width" | "strengths"> | null;
   graph: { title: string; note: string; series: PlotSeries[]; bounds: { x: number; label: string }[]; unit: string; across: string; limit: { value: number; label: string } | null; marks: PlotMark[]; alt: string } | null;
   table: { caption: string; head: string[]; rows: { cells: string[]; own: boolean }[] };
+  /** tables that stand under it, never folded */
+  more?: { caption: string; head: string[]; rows: string[][] }[];
 };
 
 /** "20, 30 and 60" */

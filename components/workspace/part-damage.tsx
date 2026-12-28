@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import { keepUnits } from "@/lib/number-format";
 import {
-  damageAnswer, damageRows, ESTIMATE, lengthShown, limitWords, loadName, loadShown, patchLine, readsHigh, runningShown, said, stateOf, STATE_WORDS, suggestedRows,
+  capital, damageAnswer, damageRows, ESTIMATE, handLine, lengthShown, loadName, loadShown, nearLine, patchLine, readsHigh, said, STATE_WORDS, stateOf, suggestedRows, upTo,
   type DamagedPart, type DamagedStateName, type DamagePatch, type DamageSaid,
 } from "@/lib/part-damage";
 import { readField, type PartField } from "@/lib/part-field";
 import { partDamageField, StudioError, type PartMap } from "@/lib/studio-api";
 import { shown } from "@/lib/wing";
 import { DetailsToggle, useCanvasSlots } from "./canvas-slots";
+import { PartReportButton } from "./part-report";
 import { ToolGroup } from "./stage-tools";
 
 /** A damaged part over the model and on the results card (ADR-0237): which of its states is drawn, the three side by side, and under
@@ -61,8 +62,8 @@ export function DamageTable({ result, said: words }: { result: DamagedPart; said
   );
 }
 
-/** The results card: the load each state carries, and the patch. */
-export function DamageCard({ result, said: words }: { result: DamagedPart; said: DamageSaid }) {
+/** The results card: the load each state carries, and the patch; `before` is what each load was before the last change, struck through. */
+export function DamageCard({ result, said: words, before }: { result: DamagedPart; said: DamageSaid; before?: ReadonlyMap<string, string> }) {
   const slots = useCanvasSlots();
   const repaired = stateOf(result, "repaired");
   return (
@@ -70,24 +71,27 @@ export function DamageCard({ result, said: words }: { result: DamagedPart; said:
       <dl className="part-answer-rows part-repair-rows">
         {result.states.map((s) => (
           <div key={s.is} data-testid="part-damage-card-row" data-row={s.is}><dt>{STATE_WORDS[s.is]}</dt>
-            <dd>{s.is === "repaired" ? "Up to " : ""}{keepUnits(said(loadShown(s.carries, words)))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
+            <dd><Was of={before?.get(s.is)} />{keepUnits(capital(said(upTo(s, loadShown(s.carries, words)))))}{s.ofUndamaged === null || s.is === "undamaged" ? "" : `, ${shown(100 * s.ofUndamaged, 3)} %`}</dd></div>
         ))}
-        {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd>{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
+        {repaired?.adhesive ? <div data-testid="part-damage-card-row" data-row="adhesive"><dt>Adhesive yields at</dt><dd><Was of={before?.get("adhesive")} />{keepUnits(said(loadShown(repaired.adhesive, words)))}</dd></div> : null}
         {result.patch ? <div data-testid="part-damage-card-row" data-row="patch"><dt>Patch</dt><dd>{keepUnits(patchLine(result.patch, words.inches))}</dd></div> : null}
       </dl>
       {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-card-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="cv-answer-note" data-testid="part-damage-card-note">{result.patch ? ESTIMATE : result.noPatch ?? "The loads the part carries, solved with the damage in it."}</p>
-      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div>
     </section>
   );
 }
+
+/** What a load was before the last change, struck through before what it is now. */
+const Was = ({ of }: { of: string | undefined }) => (of ? <><del className="part-was" data-testid="part-damage-was"><span className="sr-only">Before the last change: </span>{keepUnits(of.split(" (")[0])}</del> </> : null);
 
 const angleText = (angle: number) => `${String(angle).replace("-", "−")}°`;
 const WIDTH = 720, SIDE = 58, TOP = 30, TALL = 128, FOOT = 46;
 
 /** The patch cut through its middle: each ply of it as wide as its step, in the colour of its angle, the wall's own plies it was cut from
  * paler beside it, and the adhesive between them. The thickness is drawn larger than the width, and the words under it say by how much. */
-function PatchSection({ result, patch, inches }: { result: DamagedPart; patch: DamagePatch; inches: boolean }) {
+export function PatchSection({ result, patch, inches }: { result: DamagedPart; patch: DamagePatch; inches: boolean }) {
   const total = result.damage.thickness, half = (Math.max(patch.withCover, patch.across) / 2) * 1.12;
   const cover = patch.cover ? patch.cover.angles.length : 0;
   const perCover = patch.plies ? patch.depth / patch.plies : 0; // a cover ply is drawn as thick as the patch's own, on the mean
@@ -146,8 +150,7 @@ function PatchSection({ result, patch, inches }: { result: DamagedPart; patch: D
 /** Everything the answer holds, under Details: the states side by side, what gives in each, the patch cut through its middle with its
  * steps, the check by hand, and what the numbers rest on and leave out. */
 export function DamageDetails({ result, map, said: words }: { result: DamagedPart; map: PartMap; said: DamageSaid }) {
-  const answer = damageAnswer(result, map, words), patch = result.patch, repaired = stateOf(result, "repaired");
-  const running = (perMm: number | null) => (perMm === null ? "–" : said(runningShown(perMm, result.there.bending, words.inches)));
+  const answer = damageAnswer(result, map, words), patch = result.patch, near = nearLine(result, words), hand = handLine(result, words);
   return (
     <div className="part-design-details part-damage-details">
       <section className="studio-panel" data-testid="part-damage-details">
@@ -158,8 +161,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
         {answer.crack ? <p className="studio-muted">{keepUnits(answer.crack)}</p> : null}
         {answer.caution ? <p className="studio-muted">{answer.caution}</p> : null}
         <DamageTable result={result} said={words} />
-        {result.states.some((s) => s.near) ? <p className="studio-muted" data-testid="part-damage-near">Read away from the supports and the loaded edges. {result.states.flatMap((s) => (s.near
-          ? [`${STATE_WORDS[s.is]}: ${limitWords(s.near).charAt(0).toLowerCase()}${limitWords(s.near).slice(1)} near one at ${said(loadShown(s.near, words))}`] : [])).join(". ")}. There the stress belongs to how the edge is held in the model, not to the part.</p> : null}
+        {near ? <p className="studio-muted" data-testid="part-damage-near">{near}</p> : null}
       </section>
       {patch ? (
         <section className="studio-panel">
@@ -176,8 +178,7 @@ export function DamageDetails({ result, map, said: words }: { result: DamagedPar
             </table>
           </div>
           <ul className="plan-reasons" data-testid="part-damage-why-details">{suggestedRows(patch).map((r) => <li key={r.id}><strong>{r.name}:</strong> {keepUnits(r.why)}.</li>)}</ul>
-          {patch.hand !== null && repaired?.adhesive ? <p className="studio-muted" data-testid="part-damage-hand">A slice through the middle worked by hand reaches the adhesive&apos;s elastic limit at {running(patch.hand)}; the
-            round patch solved in the part reaches it at {running(repaired.adhesive.running)}.</p> : null}
+          {hand ? <p className="studio-muted" data-testid="part-damage-hand">{hand}</p> : null}
         </section>
       ) : null}
       <section className="studio-panel">

@@ -5,7 +5,7 @@
  */
 import { askedLevel, askForNumber, levelWords, multipleOf, namesLevel, quantitiesIn, type AskedLevel, type Dimension } from "./asked-level";
 import type { CardVerdict } from "./wing";
-import { shown, WING_MATERIALS } from "./wing";
+import { MATERIAL_NAMES, shown } from "./wing";
 import { marginRgb } from "./wing-model";
 import { marginWords } from "./result-failure";
 import { customerText } from "./studio-copy";
@@ -74,7 +74,7 @@ export function wallList(ids: readonly string[]): string {
 const CRITERIA: Record<string, string> = { max_stress: "maximum stress", max_strain: "maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu", hashin: "Hashin" };
 /** A criterion in words. */
 export const criterionWords = (id: string | null | undefined): string => (id ? CRITERIA[id] ?? id.replace(/_/g, " ") : "–");
-const materialName = (id: string): string => WING_MATERIALS.find((m) => m.id === id)?.name ?? id;
+const materialName = (id: string): string => MATERIAL_NAMES[id] ?? id;
 const angle = (a: number): string => `${a < 0 ? "−" : ""}${shown(Math.abs(a), 3)}`;
 
 /** A region's plies as a layup: the angles from side A, written once with "s" when the second half mirrors the first; a sandwich core

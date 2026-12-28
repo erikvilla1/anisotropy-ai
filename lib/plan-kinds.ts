@@ -4,7 +4,9 @@
  * the bond); the page follows a wing's check, starts and follows a repair's plies' run (amendment 8), gives each answer, and reports them. Each step's state is read from the plan the approval
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
+import type { LoadStands } from "./load-stands";
 import type { KeptValue } from "./old-values";
+import type { Uncounted } from "./safety-factor";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
@@ -115,6 +117,11 @@ export type KindFlow = {
   left: string | null;
   /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
   kept?: KeptValue[];
+  /** a bonded joint: what the load of the joint it left was worked out from, in this message or an earlier one, in words (`fromMessage`); and what that of `before` stood on */
+  from?: string[];
+  stoodOn?: LoadStands | null;
+  /** what of the message, or of one before it, a bonded joint's answers do not count (ADR-0184 amendment 50) */
+  uncounted?: Uncounted;
   /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
   withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
@@ -139,6 +146,9 @@ export type KindFlow = {
   /** what a joint's answers were worked with, kept with them, and the joint before the plan changed it (ADR-0184 amendment 31) */
   worked?: JointWorked | null;
   before?: JointTable | null;
+  /** the joint a joint's plan left and the engine's report on it, as the approval gave them: what a card with no answer beside it lists, whatever
+   * joint the page holds since (ADR-0184 amendment 49) */
+  own?: Pick<JointWorked, "joint" | "report"> | null;
   /** the same of a repair's answers (ADR-0136 amendment 10), with the hand calculation of the repair before, for what a change did */
   repairWorked?: RepairWorked | null;
   repairBefore?: { repair: RepairDescription; report: RepairReport | null } | null;

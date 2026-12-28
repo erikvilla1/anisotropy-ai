@@ -39,7 +39,7 @@ export type DamagedState = {
 export type PatchStep = { step: number; outer_radius_mm: number; from_mm: number; to_mm: number; plies: { ply: number; angle: number; material: string; thickness_mm: number }[] };
 export type DamagePatch = {
   cutFrom: Side; steps: number; pliesPerStep: number | number[]; stepLength: number; across: number; withCover: number; plies: number; depth: number;
-  adhesive: { name: string | null; shearModulus: number | null; shearStrength: number | null; thickness: number | null; source: string | null };
+  adhesive: { name: string | null; shearModulus: number | null; shearStrength: number | null; thickness: number | null; poisson: number | null; source: string | null };
   cover: { angles: number[]; overlap: number } | null; eachStep: PatchStep[];
   /** why each value nobody stated was chosen, by its name */ suggested: Record<string, string>;
   /** the adhesive's elastic limit by hand, a running load, for a check beside the solve's */ hand: number | null;
@@ -48,7 +48,7 @@ export type DamagedPart = {
   damage: { wall: string; at_mm: number[]; diameter: number; through: boolean; from: Side | null; pliesLost: number; plies: number; depth: number; thickness: number };
   /** the load where the damage is, in the undamaged part at the loads as stated: a running load in N/mm, or a bending moment per width */
   there: { running: number; bending: boolean; sense: string; direction: number; strain: number | null };
-  loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: { id: string; name: string | null }[];
+  loads: DamagedLoad[]; states: DamagedState[]; criterion: string | null; heldByMatrix: boolean; pointDistance: number | null; /** the plies' materials: the library's by name, the setup's own with none */ materials: PlyMaterial[];
   patch: DamagePatch | null; noPatch: string | null; basis: string[]; notWorked: string[]; seconds: number | null;
   /** whether the elements where a step ends followed its plies: an answer worked before they did reads those loads high */ fineSteps: boolean;
 };
@@ -78,14 +78,18 @@ export function readDamageAsk(raw: unknown): PartDamageAsk | null {
   return { damage: { wall: d.wall, at_mm: at, diameter_mm: diameter, depth }, ...(isObject(raw.patch) ? { patch: raw.patch } : {}), repaired: raw.repaired !== false };
 }
 
+/** A reference load as it was kept, or null for none or one that does not read. */
+export function readReference(r: unknown): ReferenceLoad | null {
+  return isObject(r) && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
+    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+}
+
 /** The damage of a kept model, or null for none or one that does not read. A run that does not read leaves the damage without its answer. */
 export function readKeptDamage(raw: unknown): KeptDamage | null {
   const asked = isObject(raw) ? readDamageAsk(raw.asked) : null;
   if (!isObject(raw) || !asked) return null;
   const run = isObject(raw.run) && isText(raw.run.job) && isObject(raw.run.setup) ? raw.run : null;
-  const r = run && isObject(run.reference) ? run.reference : null;
-  const reference = r && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
-    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+  const reference = readReference(run?.reference);
   if (run && run.reference != null && !reference) return { asked, inches: raw.inches === true, run: null }; // its loads could be written wrong
   return { asked, inches: raw.inches === true, run: run ? { job: run.job as string, setup: run.setup as unknown as PartSetup, reference } : null };
 }
@@ -121,7 +125,7 @@ function readPatch(v: unknown): DamagePatch | null {
   const glue = isObject(v.adhesive) ? v.adhesive : {}, cover = isObject(v.cover) && Array.isArray(v.cover.angles_degrees) ? v.cover : null;
   return { cutFrom: from, steps, stepLength: length, across, withCover: num(v.with_cover_mm) ?? across, plies: num(v.plies) ?? 0, depth: num(v.depth_mm) ?? 0, eachStep,
     pliesPerStep: num(v.plies_per_step) ?? (Array.isArray(v.plies_per_step) ? v.plies_per_step.filter((x): x is number => num(x) !== null) : 1),
-    adhesive: { name: isText(glue.name) ? glue.name : null, shearModulus: num(glue.shear_modulus_MPa), shearStrength: num(glue.shear_strength_MPa), thickness: num(glue.thickness_mm),
+    adhesive: { name: isText(glue.name) ? glue.name : null, shearModulus: num(glue.shear_modulus_MPa), shearStrength: num(glue.shear_strength_MPa), thickness: num(glue.thickness_mm), poisson: num(glue.poisson),
       source: isText(glue.source) ? glue.source : null },
     cover: cover ? { angles: (cover.angles_degrees as unknown[]).filter((x): x is number => num(x) !== null), overlap: num(cover.overlap_mm) ?? 0 } : null,
     suggested: Object.fromEntries(Object.entries(isObject(v.suggested) ? v.suggested : {}).filter((e): e is [string, string] => isText(e[1]))),
@@ -151,7 +155,8 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
       plies: num(d.damage.plies) ?? 0, depth: num(d.damage.depth_mm) ?? 0, thickness: num(d.damage.wall_thickness_mm) ?? 0 },
     there: { running, bending: d.at_damage.sense === "bending", sense: String(d.at_damage.sense ?? ""), direction: num(d.at_damage.direction_degrees) ?? 0, strain: num(d.at_damage.strain) },
     loads: readLoads(d.loads), states, criterion: isText(d.criterion) ? d.criterion : null, heldByMatrix: d.held_by_matrix === true, pointDistance: num(d.point_distance_mm),
-    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
+    materials: (Array.isArray(d.materials) ? d.materials : []).filter(isObject).flatMap((m) => (isText(m.id) ? [{ id: m.id, name: isText(m.name) ? m.name : null, values: isObject(m.values_MPa) ? m.values_MPa as Record<string, unknown> : null, nu12: num(m.nu12),
+      assumed: Array.isArray(m.assumed) ? m.assumed.filter(isText) : [], source: isText(m.source) ? m.source : null, strengthBasis: isObject(m.strength_basis) ? Object.fromEntries(Object.entries(m.strength_basis).filter((e): e is [string, string] => isText(e[1]))) : {} }] : [])), patch: states.length === 3 ? readPatch(d.patch) : null, noPatch: isText(d.no_patch) ? d.no_patch : null,
     fineSteps: isText(d.step_rows), basis: texts(d.basis), notWorked: texts(d.not_worked), seconds: num(d.seconds),
   };
 }
@@ -335,7 +340,7 @@ export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | n
 const plyWords = (limit: DamagedLimit): string => (limit.ply === null ? "a ply"
   : `ply ${limit.ply}${limit.plies ? ` of ${limit.plies}` : ""}${limit.angle === null ? "" : ` (${degrees(limit.angle)})`}`);
 const whereWords = (limit: DamagedLimit): string => (limit.in ? `, ${limit.in}` : "");
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What gives at a limit and where, in one clause: "Ply 3 of 19 (90°) cracks, wall W1, away from the damage". */
 export function limitWords(limit: DamagedLimit): string {
@@ -373,7 +378,8 @@ export const lowered = (result: DamagedPart): boolean => (stateOf(result, "damag
 /** Whether a state's load holds only while the adhesive does, which has yielded before it. */
 const whileBonded = (s: DamagedState): boolean => s.adhesive?.factor != null && s.carries.factor !== null && s.adhesive.factor < s.carries.factor;
 const about = (limit: DamagedLimit, load: Shown): Shown => (limit.besideStep && limit.factor !== null ? { value: `about ${load.value}`, beside: load.beside } : load);
-const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
+/** The load a state carries as every place writes it: "up to" where it holds only while the bond does, "about" where it is read beside a step's end. */
+export const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
 
 export type DamageRow = { id: string; name: string; cells: { state: DamagedStateName; shown: Shown }[] };
 /** The answer side by side, one column a state: the first ply's crack, the adhesive's elastic limit, the load carried, the share of the
@@ -405,15 +411,50 @@ export function patchLine(patch: DamagePatch, inches: boolean): string {
 
 const SUGGESTED_NAMES: Record<string, string> = { steps: "Steps", plies_per_step: "Plies a step", step_length: "Step length", across: "Width", adhesive: "Adhesive", bondline: "Bond line",
   cut_from: "Side", cover: "Cover plies" };
-/** The values nobody stated and why each was chosen, in the answer's own words. */
+/** The values nobody stated and why each was chosen, in the answer's own words; the side cut from with the side itself, as its reason names none. */
 export const suggestedRows = (patch: DamagePatch): { id: string; name: string; why: string }[] => Object.entries(patch.suggested)
-  .map(([id, why]) => ({ id, name: SUGGESTED_NAMES[id] ?? id.replace(/_/g, " "), why: why.charAt(0).toUpperCase() + why.slice(1) }));
+  .map(([id, why]) => ({ id, name: SUGGESTED_NAMES[id] ?? id.replace(/_/g, " "), why: `${id === "cut_from" ? `${patch.cutFrom === "side_a" ? "side A" : "side B"}. ` : ""}${why.charAt(0).toUpperCase()}${why.slice(1)}` }));
+
+/** A ply's material as a run took it: its values in MPa by the engine's names, null in an answer of before they were kept. */
+export type PlyMaterial = { id: string; name: string | null; values: Record<string, unknown> | null; nu12: number | null;
+  /** of G13 and G23, the ones no one stated and no record gives */ assumed: string[]; source: string | null; /** what the source says each strength is, by the engine's names */ strengthBasis: Record<string, string> };
+const ELASTIC: [string, string][] = [["E1", "E1"], ["E2", "E2"], ["G12", "G12"], ["G13", "G13"], ["G23", "G23"]];
+const RULES: Record<string, string> = { G13: "as G12", G23: "as a third of E2" };
+const STRONG: [string, string][] = [["F1t", "along the fibers in tension"], ["F1c", "in compression"], ["F2t", "across them in tension"], ["F2c", "in compression"], ["F6", "in shear"]];
+
+/** Each ply material's values as the run took them, a line a material: nothing for a run that kept none. */
+export function materialValueLines(result: DamagedPart): string[] {
+  return result.materials.flatMap((m) => {
+    if (!m.values) return [];
+    const is = (key: string) => { const b = m.strengthBasis[key]; return b ? ` (${/^[A-Z][a-z]/.test(b) ? b.charAt(0).toLowerCase() + b.slice(1) : b})` : ""; }; // "B-estimate" keeps its capital
+    const of = (pairs: [string, string][]) => pairs.flatMap(([key, name]) => { const v = num(m.values![key]); return v === null ? [] : [`${name} ${v.toLocaleString("en-US", { maximumSignificantDigits: 5 })}${is(key)}`]; });
+    const elastic = of(ELASTIC.filter(([key]) => !m.assumed.includes(key))), strong = of(STRONG);
+    const assumed = ELASTIC.flatMap(([key, name]) => (m.assumed.includes(key) ? of([[key, name]]).map((v) => `${v}, taken ${RULES[key]}`) : []));
+    return [[`${m.name ? `${m.name}, the values held in the library` : `${m.id}, your own material`}, in MPa: ${elastic.join(", ")}${m.nu12 === null ? "" : `, with Poisson's ratio ${m.nu12}`}.`,
+      ...(assumed.length ? [`Assumed, as nobody stated ${assumed.length > 1 ? "them" : "it"}${m.name ? ` and this record gives ${assumed.length > 1 ? "none" : "no value"}` : ""}: ${assumed.join("; ")}.`] : []),
+      ...(strong.length ? [`Strengths, in MPa: ${strong.join(", ")}.${Object.values(m.strengthBasis).some((b) => /\bmean\b/i.test(b)) ? " A mean is not a design allowable." : ""}`] : []),
+      ...(m.source ? [`Source: ${m.source}.`] : [])].join(" ")];
+  });
+}
 
 /** The materials whose strengths the answer rests on, said as what they are: the library's own values or the engineer's, not the part's. */
 export function materialLine(result: DamagedPart): string {
   const held = result.materials.flatMap((m) => (m.name ? [m.name] : []));
   if (result.materials.length && !held.length) return "The strengths are the ones you stated for the plies: the loads are as good as they are.";
   return `The strengths are the ones held for ${held.length ? held.join(" and ") : "the plies' material"}, not measured on your part: with your own values the loads change.`;
+}
+
+/** What the model reads near a support or a loaded edge, where the loads are not taken, a state at a time; null where nothing gives there first. */
+export function nearLine(result: DamagedPart, words: DamageSaid): string | null {
+  const near = result.states.flatMap((s) => (s.near ? [`${STATE_WORDS[s.is]}: ${limitWords(s.near).charAt(0).toLowerCase()}${limitWords(s.near).slice(1)} near one at ${said(loadShown(s.near, words))}`] : []));
+  return near.length ? `Read away from the supports and the loaded edges. ${near.join(". ")}. There the stress belongs to how the edge is held in the model, not to the part.` : null;
+}
+
+/** The adhesive's elastic limit by hand beside the solve's, or null where there is no hand calculation. */
+export function handLine(result: DamagedPart, words: DamageSaid): string | null {
+  const hand = result.patch?.hand ?? null, glue = stateOf(result, "repaired")?.adhesive;
+  const running = (perMm: number | null) => (perMm === null ? "–" : said(runningShown(perMm, result.there.bending, words.inches)));
+  return hand === null || !glue ? null : `A slice through the middle worked by hand reaches the adhesive's elastic limit at ${running(hand)}; the round patch solved in the part reaches it at ${running(glue.running)}.`;
 }
 
 export const ESTIMATE = "An estimate: the load the bond lets go at is not worked, so test the repair before you rely on it.";

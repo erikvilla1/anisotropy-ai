@@ -27,14 +27,18 @@ from typing import Callable
 
 from .bolted_design import design_limits as _limits
 from .improve import ranked, short, tried
-from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, not_bent, peel_of, side_by_side, stated_path, with_bending
+from .joint import NOT_WORKED, PLY_KEYS, MissingValues, _layup, describe_joint, joint_from_dict, joint_report, keeps, not_bent, peel_of, side_by_side, stated_path, with_bending
 from .units import UNIT_SYSTEMS
 
+PAST_BY_HEAT = "The temperature change alone takes the adhesive past its elastic limit, and what the joint carries after that is not worked"
+BOTH_LOADS = "A bond is not laid out under a load along the joint and a shear load in its plane at once. State the overlap, and the joint is worked under both"
 GOALS = ("failure", "peak")
 AIMS = ("strongest", "lightest")
 # What a design is held to, under the path a sentence states it by.
 DESIGN_PATHS = {"design.damage": "length", "design.longest": "length", "design.width": "length", "design.ledge": "length", "design.ledge_thicknesses": "times", "design.drop": "length",
-                "design.transfer_lengths": "times", "design.load": "N", "design.aim": AIMS}
+                "design.transfer_lengths": "times", "design.load": "N", "design.shear": "N", "design.aim": AIMS}  # `load`: asked along the joint; `shear`: in its plane
+# The keys of a load along the joint and of a shear load in its plane, among the loads held beside another.
+_HELD_KINDS = {"load": ("load", "load_share"), "shear": ("shear", "shear_share")}
 MOST_PLIES = 16
 NEAR = 0.05  # joints within this of the strongest are taken as strong as it is: the one of the least material is chosen
 STIFFEST = 1.5  # no patch is tried much stiffer than the part it is bonded to: it draws the load to itself and bends the more
@@ -59,6 +63,11 @@ def _strength(answer: dict, names: dict) -> tuple[float | None, str | None, bool
         return abs(answer["failure_load"]), "shear in the adhesive", True
     limit = answer["elastic_limit_load"]
     return (None, None, False) if limit is None else (abs(limit), "the adhesive reaching its shear strength", False)
+
+
+def _past_by_heat(answer: dict) -> bool:
+    """Whether the temperature change alone takes the adhesive past its elastic limit, so that no load is given for it."""
+    return bool((answer.get("temperature") or {}).get("past"))
 
 
 def _names(report: dict) -> dict:
@@ -90,13 +99,20 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     plastic strain stated, and the load is then the one that brings it to its shear strength. `bending`, of a lap that bends as it is pulled: what its
     numbers are of, as `side_by_side` gives it, "flat" in all of them where the joint's own bending can't be worked. A trial then has `no_load` where its own
     can't be (`NOT_WORKED`), where its adhesive is too "soft" for a peel that counts in the joint, where a "peel" counts that does not in the joint, or, for a
-    stress, where it fails before the load ("past")."""
+    stress, where it fails before the load ("past"); and where a "temperature" change alone takes its adhesive past its elastic limit, after which no load or
+    stress is worked (ADR-0184 amendment 24): with the joint's own past it there is nothing to compare. With a factor of safety stated, `factor` gives it: a stress is the one under the load
+    times that factor (`at`), and a load is given without it."""
     if goal not in GOALS:
         raise ValueError(f"The goal is one of {', '.join(GOALS)}, got {goal!r}")
     table = copy.deepcopy(data)
     table["adhesives"] = table["adhesives"][:1]
     for key in ("bondline", "stations", "held"):
         table.pop(key, None)
+    # a stress is worked at the load stated times the factor of safety, and a load is given without it: `factor` says which one was stated (ADR-0184 amendment 50)
+    factor = joint_from_dict(table).factor
+    if goal == "peak" and factor > 1:
+        table["applied"] = (table.get("applied") or {}) | {key: table["applied"][key] * factor for key in ("load", "shear") if key in (table.get("applied") or {})}
+        table.pop("safety")
     joint = joint_from_dict(table)
     report = joint_report(joint)
     names, units, own = _names(report), table["units"], report["adhesives"][0]
@@ -114,6 +130,8 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
             tried_answers.append(answer)
             if (not_worked := not_bent(answer)) is not None:
                 return {"no_load": not_worked}
+        if _past_by_heat(answer):
+            return {"no_load": "temperature"}
         if goal == "peak":
             peak = peak_of(answer)
             return {"no_load": "past"} if peak is None else {"result": peak}
@@ -122,11 +140,13 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
         load, first, _ = _strength(with_bending(answer) if bent else answer, names)
         return {"result": load, "first": first}
 
+    if _past_by_heat(own):
+        raise ValueError(f"{PAST_BY_HEAT}, so no change to it can be compared")
     load, first, fails = _strength(with_bending(own) if bent else own, names)
     if goal == "peak" and not {"load", "shear"} & (table.get("applied") or {}).keys():
         raise MissingValues("The largest shear stress needs a load", ["the load"], table)
     if goal == "peak" and peak_of(own) is None:
-        raise ValueError("The adhesive fails before the load stated, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")
+        raise ValueError(f"The adhesive fails before the load stated{f' times the factor of safety of {factor:.6g}' if factor > 1 else ''}, so it has no largest shear stress there to lower. Ask what would raise the load the joint fails at")
     if goal == "failure" and load is None:
         raise MissingValues("A failure load needs a strength", ["the adhesive's shear strength"], table)
     present = load if goal == "failure" else peak_of(own)
@@ -180,7 +200,7 @@ def improve_joint(data: dict, goal: str = GOALS[0]) -> dict:
     for side, runs in ((said or {}).get("free_length") or {}).items():
         if runs["stated"]:  # the joint's own, which every trial but its own keeps
             runs["length"] = table["adherends"][side]["free_length"]
-    return {"goal": "peak" if goal == "peak" else "failure" if fails else "limit", "present": present, "unit": report["units"]["stress" if goal == "peak" else "force"],
+    return {"goal": "peak" if goal == "peak" else "failure" if fails else "limit", **({"factor": factor} if factor > 1 else {}), "present": present, "unit": report["units"]["stress" if goal == "peak" else "force"],
             "at": None if goal != "peak" else abs(table["applied"]["load"]) if (table.get("applied") or {}).get("load") else None, "first": first if goal == "failure" else None, "rows": rows,
             "bending": said, "steps_not_tried": in_steps and bent, "adherends": names, "length_unit": report["units"]["length"]}
 
@@ -208,11 +228,28 @@ def _stiffness(table: dict) -> float:
     return step.outer_modulus_pa * step.outer_thickness_m / (step.inner_modulus_pa * step.inner_thickness_m)
 
 
+_ITS_MATERIAL = {"adherends": ("modulus", "strength", "expansion", "library", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F12"), "adhesives": ("modulus", "strength", "strain", "ratio", "expansion")}
+
+
+def _apart(base: list[dict], option: dict) -> list[dict]:
+    """What the description says, without the values of the material that an option replaces: one that names a part's material, or states a stiffness where the
+    description states one, has only its own (ADR-0184 amendment 49). A strength given beside no stiffness is said of every option."""
+    read = lambda entry: str(entry["path"]).split(".")  # noqa: E731
+    part = lambda path: (path[0], path[1] if path[0] == "adherends" else "") if path[0] in _ITS_MATERIAL and len(path) == 3 else None  # noqa: E731
+    stiff = lambda path: path[-1] in ("modulus", "shear_modulus", "E1", "library")  # noqa: E731
+    # a step's own modulus is its adherend's material's too, however the steps are told
+    stepped = lambda path: next((("adherends", side) for side in ("load_in", "load_out") if path[0] == "steps" and path[-1] == f"{side}_modulus"), None)  # noqa: E731
+    of_step = lambda path: next((("adherends", side) for side in ("load_in", "load_out") if path[0] == "steps" and path[-1].startswith(side) and path[-1].endswith(("modulus", "expansion"))), None)  # noqa: E731
+    held = {stepped(path) or part(path) for entry in base if stiff(path := read(entry)) or stepped(path)}
+    other = {stepped(path) or part(path) for entry in option["stated"] if (path := read(entry))[-1] == "name" or (stiff(path) or stepped(path)) and (stepped(path) or part(path)) in held} - {None}
+    return [entry for entry in base if of_step(path := read(entry)) not in other and (part(path) not in other or not path[-1].endswith(_ITS_MATERIAL[path[0]]))]
+
+
 def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] | None, bool]:
     """A material on offer with what the description says of the patch: its entries, the angles its plies repeat where it is worked from its ply, and
     whether the ply's own values were set aside. A laminate given by its modulus along the load is worked by that and by its strength, whatever
     the ply is said to be beside it: they are the laminate's own. One given by its ply alone needs its plies' angles."""
-    entries = [*base, *option["stated"]]
+    entries = [*_apart(base, option), *option["stated"]]
     ply = {f"adherends.load_out.{key}" for key in PLY_KEYS if key != "ply_thickness"}
     said = {entry["path"]: entry["value"] for entry in entries if entry["path"] in ply}
     of_ply = set(said) - {"adherends.load_out.layup", "adherends.load_out.plies_dropped_at"}
@@ -228,9 +265,10 @@ def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] |
 def _by_rule(report: dict, table: dict, load: float | None, times: float) -> dict:
     """The shortest overlap by a design rule: the plastic zones over which the adhesive passes the load it has to develop at its shear strength, and `times` transfer lengths of elastic bond beside
     them. `report`: the joint's own, worked with a bond as long as one likes. `load`: the load per unit width asked for, None for the least that anything breaks at. A doubler's is
-    from its middle to one edge, and its bond passes the doubler's share of the load alone."""
+    from its middle to one edge, and its bond passes the doubler's share of the load alone. Under a shear load in the plane no adherend's own break is worked, so the bond develops the load it
+    is under, or as much of it as the adhesive passes."""
     answer = report["adhesives"][0]
-    breaks = answer["breaks"]
+    breaks = answer["breaks"] if report.get("loading") != "shear" else {"load": abs(answer["failure_load"]), "first": "adhesive"}
     share, doubler = 1.0, table.get("doubler") is not None
     if doubler:  # in a long bond the doubler takes the same share of any load
         row = next(row for row in breaks["adherends"].values() if row.get("load") and row.get("doubler_load"))
@@ -254,11 +292,18 @@ def _bends(table: dict) -> dict | None:
     return {"load": load, "first": first, "fails": fails, "why": None, "peel": peel_of(answer)}
 
 
+def _loaded(table: dict, asked: dict) -> set[str]:
+    """The kinds of load a bond to be laid out is under, "load" along the joint and "shear" in its plane: the joint's own, one held beside them, and the one `asked` of the bond."""
+    own, beside = table.get("applied") or {}, table.get("held") or []
+    return {kind for kind, keys in _HELD_KINDS.items() if own.get(kind) or asked.get(kind) or any(one.get(key) for one in beside for key in keys)}
+
+
 def design_joint(data: dict | None, stated: list[dict], options: list[dict] | None = None, limits: list[dict] | None = None, whole: bool = True) -> dict:
     """The bond of a joint whose materials are stated and whose lengths, and plies where it is a patch, are open: see the module's own words.
     `stated`: a description's entries, but for what is open; the repaired part is the load-in adherend and the patch the load-out one. `options`: the materials on offer, each
-    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. Returns the entries of the whole joint chosen (`stated`), its table and
-    report, the layout, and the joints it was chosen from."""
+    a name and entries of its own. `limits`: entries under `DESIGN_PATHS`. A bond under a load along it and a shear load in its plane at once is refused, whether each is the
+    joint's own, held or asked of the bond (`design.load`, `design.shear`): a load is held only against a limit of its own kind. A shear asked of a joint with none is put on it. Returns the entries of the whole joint chosen (`stated`), its table and
+    report, the layout, the joints it was chosen from, and the whole table of each material's best (`each`) where there is more than one."""
     base = [entry if not str(entry["path"]).startswith("steps.") else entry | {"path": "steps.all." + str(entry["path"]).rpartition(".")[2]} for entry in stated if entry["path"] != "steps.count"]
     ladder, lengths_open = _open(stated)
     if not lengths_open:
@@ -270,8 +315,11 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     held = design_limits(limits or [], units)
     if held.get("longest") is not None and held.get("damage") is not None and held["longest"] <= held["damage"]:
         raise ValueError("The patch may be no longer than the damage it covers, so no bond is left")
+    asked = {kind: held[kind] for kind in _HELD_KINDS if held.get(kind) is not None}
+    kind = "shear" if "shear" in asked else "load"
+    in_plane = [{**entry, "path": "applied.shear"} for entry in limits or [] if entry["path"] == "design.shear"][-1:]
     choices, rows, taken = options or [{"name": "", "stated": []}], [], 0
-    materials = [_laminate(base, option) for option in choices] if ladder else [([*base, *option["stated"]], None, False) for option in choices]
+    materials = [_laminate(base, option) for option in choices] if ladder else [([*_apart(base, option), *option["stated"]], None, False) for option in choices]
     half = lambda value: None if value is None else (value - held.get("damage", 0.0)) / (2 if held.get("damage") is not None else 1)  # noqa: E731
     room = half(held.get("longest"))  # the overlap there is room for, on each side of the damage
 
@@ -288,12 +336,29 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
                 entries.append({"path": f"steps.{k}.load_out_plies", "value": k, "unit": None})
                 if angles and len(set(angles)) > 1:
                     entries.append({"path": f"steps.{k}.load_out_layup", "value": stack(k), "unit": None})
-        return {"entries": entries, "table": describe_joint(data, entries, whole)}
+        table = describe_joint(data, entries, whole)
+        if len(asked) > 1 or len(_loaded(table, asked)) > 1:  # its load would be of the one alone, with the other unsaid and no part checked for its break
+            raise ValueError(BOTH_LOADS)
+        if in_plane and not (table.get("applied") or {}).get("shear"):
+            entries += in_plane
+            table = describe_joint(data, entries, whole)
+        return {"entries": entries, "table": table}
+
+    # the load it has to carry is the one asked of it times the factor of safety (ADR-0184 amendment 50)
+    factor_of = lambda table: (table.get("safety") or {}).get("factor", 1.0)  # noqa: E731
 
     def answered(option: dict, plies: int | None, lengths: list[float]) -> dict:
         made = laid(option, plies, lengths)
-        report = joint_report(joint_from_dict(made["table"]), bending=False)  # a patch over a cut bends otherwise than a lap does
+        joint = joint_from_dict(made["table"])
+        if joint.loading == "both":
+            raise ValueError(BOTH_LOADS)
+        if "load" in asked and joint.loading != "load":  # the moduli stated are those of a shear alone, and so would its limit be
+            needs = ["each adherend's modulus along the load"]
+            raise MissingValues(f"A load along the joint is worked with it. The design is missing: {needs[0]}", needs, made["table"])
+        report = joint_report(joint, bending=False)  # a patch over a cut bends otherwise than a lap does
         answer = report["adhesives"][0]
+        if _past_by_heat(answer):
+            raise ValueError(f"{PAST_BY_HEAT}, with an overlap of {sum(lengths):.4g} {UNIT_SYSTEMS[units]['length'][1]}, so no bond is laid out for it")
         breaks = answer.get("breaks") or {}
         pushed = ((made["table"].get("applied") or {}).get("load") or 0) < 0
         needs = [f"the strength in {'compression' if pushed else 'tension'} of {'the patch' if side == 'load_out' and ladder else _names(report)[side]}" for side in ("load_in", "load_out") if side in breaks.get("missing", ()) or not breaks]
@@ -318,9 +383,16 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     for option in choices if held.get("transfer_lengths") is not None else []:
         near = answered(option, None, [_neat(held.get("ledge") or 1.0)])
         long = answered(option, None, [_neat(LONG / near["report"]["adhesives"][0]["equations"]["constants"][0]["lambda"])])
-        if long["report"]["adhesives"][0]["breaks"]["load"] is None:
+        glue, sheared, passes = long["report"]["adhesives"][0], long["report"].get("loading") == "shear", asked.get(kind)
+        if sheared and long["table"].get("doubler") is not None:
+            raise ValueError("The overlap by a rule of the plastic zone is worked for a doubler under a load along the joint, not under a shear load in its plane. State the overlap, and the joint is worked under it")
+        if sheared:
+            passes = asked.get("shear") or abs((long["table"].get("applied") or {}).get("shear") or 0) or None
+        if (glue.get("failure_load") if sheared else glue["breaks"]["load"]) is None:
             raise MissingValues("The design is missing: the adhesive's plastic shear strain", ["the adhesive's plastic shear strain, or how many times the elastic one it is"], long["table"])
-        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], held.get("load"), held["transfer_lengths"])
+        if sheared and passes is None:  # with no break of a part worked there is no other load to size it by
+            raise MissingValues("The design is missing: the shear load the bond has to pass", ["the shear load in the plane that the bond has to pass"], long["table"])
+        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if passes is None else passes * factor_of(long["table"]), held["transfer_lengths"])
         overlap = max(rule["each"], held.get("ledge") or 0.0) * (2 if rule["doubler"] else 1)
         if room is not None and overlap > room * (1 + 1e-9):
             refused = f"The shortest overlap by that rule is {overlap:.4g} {UNIT_SYSTEMS[units]['length'][1]}, which is longer than there is room for"
@@ -354,27 +426,36 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
                 break
     if not rows:
         raise ValueError(refused or "No bond could be laid out within the limits stated")
-    need = held.get("load")
-    carries = [row for row in rows if need is not None and row["load"] >= need]
+    # a load stated with the joint and none asked of the bond is held against the bond all the same; it does not choose the layout by itself
+    applied = rows[0]["table"].get("applied") or {}
+    own = None if asked else next((one for one in _HELD_KINDS if applied.get(one)), None)  # along the joint or in its plane: never both, which is refused
+    kind = own or kind
+    need = abs(applied[own]) if own else asked.get(kind)
+    factor = factor_of(rows[0]["table"])
+    carries = [row for row in rows if need is not None and keeps(row["load"], need * factor)]
 
     def pick(among: list[dict]) -> dict:
         top = max(row["load"] for row in among)
         return min((row for row in among if row["load"] >= top * (1 - NEAR)), key=lambda row: (row["area"], -row["load"]))
 
-    aim = held.get("aim") or AIMS[0 if need is None else 1]  # a load it has to carry, and no more said, is met with the least material
-    chosen = min(carries, key=lambda row: (row["area"], -row["load"])) if carries and aim == "lightest" else pick(rows)
+    aim = held.get("aim") or AIMS[0 if need is None or own else 1]  # a load it has to carry, and no more said, is met with the least material
+    chosen = min(carries, key=lambda row: (row["area"], -row["load"])) if carries and aim == "lightest" else pick(carries or rows)
     groups: dict[tuple, list[dict]] = {}
     for row in rows:
         groups.setdefault((row["name"], row["plies"]), []).append(row)
     # beside it: its own material with fewer and more plies, and the best of every other material
-    own = [pick(group) if key != (chosen["name"], chosen["plies"]) else chosen for key, group in groups.items() if key[0] == chosen["name"] and (key[1] is None or abs(key[1] - chosen["plies"]) <= 2)]
+    beside = [pick(group) if key != (chosen["name"], chosen["plies"]) else chosen for key, group in groups.items() if key[0] == chosen["name"] and (key[1] is None or abs(key[1] - chosen["plies"]) <= 2)]
     others = [pick([row for row in rows if row["name"] == option.get("name")]) for option in choices if (option.get("name") or "") != chosen["name"] and any(row["name"] == option.get("name") for row in rows)]
     line = lambda row: {key: row[key] for key in ("name", "plies", "lengths", "overlap", "long", "load", "first", "fails", "area")} | {"chosen": row is chosen}  # noqa: E731
     steps = chosen["table"]["steps"]
-    return {"stated": chosen["entries"], "table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(row) for row in (*own, *others)], "worked": taken,
+    bends = None if ladder or "damage" in held else _bends(chosen["table"])
+    if bends is not None and need is not None and bends["load"] is not None:
+        bends["met"] = keeps(bends["load"], need * factor)
+    return {"stated": chosen["entries"], "table": chosen["table"], "report": chosen["report"], "chosen": line(chosen), "options": [line(row) for row in (*beside, *others)], "worked": taken,
+            **({} if len(choices) < 2 else {"each": [{"name": row["name"], "joint": row["table"]} for row in (chosen, *others)]}),  # every value each material's best was worked with
             "steps": [{"length": step["length"], "plies": None if chosen["plies"] is None else k, "thickness": step["load_out_thickness"]} for k, step in enumerate(steps, 1)],
-            "bends": None if ladder or "damage" in held else _bends(chosen["table"]),
-            "need": None if need is None else {"load": need, "met": chosen["load"] >= need, "any": bool(carries)}, "aim": aim,
+            "bends": bends,
+            "need": None if need is None else {"load": need, "kind": kind, "met": keeps(chosen["load"], need * factor), "any": bool(carries), **({"stated": True} if own else {}), **({} if factor == 1 else {"factor": factor, "needs": need * factor})}, "aim": aim,
             "damage": held.get("damage"), "longest": held.get("longest"), "width": held.get("width"), "ledge": held.get("ledge"), "drop": held.get("drop"),
             "units": {"length": UNIT_SYSTEMS[units]["length"][1], "force": UNIT_SYSTEMS[units]["N"][1]},
             "by_plies": [{"name": name, "points": [{"plies": plies, "load": max(row["load"] for row in group)} for (own_name, plies), group in groups.items() if own_name == name]} for name in dict.fromkeys(key[0] for key in groups)] if ladder else [],

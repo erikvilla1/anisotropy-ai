@@ -14,6 +14,8 @@ export const EXAMPLE_WING: WingDescription = choices.example as unknown as WingD
  * the material's B-basis strengths (ADR-0126). */
 export const WING_MATERIALS: readonly { id: string; name: string; bases: string[] }[] = choices.materials;
 export const WING_CORES: readonly { id: string; name: string }[] = choices.cores;
+/** Every material of the library by its name, cores and adhesives with them, for a page that only names one. */
+export const MATERIAL_NAMES: Readonly<Record<string, string>> = choices.names;
 
 export type WingUnits = "SI" | "US";
 export type UnitKind = "length" | "thickness" | "force" | "modulus" | "stress" | "density" | "altitude" | "moment" | "running_load"

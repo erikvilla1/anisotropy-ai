@@ -149,3 +149,14 @@ def test_a_design_carries_its_load_with_the_factor_of_safety():
     assert kept["chosen"]["bolts"] == more["chosen"]["bolts"] == 4 and kept["chosen"]["load"] == pytest.approx(more["chosen"]["load"]) and kept["chosen"]["load"] * 140 >= 57000
     told = design_bolted(lap(applied={"force": 38000.0}, safety={"factor": 1.5}))
     assert told["need"] == kept["need"] and told["chosen"]["bolts"] == 4
+
+
+def test_a_width_the_options_state_is_laid_out_at_and_several_are_refused():
+    joint = {"units": "mm-MPa", "shear": "single", "members": {side: {"thickness": 3.0, "tension_strength": 100.0, "bearing_strength": 900.0} for side in ("inner", "outer")},
+             "bolt": {"diameter": 12.0, "shear_strength": 500.0}, "concentration": {"method": "none"}, "layout": {"width": 110.0}, "rows": [{"bolts": 2}], "applied": {"force": 8000.0}}
+    wide = lambda value: {"path": "layout.width", "value": value, "unit": "mm"}  # noqa: E731
+    found = design_bolted(joint, [{"name": "", "stated": [wide(80)]}], {"force": 20000.0})
+    assert found["width"] == found["table"]["layout"]["width"] == 80.0 and found["chosen"]["load"] * 80 == pytest.approx((80 - 2 * 12) * 300) and not found["need"]["met"]
+    for options in ([{"name": "", "stated": [wide(80), wide(90)]}], [{"name": "a", "stated": [wide(80)]}, {"name": "b", "stated": []}]):
+        with pytest.raises(ValueError, match="one width"):
+            design_bolted(joint, options)

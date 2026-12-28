@@ -1,0 +1,1 @@
+Fixed: a new material given to a part that a bolted joint does not know by that name ("each strap carries 15 kN, the bracket is titanium now") is asked about for both plates, and no longer put on the plate or bolts named beside it. "Same as before" and "they stay" are taken as an answer (ADR-0236 amendment 18).

@@ -76,6 +76,16 @@ export function missingLine(missing: string): string {
     : `${missing} is not in this result, so the governing criterion is shown.`;
 }
 
+/** Why a solved result holds no failure of a ply, and what gives one: solved with no strengths or no criterion, running it again as it is
+ * changes nothing (ADR-0144 amendment 45); null for a result that worked one but keeps no answer of it, solved before the package wrote one. */
+export function noFailureLine(fields: Fields): string | null {
+  const { fpf, isotropic } = fields.summary;
+  if (fpf && Object.keys(fpf).length) return null;
+  return isotropic ? "This result cannot say whether it fails, or at what load: the yield and failure of an isotropic material are not worked out here."
+    : "This result cannot say whether a ply fails, or at what load: it was solved without ply strengths or without a failure criterion. "
+      + "Give F1t, F1c, F2t, F2c and F6 of this ply under Material, then run it again.";
+}
+
 /** Whether the result was solved with an open hole, as its title says; null for one with no title of the package's own, such as an imported file. */
 export function holeOf(fields: Fields): boolean | null {
   const title = fields.coupon?.kind === IMPORTED_KIND ? null : /^[^:]*:\s+(.+)$/.exec(fields.coupon?.title ?? "")?.[1] ?? null;

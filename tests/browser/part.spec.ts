@@ -1374,6 +1374,14 @@ test("a damaged part whose layup changed shows none of the old loads as its own:
   await expect(page.getByTestId("cv-badge")).toHaveText("Ready to solve");
   await expect(page.getByTestId("project-status")).toContainText("Not solved since the change of material.");
   await expect(page.getByTestId("part-damage-answer").getByTestId("part-damage-old")).toHaveText("Worked before the change of material: these are not the loads of the part as it is now.");
+  // the list of changes and the report say the change is not solved, and the report keeps the setup its run was started on (amendment 4)
+  await page.getByTestId("details-toggle").first().click();
+  await expect(page.getByTestId("part-changes-waiting")).toHaveText("Changed since the last run and not solved: material. No load here includes it.");
+  await page.getByTestId("part-changes").getByTestId("part-report-open").click();
+  await expect(page.getByTestId("part-report-stands")).toHaveText("Changed since the last run and not solved: material. No load here includes it.");
+  expect(await page.getByTestId("part-report").evaluate((paper) => Boolean(paper.querySelector("[data-testid=part-report-stands]")!.compareDocumentPosition(paper.querySelector("section")!) & 4))).toBe(true); // before every number
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("part-report")).toHaveCount(0);
   // worked again, the answer is the part's again, and the first one still says it is old
   await say(page, again.plan.ask);
   expect(asked.plans[2].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
@@ -1402,13 +1410,49 @@ test("a reload brings back the damage, the patch and their answer, and a sentenc
   await page.reload();
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
   expect(await shows()).toEqual(before);
+  // the list of changes (amendment 3) holds the run after the reload, its loads read from the run again and kept nowhere
+  await page.getByTestId("details-toggle").click();
+  const change = page.getByTestId("part-change");
+  await expect(change).toHaveCount(1);
+  await expect(change).toContainText(DAMAGE_PLAN.ask);
+  await expect(change.locator("[data-row='damaged']")).toHaveText(`Damaged${DAMAGED_KN}`);
+  const listed = (kept.projects.get(id)!.content as { model: { damage_runs: Record<string, unknown>[] } }).model.damage_runs;
+  expect(listed.map((r) => Object.keys(r).sort())).toEqual([["ask", "asked", "at", "inches", "job", "n", "reference", "setup", "sizes"]]);
   expect(before.tree).toContain("Step patch");
   await expect(page.getByTestId("part-damage-views")).toBeVisible();
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
   expect(asked.damages).toHaveLength(1); // read again, not worked again
+  // the report (amendment 4): the run's own loads, each under the run they are read from, and what was assumed
+  await page.getByTestId("part-changes").getByTestId("part-report-open").click();
+  const report = page.getByTestId("part-report");
+  await expect(report).toHaveAttribute("data-run", "1");
+  // this recorded answer was worked before the mesh at a step's end was corrected: said before every number, and by its run in the list (amendment 7)
+  await expect(page.getByTestId("part-report-high")).toContainText("The loads with the patch can read far too high");
+  expect(await report.evaluate((paper) => Boolean(paper.querySelector("[data-testid=part-report-high]")!.compareDocumentPosition(paper.querySelector("section")!) & 4))).toBe(true);
+  await expect(page.getByTestId("part-change-high")).toHaveCount(1);
+  await expect(report.locator("[data-testid=part-report-columns] [data-row='damaged'] td[data-run='1']")).toHaveText(DAMAGED_KN);
+  for (const line of DAMAGE.polls.at(-1)!.result.basis as string[]) await expect(report.locator("[data-group='basis']")).toContainText(line);
+  await expect(report.locator("[data-section='record']")).toContainText(String(DAMAGE.polls[0].job_id));
+  await expect(page.getByTestId("part-report-stands")).toHaveCount(0);
+  if (process.env.PART_SHOTS) await page.screenshot({ path: `${process.env.PART_SHOTS}/damage-report.png` });
+  await page.getByTestId("part-report-back").click();
   await say(page, again.ask);
   await expect.poll(() => asked.plans.length).toBe(2);
   expect(asked.plans[1].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
+  // a run that fails stands in the list and the report with its reason and no load
+  const lost = { ...DAMAGE.polls[0], job_id: "00000000-0000-4000-8000-00000000dead" };
+  await page.route("**/v1/part-damages", (route) => route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(lost) }));
+  await page.route(`**/v1/part-damages/${lost.job_id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...lost, state: "failed", result: null, problem: "The patch does not fit on the wall" }) }));
+  await page.getByTestId("plan-approve").last().click();
+  const second = page.locator("[data-testid=part-change][data-n='2']");
+  await expect(second).toHaveAttribute("data-state", "unsolved", { timeout: 30_000 });
+  await page.getByTestId("details-toggle").click();
+  await expect(second).toBeVisible();
+  await expect(second).toContainText("Not solved, so it has no loads. The patch does not fit on the wall.");
+  await expect(second).not.toContainText("kN");
+  await page.getByTestId("part-changes").getByTestId("part-report-open").click();
+  await expect(page.getByTestId("part-report-stands")).toContainText("Run 2 was asked for after it and was not solved. The patch does not fit on the wall. No load here includes it.");
+  await expect(report.locator("[data-testid=part-report-columns] td[data-run='2']").filter({ hasText: "kN" })).toHaveCount(0);
 });
 
 for (const solves of [false, true]) {
@@ -1549,7 +1593,8 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
   await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
-  await expect(worked.getByTestId("part-joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No factor of safety is applied.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No other lowering of a strength or raising of a load is counted.");
   await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
   await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
   // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route

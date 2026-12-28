@@ -1,9 +1,12 @@
 /** What a bonded joint's answer in the conversation shows beside its words (ADR-0184 amendment 31): the values it was worked with, the
  * steps of the working and which drawing leads. Every number is stated by the engineer or answered by the engine (ADR-0001); this file
  * words and picks, and computes nothing. Pure, so `tests/joint-card.test.ts` holds it. */
-import { FACTOR_NOT_COUNTED, JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointHeadline, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
+import { JOINT_CRITERIA, JOINT_UNIT_LABELS, isDouble, wholeSaid, adherendName, adherendSaid, adhesiveName, jointLead, safetyLines, stateLoadSaid, stateOf, degreesOf, type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointTable } from "./joint";
 import { basisOf, withPeel, type JointQuestion, type JointSaid } from "./joint-chat";
+import { fromMessage } from "./load-stands";
+import { libraryPly } from "./library-ply";
 import { shown, unitText } from "./repair";
+import type { Uncounted } from "./safety-factor";
 
 /** What an answer was worked with, kept with it: the joint, the engine's report on it and the engine's version. */
 export type JointWorked = { joint: JointTable; report: JointReport; engine_version: string };
@@ -38,12 +41,12 @@ function sameAtBothEnds(report: JointReport): boolean {
 
 /** The words of an answer as its card sets them: `lead` first and large, `second` under it, then the rest. A largest stress is said with
  * whether the adhesive stays elastic, which the engine's answer holds and the question is nearly always after. */
-export function cardWords(said: JointSaid, report: JointReport | null, alone: boolean): { lead: string; second: string | null; rest: string[] } {
+export function cardWords(said: JointSaid, report: JointReport | null, alone: boolean, uncounted: Uncounted = false): { lead: string; second: string | null; rest: string[] } {
   if (said.kind !== "answer" || !report) return { lead: said.heading, second: null, rest: said.lines };
   const [first, ...rest] = said.lines;
   if (said.asks === "peak" && report.adhesives.length === 1) {
     const found = /^([\d.,]+ \S+), (.+)$/.exec(said.heading), at = /^The largest shear stress in the adhesive, (.+), by hand\.$/.exec(first ?? "");
-    const second = alone && report.adhesives[0].elastic_limit_load !== null ? `${jointHeadline(report)}.` : null;
+    const second = !alone || report.adhesives[0].elastic_limit_load === null ? null : uncounted ? "Whether it stays elastic is not said, as part of what you wrote is not counted." : `${jointLead(report)}. ${safetyLines(report).filter((line) => !said.lines.includes(line)).join(" ")}${report.safety ? " The stress is at the load as stated, without the factor." : ""}`.trim();
     // the load this line adds to the answer brings what is not checked with it (amendment 57)
     const under = (lines: string[]) => (second === null ? lines : withPeel({ ...said, heading: second, lines }, report, "").lines);
     if (found && at) return { lead: `The largest shear stress is ${found[1]}, ${sameAtBothEnds(report) ? `at both ends of the ${report.adhesives[0].at_load?.boundaries.length === 2 && !report.doubler ? "overlap" : "bond"}` : found[2]}`,
@@ -54,49 +57,50 @@ export function cardWords(said: JointSaid, report: JointReport | null, alone: bo
 }
 
 /** Every answer of a card in words, a line said in one not said again in the next. */
-export function cardAnswers(said: JointSaid[], report: JointReport | null): { lead: string; second: string | null; rest: string[] }[] {
+export function cardAnswers(said: JointSaid[], report: JointReport | null, uncounted: Uncounted = false): { lead: string; second: string | null; rest: string[] }[] {
   const told = new Set<string>();
-  return said.map((each) => cardWords(each, report, said.length === 1)).map((words) => {
+  return said.map((each) => cardWords(each, report, said.length === 1, uncounted)).map((words) => {
     const fresh = (line: string | null) => line !== null && !told.has(line) && !!told.add(line);
     told.add(`${words.lead}.`);
     return { lead: words.lead, second: fresh(words.second) ? words.second : null, rest: words.rest.filter(fresh) };
   });
 }
 
-/** A card's answers with the line on a factor of safety under the first, before the rest: no load that holds stands without it. */
-export const withFactorSaid = <A extends { rest: string[] }>(answers: A[]): A[] => answers.map((a, k) => (k ? a : { ...a, rest: [FACTOR_NOT_COUNTED, ...a.rest.filter((line) => line !== FACTOR_NOT_COUNTED)] }));
-
 /** The sizes the message gave indirectly, each with the working it was found by ("150 mm + 150 mm − 275 mm = 25 mm"), out of what was read (ADR-0207
  * amendment 3): said beside the answer, as nobody typed them. */
-export function workedOut(read: readonly string[]): string[] {
-  const each = read.flatMap((line) => /Worked out from your message: (.+)$/.exec(line)?.[1].split("; ") ?? []);
-  return each.length ? [`From your message: ${[...new Set(each)].join("; ")}.`] : [];
-}
+export const workedOut = (read: readonly string[]): string[] => fromMessage(read);
 
 /** One value the answer was worked with: what it is, and the value as typed with its unit. */
 export type ValueRow = { is: string; value: string };
 const PLY_VALUES = ["E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6"] as const; // as the joint's panel names them (amendment 29)
+/** What stands for the material of a part nobody named: its values are listed all the same, and which material they are of is not known. */
+export const NOT_NAMED = "not named";
 /** Every value of the joint in words, in the order an engineer states them. */
 export function valueRows(joint: JointTable): ValueRow[] {
   const unit = JOINT_UNIT_LABELS[joint.units], degrees = degreesOf(joint.units);
   const rows: ValueRow[] = [];
   const add = (is: string, value: unknown, of = "") => { if (typeof value === "number") rows.push({ is, value: `${shown(value, 6)}${of ? ` ${of}` : ""}` }); };
   const layup = (is: string, value: string | number[] | undefined) => { if (value !== undefined) rows.push({ is, value: Array.isArray(value) ? `[${value.join("/")}]` : value }); };
+  const unsaid = (who: string, given: string | null | undefined, from: number) => { if (!given?.trim() && rows.length > from) rows.splice(from, 0, { is: `${who}: material`, value: NOT_NAMED }); }; // over the values it is said of
   const double = isDouble(joint), unnamed = (side: "load_in" | "load_out") => (joint.doubler ? (side === "load_in" ? "the part under the doubler" : double ? "each doubler" : "the doubler") : double ? (joint.middle === side ? "the middle part" : "each outer part") : side === "load_in" ? "the part the load comes in through" : "the part the load leaves through");
   const name = { load_in: joint.adherends.load_in.name ?? unnamed("load_in"), load_out: joint.adherends.load_out.name ?? unnamed("load_out") };
   if (joint.doubler) rows.push({ is: double ? "A doubler on each face of" : "The part that runs on under the doubler", value: name.load_in.replace(/^the /, "") });
   else if (double) rows.push({ is: "Double lap, in the middle", value: name[joint.middle!].replace(/^the /, "") });
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   for (const side of ["load_in", "load_out"] as const) {
-    const row = joint.adherends[side], who = cap(name[side]);
+    const row = joint.adherends[side], who = cap(name[side]), from = rows.length;
     add(`${who}: modulus`, row.modulus, unit.modulus); add(`${who}: in-plane shear modulus`, row.shear_modulus, unit.modulus);
     add(`${who}: strength in tension`, row.tension_strength, unit.stress); add(`${who}: strength in compression`, row.compression_strength, unit.stress);
     add(`${who}: length outside the overlap`, row.free_length, unit.length);
-    layup(`${who}: layup`, row.layup); add(`${who}: ply thickness`, row.ply_thickness, unit.length);
-    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
-    if (row.library) rows.push({ is: `${who}: ply`, value: "from the material library" });
+    const held = row.library ? libraryPly(row.library, row.dataset, unit) : null; // its name, its data set and the values the engine reads of it
+    layup(`${who}: layup`, row.layup);
+    if (row.library) rows.push({ is: `${who}: ply`, value: held ? `${held.name}, ${held.dataset}, from the material library` : `${row.library}, from the material library` });
+    add(`${who}: ply thickness`, row.ply_thickness ?? held?.thickness, unit.length);
+    for (const key of PLY_VALUES) add(`${who}: ply ${key}`, row[key] ?? held?.values[key], key === "nu12" ? "" : key.startsWith("E") || key.startsWith("G") ? unit.modulus : unit.stress);
+    if (held && !held.strengths) rows.push({ is: `${who}: ply strengths`, value: "not all five in the library, so none used" });
     if (row.plies_dropped_at) rows.push({ is: `${who}: its plies end`, value: row.plies_dropped_at === "bond" ? "next to the bond" : "at the outside" });
     add(`${who}: transverse shear modulus`, row.transverse_shear_modulus, unit.modulus); add(`${who}: thermal expansion`, row.thermal_expansion, `per ${degrees}`);
+    if (!row.library) unsaid(who, row.name, from); // a library ply says its material itself
   }
   joint.steps.forEach((s, k) => {
     const at = joint.steps.length > 1 ? `Step ${k + 1}` : joint.doubler ? "Doubler" : "Overlap";
@@ -105,14 +109,16 @@ export function valueRows(joint: JointTable): ValueRow[] {
     add(`${at}: modulus of ${name.load_in} there`, s.load_in_modulus, unit.modulus); add(`${at}: modulus of ${name.load_out} there`, s.load_out_modulus, unit.modulus);
   });
   joint.adhesives.forEach((a, k) => {
-    const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive"));
+    const who = cap(a.name ?? (joint.adhesives.length > 1 ? `adhesive ${k + 1}` : "adhesive")), from = rows.length;
     add(`${who}: shear modulus`, a.shear_modulus, unit.stress); add(`${who}: thickness`, a.thickness, unit.length);
     add(`${who}: shear strength`, a.shear_strength, unit.stress); add(`${who}: plastic shear strain`, a.plastic_strain); add(`${who}: peel strength`, a.peel_strength, unit.stress); add(`${who}: modulus in tension`, a.tensile_modulus, unit.stress);
     add(`${who}: shear strain its load is asked at`, a.design_strain); if (typeof a.design_share === "number") rows.push({ is: `${who}: share of its plastic strain its load is asked at`, value: `${shown(100 * a.design_share, 6)} %` });
+    unsaid(who, a.name, from);
   });
   add("Load along the joint", joint.applied?.load, unit.load); add("Shear load in its plane", joint.applied?.shear, unit.load); add("Width the load acts on", joint.applied?.width, unit.length);
   joint.held?.forEach((h) => { add("Load along the joint, held", h.load, unit.load); add("Shear load, held", h.shear, unit.load); add("Load along the joint, held at a share of its elastic limit", h.load_share); add("Shear load, held at a share of its elastic limit", h.shear_share); });
   add("Share of each thickness that shears with the bond", joint.transverse?.share);
+  add("Factor of safety on the load", joint.safety?.factor);
   add("Temperature change", joint.temperature?.change, degrees); add("Cure temperature", joint.temperature?.cure, degrees); add("Service temperature", joint.temperature?.service, degrees);
   if (joint.check?.criterion) rows.push({ is: "Plies checked by", value: JOINT_CRITERIA[joint.check.criterion] });
   add("Interaction term f12*", joint.check?.f12_star);

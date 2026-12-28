@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
-- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate, amendment 7)
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate, amendment 7)
 
 ## Context
 
@@ -132,6 +132,49 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 
 **Evidence.** `tests/part-damage.test.ts` and `api/tests/test_projects.py` hold what is read and what is refused. Four scenarios of `tests/browser/part.spec.ts` open the part again: after its answer, after a new material, after a plain solve, and with the run no longer there. The runs in them are the API's recorded answers, played.
 
+## Amendment 3, 2026-12-27 (the changes of a damaged part are listed, each with its time and its loads beside the ones before; not yet confirmed by the founder)
+
+**Found.** Each run of the damage replaced the one before, so an engineer who changed the layup saw the new loads and nothing to hold them against. On a published 19-ply panel, two plies more raised the damaged load from 664 to 700 kN and lowered the patched load from 1,318 to 1,170 kN (on the mesh of amendment 7). The page did not say why.
+
+**Decision.**
+
+- Under Details, "Changes so far" lists every run of the damage, the newest first: the sentence, when it was asked, how long it took to solve, what differs from the last solved run before it (damage, patch, layup, material, mesh, the part's named sizes) and the loads of both. The card strikes the load before the last change through beside the new one.
+- A run that failed or still works stands in the list with no load. A change made and not solved is said above the list.
+- Where the patch's steps were not stated and came out another way, the list says so with both patches and the answer's own reason, and that thicker steps load each ledge more.
+- What the lines do not name is still said: ply order or angles, supports, the failure criterion, and loads that changed, since the two runs are then not of the same loading.
+- The model keeps for each run which run it was, what was asked, the setup and the sentence, never a load: each load is read from the run again. It keeps the last 20, fewer where they would not fit, and the list says how many are gone.
+
+**Rejected.** A percentage between two runs: it would be a number no run gave (ADR-0001). The loads kept in the project: two copies can differ (amendment 2).
+
+**Not in it.** Runs with no damage, a design's and a repair's. A run refused before it starts is said in the chat alone. The 3D view shows the last run only.
+
+**Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,318 to 1,087 kN and the adhesive's limit from 583 to 359 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.
+
+## Amendment 4, 2026-12-27 (a damaged part has a report that names the run behind each number and says what was assumed; not yet confirmed by the founder)
+
+**Found.** The loads, the patch and what they rest on were on the page only. An engineer who sends a changed part to a colleague had to copy them, and nothing said which run a number came from.
+
+**Decision.**
+
+- "Report", on the card and beside "Changes so far", opens a report over the model, as a project's report opens (ADR-0192). The browser's print saves it as a PDF.
+- It reports the last solved run: its loads, what gives first, the patch cut through its middle, and the setup that run was started on, with whose words set each thing. Where a thing changed since, its source is "Not recorded" and not the later one's.
+- Every run listed stands beside it, a column each. A run with no answer has no number, and the reason it has none.
+- A change not solved, or a later run that failed or still works, is said above every number.
+- After a change not solved or a run that failed, the card keeps "Details" and "Report", so the list of changes and its warning can be read. Before, that card had neither, and amendment 3's list could not be opened.
+- A layup whose plies or material a later sentence changed carries both sentences as its source.
+- What nobody stated, the adhesive's values and their source, the strengths, the failure criterion, what the loads rest on and what is not worked are each said once, with the runs they belong to.
+- The last table gives each run's id, time, solving time and mesh.
+- Code writes all of it. The report has no words from a model, so it costs nothing and cannot say a number no run gave (ADR-0001).
+- A run's answer keeps each ply material's values as it took them, and the report prints them, with the side the patch was cut from in each run and that its plies are the wall's own.
+- G13 and G23 that nobody stated and no record holds are said to be assumed, with the rule each was taken by; a library ply names its source and, beside each strength, what the source says it is, a mean or an allowable.
+- The setup says that the plies are listed from side A, which way side A faces and which way 0 degrees runs, so the layup can be checked from the report alone.
+
+**Rejected.** The report agent of ADR-0192: its record is made from a project's saved runs, and a part's damage has none there yet. A PDF typeset by the API: the same words twice, to be kept alike.
+
+**Not in it.** A part with no damage. The solver's version: the answer does not carry it.
+
+**Evidence.** `tests/part-report.test.ts` and two scenarios of `tests/browser/part.spec.ts`, on recorded answers.
+
 ## Amendment 7, 2026-12-27 (the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate; not yet confirmed by the founder)
 
 **Found.** An engineer's question, why a panel's first ply cracks earlier with its patch than without, was put to the solver. The effect is the model's own: where a step ends, the plies that stop there pass their load to the few left under it, and those stretch more. Its size was not. The first row of elements at a step's end was 0.4 mm for every repair, and it was checked on the adhesive's shear alone, whose peak it reads within a few percent. A ply's stress peaks in a shorter length than that. With the row shortened until nothing moved, twelve made-up repairs and two of a published panel's read, as the page printed them:
@@ -148,9 +191,10 @@ Without a patch, damage through the wall was right; damage part of the way throu
 
 - The first row at a step's end is a twentieth of the length the thinnest stack's bending dies away in from there, (4 D / k)^(1/4), D the stack's bending stiffness in its softest direction and k the adhesive's stiffness across the bond (`end_length`); a twentieth of the stack's thickness where no adhesive holds it. Never longer than before. One length for every repair is not enough: 0.05 mm settles the panel and leaves a single ply 14 % high.
 - A load read within a stack's thickness of a step's end is said to be an estimate, beside the load and in what the answer rests on (`beside_step`). A finer mesh gives the plate model's own value; it does not give a solid's. Three stepped joints solved ply by ply as solids read the largest stress across a ply's fibres, averaged over one ply's thickness from the step's end, from 34 % under to 52 % over the plates', and along the fibres from 31 % under to 19 % over. Six more, made up by the reviewer, read across the fibres from 2 % to 93 % over with up to two plies a step, and 90 % and 227 % over with four, so the words say that the first crack may come at about half the load, and at less where a step is several plies thick.
-- The page's answer checks itself. The repaired state, and one damaged part of the way through, is solved once more, linearly, with every first row at a step's end half as long, and compared with its own linear solve (`settle_check`). A load that moves more than 3 % is said not to have settled, in the answer and beside the loads. It lengthens a run by about 40 %, 8 to 18 s on one slow processor. The one settle rule of the site never ran here: this answer comes from one mesh.
+- The page's answer checks itself. The repaired state, and one damaged part of the way through, is solved once more, linearly, with every first row at a step's end half as long, and compared with its own linear solve (`settle_check`). A load that moves more than 3 % is said not to have settled, in the answer and beside the loads. It lengthens a run by about 40 %, 8 to 18 s on one slow processor. The finer mesh and this check together make a run of the demo's panel about twice as long: 58 to 67 s where it took 28 to 32 s on the same machine. The one settle rule of the site never ran here: this answer comes from one mesh.
 - An answer worked before this says beside its loads that they can read far too high and to ask for the damage again (`step_rows`, absent from it). No file is added to `library/solver-faults`: those files pull back remembered solves of a part, which hold no damage and were right, and one here would pull back every one of them.
 - Where the first ply cracks earlier with the patch than without it, the answer says so beside the load, with the ply, where it is and why.
+- The list of changes and the report (amendments 3 and 4) write a load "about" or "up to" as the answer does, and carry its warnings by the run they belong to, the report above its first number. Two runs solved on the two meshes are said to be, and the card strikes no load through between them.
 
 **Rejected.** Reading the plies a set distance from a step's end, as the fibres are read beside a hole: no test gives that distance for a step. A solid model of the whole place: minutes to hours a run.
 

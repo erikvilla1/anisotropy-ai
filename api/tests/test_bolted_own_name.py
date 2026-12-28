@@ -181,3 +181,38 @@ def test_a_code_after_a_size_with_its_unit_is_asked_about(words, code, part, nam
 @pytest.mark.parametrize("words", ["Is the middle plate at 3/4 of its strength?", "Is the middle plate 60/40 loaded?"])
 def test_a_fraction_and_a_share_are_no_material(words):
     assert question(words, held(None, None)).ok
+
+
+FORCE = [said("applied.force", 15, "kN")]
+
+
+@pytest.mark.parametrize("names", [(None, None), ("rib", "stringer"), ("steel", "aluminium")])
+@pytest.mark.parametrize("words", ["Each strap carries 15 kN, the bracket is titanium now.", "The load is 15 kN per bolt and use a cast bracket."])
+def test_a_material_of_a_part_the_joint_does_not_know_is_asked_about_for_both_plates(words, names):
+    steps = [said("applied.force", "= 2 * 15 kN")] if words.startswith("Each strap") else FORCE  # the load of a strap is carried twice
+    assert asked_of(planned(words, steps, table=held(*names))) >= {"inner", "outer"}
+
+
+@pytest.mark.parametrize("words", ["The 7050 aluminium is titanium now, the straps stay. The load is 250 N/mm.", "The load on the straps is 250 N/mm and the 7050 aluminium is titanium."])
+def test_a_part_called_by_its_material_and_given_another_is_the_one_asked_about(words):
+    assert "inner" in asked_of(planned(words, LOAD, table=held("7050 aluminium", "15-5PH steel")))
+
+
+@pytest.mark.parametrize("answer", ["Same as before.", "They stay.", "Those are fine.", "The same values, thanks.", "The strengths stay the same.", "The same.", "Keep them."])
+def test_the_ways_to_say_that_the_strengths_hold_end_the_question(answer):
+    words, table = "The middle plate is titanium now, 5 mm thick.", held(None, None)
+    asked = planned(words, FIVE, table=table).asking
+    assert planned(words, FIVE, answer=answer, asked=asked, table=table).ok
+
+
+@pytest.mark.parametrize("answer", ["Same as the outer plates.", "Those are wrong.", "They stay out.", "The same alloy as before the change."])
+def test_an_answer_that_says_something_else_does_not_keep_them(answer):
+    words, table = "The middle plate is titanium now, 5 mm thick.", held(None, None)
+    asked = planned(words, FIVE, table=table).asking
+    out = planned(words, FIVE, answer=answer, asked=asked, table=table)
+    assert not out.ok or after(out, table)["table"]["members"]["inner"].get("tension_strength") != table["members"]["inner"]["tension_strength"]
+
+
+def test_a_grade_told_by_its_strength_is_asked_about_and_a_strength_the_plan_reads_is_not():
+    assert planned("The middle plate is 36 ksi plate, 5 mm thick.", FIVE, table=held(None, None)).asking
+    assert planned("The middle plate is 300 MPa plate.", [said(f"{INNER}tension_strength", 300, "MPa")], table=held(None, None)).ok
