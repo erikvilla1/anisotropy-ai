@@ -440,9 +440,9 @@ def test_strengths_compared_and_a_slope_changed_beside_a_factor_said_to_be_in_a_
             ("over-slope", plan(step("describe", slope, [said("scarf.slope", "25")], False), step("answer", load, question=load, asks="strength")), f"{slope}. {load}")):
         scripted(monkeypatch, raw)
         body = a_plan(client, ask, table)
-        done = client.post(f"{SCARF_PLANS}/{body['id']}/approve", json={"scarf": table, "base": body["base"]})
-        assert done.status_code == 200, done.text
-        contract(f"scarf-{name}.json", {"proposed": body, "approved": done.json()})
+        done, shown = approve(client, body, table)
+        contract(f"scarf-{name}.json", {"proposed": body, **({"shown": shown} if shown else {}), "approved": done.json()})
+        assert (shown is None) is (name == "over-slope"), "strengths compared are the sides' own values"
         assert not body["unread"]
         if name == "over-compare":
             (compared,) = done.json()["compared"].values()

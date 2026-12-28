@@ -28,22 +28,22 @@ HELD = sp.worked({}, [describe(PLATES, True)])["table"]
 
 
 @pytest.mark.parametrize("given, waits", [
-    ({"patch.thickness": (3.5, "mm")}, False), ({"laminate.tension_strength": (590, "MPa")}, False), ({"scarf.slope": (30, None), "safety.factor": (1.5, None)}, False),
-    ({"patch.thickness": (3.5, "mm"), "patch.modulus": (80, "GPa")}, False), ({"both.tension_strength": (500, "MPa")}, False),
+    ({"patch.thickness": (3.5, "mm")}, True), ({"laminate.tension_strength": (590, "MPa")}, True), ({"scarf.slope": (30, None), "safety.factor": (1.5, None)}, False),
+    ({"patch.thickness": (3.5, "mm"), "patch.modulus": (80, "GPa")}, True), ({"both.tension_strength": (500, "MPa")}, True),
     ({"adhesive.shear_modulus": (700, "MPa"), "adhesive.shear_strength": (35, "MPa")}, False), ({"laminate.name": ("skin", None), "patch.name": ("doubler", None)}, False),
     ({"laminate.tension_strength": (395, "MPa"), "patch.tension_strength": (560, "MPa")}, True), ({"laminate.thickness": (2, "mm"), "patch.thickness": (2.6, "mm")}, True),
     ({"patch.tension_strength": (390, "MPa"), "patch.compression_strength": (310, "MPa")}, True), ({"laminate.F1t": (2100, "MPa"), "laminate.F1c": (1400, "MPa")}, True),
-    ({"both.F2t": (50, "MPa"), "both.F2c": (190, "MPa")}, True), ({"laminate.E1": (150, "GPa"), "patch.E2": (9, "GPa")}, True)])
-def test_a_change_waits_for_the_yes_only_where_two_of_its_values_could_change_places(given, waits):
+    ({"applied.load": (400, "N/mm")}, False), ({"temperature.cure": (120, "degC"), "temperature.service": (20, "degC")}, False), ({"patch.F2c": (260, "MPa")}, True), ({"both.F2t": (50, "MPa"), "both.F2c": (190, "MPa")}, True), ({"laminate.E1": (150, "GPa"), "patch.E2": (9, "GPa")}, True)])
+def test_a_change_waits_for_the_yes_where_it_gives_a_value_of_the_laminate_or_of_the_patch(given, waits):
     assert sc.to_confirm(HELD, [describe(given)]) is waits
 
 
-def test_a_statement_waits_where_no_scarf_is_held_or_it_is_stated_anew_and_a_comparison_alone_does_not():
+def test_a_statement_waits_where_no_scarf_is_held_or_it_is_stated_anew_and_a_comparison_only_of_a_sides_value():
     strengths = compare("patch.tension_strength", (395, "MPa"), (640, "MPa"))
     assert sc.to_confirm({}, [describe({"scarf.slope": (45, None)})]) and sc.to_confirm({}, [])
     assert sc.to_confirm(HELD, [describe({"scarf.slope": (45, None)}, True)])
-    assert not sc.to_confirm(HELD, [strengths])
-    assert sc.to_confirm(HELD, [describe({"laminate.tension_strength": (560, "MPa")}), strengths]), "a value stated for one side and compared for the other"
+    assert sc.to_confirm(HELD, [strengths]) and not sc.to_confirm(HELD, [compare("scarf.slope", (20, None), (40, None))])
+    assert not sc.to_confirm(HELD, [])
 
 
 @pytest.mark.parametrize("key", ["thickness", "modulus", "tension_strength"])

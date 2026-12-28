@@ -228,7 +228,7 @@ test("an answer that a strength has a factor in it already ends beside strengths
   for (const name of ["over-first", "over-again"]) { await say(page, fixture(name).proposed.ask); if (name === "over-first") await agree(page); await expect(rows).toHaveCount(name === "over-first" ? 0 : 1); }
   await inStrength();
   await expect(now).toContainText("in a strength already, by your answer");
-  await say(page, fixture("over-compare").proposed.ask);
+  await say(page, fixture("over-compare").proposed.ask); await agree(page);
   await expect(lead).toHaveText(/^Without part of what you wrote, .*700\sMPa carries the most/);
   await expect(row).toContainText(OUT);
   await inStrength(); // under the comparison: it is said of the scarf's own strength, and of none compared

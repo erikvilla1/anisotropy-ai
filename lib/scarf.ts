@@ -382,8 +382,9 @@ export function scarfCheck(table: ScarfTable, seen: ScarfShown, compared: readon
   return { table: { caption: "The values of the laminate and of the patch", head: ["", cap(sideName(table, "laminate")), cap(sideName(table, "patch"))], rows }, rest,
     follows: follows ? "The patch is what was removed, put back, so it has the laminate's values." : null };
 }
+const AGREED = /^\s*(?:(?:yes|ok(?:ay)?)[\s,]+)?(?:(?:(?:that|this|it|all)\s+)?looks? (?:good|right|correct)(?: to me)?|go ahead|(?:i )?confirm(?:ed)?|all (?:good|right|correct))[\s.,!]*$/i;
 /** What the engineer's next message is to the values shown: the yes, a bare no, or words that say what is wrong. */
-export const confirmSaid = (message: string): "yes" | "no" | "words" => (YES.test(message) || message.trim().replace(/[.!]$/, "") === CONFIRM_YES ? "yes" : /^\W*(?:no|nope|not? (?:quite|right|correct)|wrong|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:not (?:right|correct)|wrong))\W*$/i.test(message) ? "no" : "words");
+export const confirmSaid = (message: string): "yes" | "no" | "words" => (YES.test(message) || AGREED.test(message) || message.trim().replace(/[.!]$/, "") === CONFIRM_YES ? "yes" : /^\W*(?:no|nope|not? (?:quite|right|correct)|wrong|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:not (?:right|correct)|wrong))\W*$/i.test(message) ? "no" : "words");
 
 /** What an answer was worked with, beside it and never folded (ADR-0243 amendment 7): which side each thickness is of, and which side and which way each strength is for. A value the
  * plan put on another side than the message names, or a strength in compression taken as one in tension, shows in no other place. Written from the scarf that was worked and never from the
@@ -504,7 +505,8 @@ export function scarfNext(report: ScarfReport, asked: readonly ScarfAsks[]): { a
 /** A question of why or of what a word means, which our own pages answer; one with a number in it, or of what this answer leaves out, is about this scarf. */
 export const asksWhy = (message: string): boolean => !/\d/.test(message) && /^\s*(?:why\b|explain\b|what (?:is|does|are) (?:a |an |the )?(?:scarf(?: (?:ratio|angle|repair|joint|slope))?|taper ratio|feather edge|cover pl(?:y|ies)|plastic strain|bond ?line|flush (?:scarf|repair))\b[^,]*\??\s*$)/i.test(message);
 
-const YES = /^\W*(?:yes|yep|yeah|yup|right|correct|exactly|ok(?:ay)?|sure|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so))(?:[\s,]+(?:please|thanks|thank you|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so)|(?:that|this)\s+is|it\s+is))?\W*$/i;
+// only spaces and marks that end a sentence may stand about it: "yes?" and "yes ✗" are no yes
+const YES = /^\s*(?:yes|yep|yeah|yup|right|correct|exactly|ok(?:ay)?|sure|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so))(?:[\s,]+(?:please|thanks|thank you|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so)|(?:that|this)\s+is|it\s+is))?[\s.,!]*$/i;
 /** A "yes" to "Is this right: ...?" as the values it says yes to, and an answer that only counts, "the second", as the one of the two things the question offered that it means: the planner reads the message with the answer after it and not the question
  * (ADR-0243 amendment 7). Any other answer is as written. */
 export function picked(question: string, message: string): string {

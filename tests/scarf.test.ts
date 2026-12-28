@@ -888,7 +888,7 @@ test("what is shown before a load says which way it is loaded, that a patch put 
 });
 
 test("a yes to the values shown is a yes only where it says nothing else", () => {
-  for (const yes of ["yes", "Yes, that's right.", "ok", "Correct", CONFIRM_YES]) assert.equal(confirmSaid(yes), "yes", yes);
+  for (const yes of ["yes", "Yes, that's right.", "ok", "Correct", "yes!", "Looks good.", "go ahead", "Confirmed", "Yes, looks right", CONFIRM_YES]) assert.equal(confirmSaid(yes), "yes", yes);
   for (const no of ["No", "no.", "wrong", "That's wrong", "not right"]) assert.equal(confirmSaid(no), "no", no);
-  for (const words of ["Yes, but the patch is 395 MPa", "No, the skin is 560 MPa", "swap them", "yes and what load does it carry with a factor of 1.5?"]) assert.equal(confirmSaid(words), "words", words);
+  for (const words of ["yes?", "yes ✗", "✗ yes", "ok?", "looks good?", "go ahead with 395 MPa for the patch", "Yes, but the patch is 395 MPa", "No, the skin is 560 MPa", "swap them", "yes and what load does it carry with a factor of 1.5?"]) assert.equal(confirmSaid(words), "words", words);
 });
