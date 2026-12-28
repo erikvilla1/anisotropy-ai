@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { usedTitle } from "../lib/load-taken";
-import { comparedName, CONFIRM_YES, confirmSaid, picked, scarfCheck, type ScarfShown, sideName, asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
+import { comparedName, CONFIRM_YES, confirmSaid, picked, scarfCheck, type ScarfShown, sideName, asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, SIDES, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
 import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
@@ -35,7 +35,7 @@ test("the load leads as a calculation with what gives out first, and says what w
   assert.ok(s.rest.includes("Checked: the bond in shear, every ply of the laminate (skin) and every ply of the patch."));
   const not = s.rest.find((l) => l.startsWith("Not checked: "))!;
   for (const words of ["plies coming apart", "the plies' shear through their own thickness, which can lower the load the bond fails at by several percent", "moisture and heat", "cover plies"]) assert.ok(not.includes(words), words);
-  assert.deepEqual(s.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]); // right under the load, before anything else
+  assert.deepEqual(s.rest.slice(0, 6), [FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES]); // right under the load, before anything else
   // the four limits this page is released with: an upper estimate, how it read against the tests, the first failure not matched, two repairs only
   for (const words of ["upper estimate", "do not use it as the load the repair may carry", "only two published scarf repairs", "from one report", "hot and wet", "above the tested load every time, by enough to matter"]) assert.ok(UPPER.includes(words), words);
   for (const words of ["do not build to it", "only two published scarf repairs", "above the tested load every time", "can be too short"]) assert.ok(LEAST.includes(words), words);
@@ -44,15 +44,15 @@ test("the load leads as a calculation with what gives out first, and says what w
   // one modulus a side: nothing is said of plies
   const plates = scarfSaid("strength", PLATES.report!, PLATES.scarf);
   assert.match(plates.lead, /^By hand calculation it carries up to 7,?920 lb\/in in tension, an upper estimate, before the laminate \(aluminium\) reaches its strength$/);
-  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET, STANDING].includes(l)).join(" "), /plies coming apart|every ply/);
+  assert.doesNotMatch(plates.rest.filter((l) => ![FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES].includes(l)).join(" "), /plies coming apart|every ply/);
 });
 
 test("every load and length carries the caution, whatever was asked", () => {
   for (const a of [SLOPE, LENGTH, PLATES]) for (const asks of ALL) {
     const length = a === LENGTH && ["length", "strength", "whole"].includes(asks); // a load read too high is a length read too short
-    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 5), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET, STANDING], asks);
+    assert.deepEqual(scarfSaid(asks, a.report!, a.scarf).rest.slice(0, 6), [FACTOR, length ? LEAST : UPPER, FIRST, HOT_WET, STANDING, SIDES], asks);
   }
-  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 5), [FACTOR, UPPER, FIRST, HOT_WET, STANDING]);
+  assert.deepEqual(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.slice(0, 6), [FACTOR, UPPER, FIRST, HOT_WET, STANDING, SIDES]);
 });
 
 test("with none stated, every answer says once, first under the words, that no factor of safety is counted and how to state one", () => {
@@ -209,7 +209,7 @@ test("the length a load needs leads, as the shortest on paper, with the bond's o
 
 test("the bond's peak is said with its place and its load; yielded from end to end, no peak is made up", () => {
   assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).lead, "The bond's shear stress peaks at 4.5 ksi, at the patch's thin edge");
-  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[5], "The repair gives out before that: at 7,920 lb/in the laminate (aluminium) reaches its strength.");
+  assert.equal(scarfSaid("bond", PLATES.report!, PLATES.scarf).rest[6], "The repair gives out before that: at 7,920 lb/in the laminate (aluminium) reaches its strength.");
   const s = scarfSaid("bond", SLOPE.report!, SLOPE.scarf);
   assert.equal(s.lead, "The bond is at its strength, 34 MPa, along the whole scarf");
   assert.match(s.second!, /the most the bond takes\.$/);
@@ -391,10 +391,11 @@ test("only a whole message that leaves a number out ends it, the one it can mean
   assert.equal(takenOffSaid({ left: left[0] }), 'Left out, as you said: "The laminate\'s strength is factored by 0.8".');
 });
 
-test("under every answer and every comparison, whatever the message says: what it lowers or a factor counts only where the answer names it", () => {
+test("under every answer and every comparison, whatever the message says: what it lowers or a factor counts only where the answer names it, and which part and direction each value was read for is to be checked", () => {
   assert.match(STANDING, /^A strength your message lowers, or a factor of safety in it, counts only where this answer names it/);
-  for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === STANDING).length, 1, asks);
-  assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING).length, 1);
+  assert.match(SIDES, /^Check each value under Values: .*wrong part.*wrong direction.*load read too high, or the length too short\.$/);
+  for (const line of [STANDING, SIDES]) for (const a of [SLOPE, PLATES, LENGTH]) for (const asks of ["whole", "strength", "bond", "plies", "length", "outside"] as const) assert.equal(scarfSaid(asks, a.report!, a.scarf).rest.filter((l) => l === line).length, 1, asks);
+  assert.equal(scarfCompareView(COMPARE.compared["2"], COMPARE.scarf)!.rest.filter((l) => l === STANDING || l === SIDES).length, 2);
 });
 
 // amendment 6: the record of every factor of safety stated. What a message states and where the plan counted it is what the API sends; the oracle here is the

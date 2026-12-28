@@ -49,6 +49,7 @@ test("a scarf stated in the opening chat goes to its page and is worked after on
   await expect(cards(page)).toContainText("The load worked was above the tested load every time, by enough to matter.");
   await expect(cards(page)).toContainText("What gives out first is not proven either");
   await expect(cards(page)).toContainText("counts only where this answer names it, so check the values it used");
+  await expect(cards(page)).toContainText("Check each value under Values: one read for the wrong part");
   await expect(cards(page)).toContainText("plies coming apart");
   // which side and which way each value was used for, never folded (ADR-0243 amendment 7)
   await expect(page.getByTestId("scarf-card-taken")).toHaveText(/^Worked with: the laminate \(skin\), 2\.08\smm thick, its plies' own strengths; the patch, 2\.08\smm thick, its plies' own strengths; the adhesive, 0\.2\smm thick, 34\sMPa in shear\.$/);
