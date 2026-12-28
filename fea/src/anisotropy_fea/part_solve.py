@@ -204,6 +204,8 @@ KNOT_DEGREES = 20.0  # CalculiX expands a node of shells whose normals differ by
 # otherwise: two flat S8R elements folded by 19 degrees shared one pair of expanded nodes and by 20 degrees had two (CalculiX 2.21, run
 # 2026-12-03 on a fold of 0.5 to 45 degrees)
 PRINTED_DIGITS = 1e-6  # CalculiX prints seven digits; the checks allow this share of the forces and moments they add up
+ASTRAY = 1e-4  # of the forces (or moments) added up: what the supports' nodes carry in a way no support holds, past this, is a load that
+# acted otherwise than stated (up to 2e-6 where every load acts as stated, all of it CalculiX's seven digits)
 REACTION_AGREES = 1e-5  # a node's expanded forces, worked out here, agree with CalculiX's printed reaction to this share of their size
 CRITERIA = ("max_stress", "max_strain", "tsai_hill", "tsai_wu")  # the engine's names; a setup may write them with a hyphen
 DEFAULT_CRITERION = "max_stress"
@@ -4331,15 +4333,38 @@ def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict], measured_t
                      + (", though a ply fails all the same" if fails else "") + meshed)}
 
 
+def along_free(hold: Hold, carried: np.ndarray, turns: bool = False) -> float:
+    """The size of the part of a held node's reaction force (its couple, with `turns`) along the directions its hold leaves free, where a
+    support can put none: what is left there is a load that acted on the node otherwise than stated (ADR-0169 amendment 25)."""
+    axes = np.eye(3) if hold.axes is None else hold.axes
+    first = 4 if turns else 1
+    return float(np.linalg.norm(axes[[d for d in range(3) if d + first not in hold.freedoms]] @ carried))
+
+
+def put_otherwise(setup: Setup, nodal: np.ndarray, by_load: dict[str, np.ndarray]) -> float:
+    """How far the nodal forces' sum is from the forces the setup states (N, the largest component): an edge force and a point force as
+    stated, any other load as the force it put on (`by_load`)."""
+    stated = sum((load.force_N if load.kind in ("edge force", "point force") else by_load[load.id] for load in setup.loads), np.zeros(3))
+    return float(np.abs(nodal.sum(axis=0) - stated).max())
+
+
+def astray_words(share: float) -> str:
+    """What an equilibrium check says where a load did not act as stated: nothing where it did."""
+    return "" if share <= ASTRAY else (f"; but {share:.1e} of them act where no support holds the part or are not the loads stated, so a "
+                                       "load did not reach the part as stated, and this answer does not stand")
+
+
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,
                       stress_global: np.ndarray, forces: dict | None = None, columns: list[int] | None = None
                       ) -> tuple[list[dict], list[dict]]:
     """Each support's force and moment about its edges' middle, and the checks on them (see the module): the forces the elements need
     at the held nodes (`expanded_node_forces`, or `forces` when given: a sheet loaded in its plane's, `plane_node_forces`), less the
-    loads put straight onto those nodes, are the supports' reactions; they must balance the loads' forces and moments, and agree node by
-    node with the reactions CalculiX prints, in the plane deck's turned axes when `columns` gives them (`PLANE_COLUMNS`)."""
+    loads put straight onto those nodes, are the supports' reactions; a reaction along a direction no support holds there is a load that
+    acted otherwise than stated (`along_free`), which the balance alone cannot see; the reactions must balance the loads' forces and
+    moments, and agree node by node with the reactions CalculiX prints, in the plane deck's turned axes when `columns` gives them
+    (`PLANE_COLUMNS`)."""
     mesh = model.mesh
-    owned, _ = held_nodes(model, setup)
+    owned, holds = held_nodes(model, setup)
     all_held = np.concatenate(list(owned.values())) if owned else np.empty(0, dtype=np.int64)  # none: held only as a whole (am. 17)
     expanded = expanded_node_forces(model, setup, all_held, element, point, stress_global) if forces is None else forces
     centre = model.centre
@@ -4349,6 +4374,8 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
     moment_sum = turning.sum(axis=0) + applied_couples.sum(axis=0)
     moment_scale = float(np.abs(turning).sum()) + float(np.abs(applied_couples).sum())
     out, apart, curved = [], 0.0, False
+    joined = {n for tie in (*model.ties, *model.glued) for n in (tie.node, *tie.masters)}  # a tie's force goes any way a wall pulls it
+    stray, stray_turn = 0.0, 0.0
     printed_sum = applied.nodal.sum(axis=0)
     for k, support in enumerate(setup.supports, start=1):
         mine = owned[support.id].tolist()
@@ -4361,6 +4388,11 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         reaction = np.array([expanded[n][0] - applied.nodal[n] for n in mine])  # the force the elements need at the support's nodes,
         # less the loads put straight onto them, which never pass through the elements
         couples = np.array([expanded[n][1] - applied_couples[n] for n in mine])
+        stray += sum(along_free(holds[n], force) for n, force in zip(mine, reaction, strict=True) if n not in joined)
+        # a couple only where a load put one on: at a node two walls share, CalculiX reads the turnings along the part's axes even where
+        # the node has its own, so the support puts a couple about the direction left free (5e-4 of the moments on a thick angle section)
+        stray_turn += sum(along_free(holds[n], couple, turns=True) for n, couple in zip(mine, couples, strict=True)
+                          if n not in joined and applied_couples[n].any())
         printed_sum = printed_sum + sum(rf[n] - applied.nodal[n] for n in mine)
         for n in mine:
             gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
@@ -4378,13 +4410,15 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
                     "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
+    lost = max(stray, put_otherwise(setup, applied.nodal, applied.by_load)) / max(force_scale, 1e-300)
+    lost_turn = stray_turn / max(moment_scale, 1e-300)
     checks = [
-        {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),
+        {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale and lost <= ASTRAY),
          "says": f"the supports' reactions balance the applied loads to {balance / force_scale:.1e} of the forces added up (CalculiX "
-                 f"prints seven digits, so up to {PRINTED_DIGITS:.0e} is roundoff)"},
-        {"name": "moment equilibrium", "passed": bool(turn <= PRINTED_DIGITS * moment_scale),
+                 f"prints seven digits, so up to {PRINTED_DIGITS:.0e} is roundoff)" + astray_words(lost)},
+        {"name": "moment equilibrium", "passed": bool(turn <= PRINTED_DIGITS * moment_scale and lost_turn <= ASTRAY),
          "says": f"the supports' moments balance the loads' moments about the part's middle to {turn / moment_scale:.1e} of the moments "
-                 "added up"},
+                 "added up" + astray_words(lost_turn)},
     ]
     if apart <= REACTION_AGREES:
         says = (f"the forces the elements put on the supports agree with the reactions CalculiX prints to {apart:.1e} of each node's "
