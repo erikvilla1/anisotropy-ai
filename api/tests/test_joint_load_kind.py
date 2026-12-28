@@ -307,3 +307,17 @@ def test_the_time_to_read_a_shear_and_a_pull_does_not_double_with_each_word(run)
         _of_the_bond_too(" of shear and " + run * 1000 + more, " of tension here.")
     laid("The bond carries 140 N/mm of shear and " + run * 12 + "reaching 140 N/mm of tension here. What overlap do I need?", (), 140)
     assert time.process_time() - start < 5
+
+
+def test_no_pattern_of_the_load_shares_one_run_of_spaces_out_in_many_ways():
+    """A shear, a thousand spaces and a word took 6 s, and four thousand held the server."""
+    from anisotropy_api import joint_load_kind
+
+    for name, pattern in vars(joint_load_kind).items():
+        if isinstance(pattern, re.Pattern):
+            start = time.process_time()
+            pattern.match(" " * 4000 + "~")
+            assert time.process_time() - start < 0.5, name
+    start = time.process_time()
+    laid("It is pulled with 140 N/mm. The shear" + " " * 1000 + "is of no concern. What overlap do I need?", (), 140)
+    assert time.process_time() - start < 4

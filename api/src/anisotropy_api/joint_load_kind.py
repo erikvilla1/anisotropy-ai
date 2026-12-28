@@ -22,8 +22,8 @@ _PANEL = r"(?:panels?|skins?|webs?|walls?|spars?|ribs?|fuselages?|bulkheads?|box
 _A_VALUE = re.compile(r"\b(?:single|double|over|half)?[\s-]*lap[\s-]+shear(?:\s+(?:loads?|forces?))?\b|\b(?:single|double)[\s-]+shear\b|\b(?:transverse|interlaminar|inter-laminar|out-of-plane|through[\s-]+(?:the[\s-]+)?thickness)\s+shear(?:\s+(?:loads?|forces?))?\b"
                       r"|\b(?:in-?\s?plane\s+)?shear[\s-]+(?:lag|laps?|joints?|connections?|bonds?|tests?|specimens?|coupons?|strengths?|stress(?:es)?|strains?|modul(?:us|i)|stiffness|deformations?|allowables?|yield\w*|failures?|(?:elastic\s+)?limits?(?!\s+loads?))\b"
                       r"|\b(?:strengths?|stress(?:es)?|modul(?:us|i)|strains?)\s+in\s+(?:in-?plane\s+)?shear\b"
-                      rf"|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\b(?:in-?plane\s+)?shear\s*(?:of|is|=|at|:)?\s*\d[\d.,]*\s*{_STRESS}"
-                      rf"|\b(?:peak|max(?:imum)?|largest|highest|greatest|average|mean)\s+shear\b(?!\s+{_LOADS}|\s*(?:of|is|=|:)?\s*\d)", re.I)
+                      rf"|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+|of\s+)?(?:in-?plane\s+)?shear\b|\b(?:in-?plane\s+)?shear\s*(?:(?:of|is|=|at|:)\s*)?\d[\d.,]*\s*{_STRESS}"
+                      rf"|\b(?:peak|max(?:imum)?|largest|highest|greatest|average|mean)\s+shear\b(?!\s+{_LOADS}|\s*(?:(?:of|is|=|:)\s*)?\d)", re.I)
 _A_THING = re.compile(r"\brack(?:ing|ed)?\s+(?:systems?|frames?|units?|shel(?:f|ves|ving)|uprights?|beams?|structures?|makers?|suppliers?|bays?)\b|\b(?:storage|pallet|roof|bike|luggage|equipment)\s+racks?\b", re.I)  # racks are things too
 # the way a joint gives way, not what loads it
 _GIVES_WAY = re.compile(r"\b(?:fail\w*|break\w*|broke|giv\w+\s+way|let\w*\s+go|yield\w*|ruptur\w*|separat\w*|com\w+\s+(?:apart|off|undone|loose)|slid\w*|slip\w*|debond\w*)(?:\s+[a-z-]+){0,4}?\s+(?:in|by|through|under)\s+(?:pure\s+)?shear\b"
@@ -33,7 +33,7 @@ _GIVES_WAY = re.compile(r"\b(?:fail\w*|break\w*|broke|giv\w+\s+way|let\w*\s+go|y
                         r"|\b(?:from|without|against|stop\w*|prevent\w*|avoid\w*|keep\w*|start\w*|begin\w*)\s+(?:[a-z-]+\s+){0,3}shearing\b(?!\s+(?:loads?|forces?|flows?)\b)", re.I)
 _PLAIN = r"(?:(?:in-?\s?plane\s+)?shear(?:ed|ing)?(?:[\s-]+(?:loads?|loading|flows?|forces?))?|N\s?_?xy|rack(?:ing|ed)(?:\s+loads?)?)"
 # a shear that is denied is none however the sentence goes on ("in it", "runs through it"), unless a number or a word of an exception follows ("no shear beyond 95 N/mm")
-_STANDS = (r"(?!\s*(?:loads?|loading|flows?|forces?)\b)(?:\s+(?:in|on|across|through)\s+(?:the\s+|its\s+|their\s+)?(?:own\s+)?(?:plane|joint|lap|sheets?|plates?|panels?|skins?)(?:\s+of\s+the\s+\w+)?)?(?!\w)(?!\s*(?:of|is|=|at|:)?\s*(?:about\s+|up\s+to\s+)?\d)"
+_STANDS = (r"(?!\s*(?:loads?|loading|flows?|forces?)\b)(?:\s+(?:in|on|across|through)\s+(?:the\s+|its\s+|their\s+)?(?:own\s+)?(?:plane|joint|lap|sheets?|plates?|panels?|skins?)(?:\s+of\s+the\s+\w+)?)?(?!\w)(?!\s*(?:(?:of|is|=|at|:)\s*)?(?:about\s+|up\s+to\s+)?\d)"
            r"(?![^.,;:!?()]*\b(?:except|beyond|above|other|apart|aside|save|more|larger|greater|higher|bigger|over\s+(?:the\s+|a\s+)?\d|until|unless|but\s+for)\b)(?!\s+(?:but\s+)?(?:a|an|of)\s+(?:in-?plane\s+)?shear)(?!\s+but\s+(?:the\s+)?\d)")
 _DENIES = (r"(?!n['’]t\s+shear\b(?!\s+(?:loads?|forces?|flows?)))(?!(?:not|never|n['’]t)\s+shear\s+(?:before|at|under|until|when|if|by|with|off|through|apart|loose|away|first|over|past|out|the|its|it|them)\b)(?:\b(?:no|not|never|without|zero|nor|neither|rather\s+than|instead\s+of)|n['’]t)\s+(?:(?:any|the|a|an|being|be|been|to|under|in|by|with|of|see|sees|seeing|carr(?:y|ies|ying)|take|takes|taking|feel|feels|get|gets|have|having|include|includes|involve|involves|count|loaded|put|working|acting|subject(?:ed)?|bending|peel|twist\w*|torsion|or|nor|and)\s+){0,4}?")
 _NO_SHEAR = re.compile(rf"{_DENIES}{_PLAIN}{_STANDS}|(?<!not )(?<!n['’]t )(?<!never )(?<!cannot )(?<!not to )(?<!nor )\b(?:ignor|neglect|disregard)(?:e|es|ing)?\s+(?:any\s+|the\s+|all\s+)?{_PLAIN}{_STANDS}|\b{_PLAIN}\s+(?:(?:is|=)\s*(?:zero|nil|none|absent|0(?![.,]?\d))|(?:is|can\s+be|may\s+be)\s+(?:no|not\s+an?|ignored|neglected|negligible|left\s+out)\b)", re.I)
@@ -44,7 +44,7 @@ _NOT_ITS_DIRECTION = re.compile(r"\b(?:uniform|constant|even|equal|spread|distri
 # a pull that is a value of the material, or that is said not to be there
 _PULL = r"(?:pull\w*|push\w*|tensi(?:on|le)|compressi\w+|axial(?:ly)?|N\s?_?xx?\b(?!y))"
 _NO_PULL = re.compile(rf"\b(?:tensile|compressive|tension|compression)\s+(?:strengths?|modul(?:us|i)|allowables?|stress(?:es)?|failures?|tests?)\b|\d[\d.,]*\s*{_STRESS}\s+(?:in\s+)?(?:tension|compression)\b|\b(?:fail|break|yield)\w*\s+in\s+(?:tension|compression)\b|\b(?:strengths?|modul(?:us|i)|stiffness|allowables?)\s+(?:in\s+(?:tension|compression)|along\s+(?:the\s+)?\w+)\b"
-                      rf"|\b(?:no|not|nothing|nobody|never|without(?:\s+any)?|zero|nor|rather\s+than|instead\s+of)\s+(?!only|just)(?:(?:in|an?|any|being|under|along)\s+)?{_PULL}(?:\s+(?:loads?|forces?))?|n['’]t\s+(?:being\s+)?{_PULL}|\b{_PULL}(?:\s+loads?)?\s*(?:is|=|:)?\s*(?:none|nil|zero|absent|0(?![.,]?\d))\b", re.I)
+                      rf"|\b(?:no|not|nothing|nobody|never|without(?:\s+any)?|zero|nor|rather\s+than|instead\s+of)\s+(?!only|just)(?:(?:in|an?|any|being|under|along)\s+)?{_PULL}(?:\s+(?:loads?|forces?))?|n['’]t\s+(?:being\s+)?{_PULL}|\b{_PULL}(?:\s+loads?)?\s*(?:(?:is|=|:)\s*)?(?:none|nil|zero|absent|0(?![.,]?\d))\b", re.I)
 # a load in the plane of the sheets, and nothing else
 _IN_PLANE = re.compile(rf"\bin[\s-]?plane\s+(?:shear(?:ing|ed)?|loads?\s+in\s+shear)\b|\bshear(?:s|ed|ing)?\b(?:\s+(?:loads?|forces?))?(?:\s+of\s+\d[\d.,]*\s*[A-Za-z/]+)?\s+(?:it\s+|them\s+|{_THE}{_PANEL}\s+)?in\s+(?:the\s+|its\s+|their\s+)(?:own\s+)?plane\b|\bshear(?:ing)?[\s-]+flows?\b"
                        rf"|\bshear\s+(?:web|panel)s?(?:['’]s)?\s+flows?\b|\bN\s?_?xy\b|\brack(?:s|ed|ing)\b|\b{_PANEL}\s+racks?\b", re.I)
@@ -71,8 +71,8 @@ _NEXT = re.compile(r"[;:()\n!?,]|\.(?!\d)|\s(?:and|but|while|with|plus|beside|be
 # a pull and a shear named as two things in one breath
 _TOGETHER = re.compile(r"\b(?:both(?!\s+(?:of\s+)?(?:the\s+|its\s+)?(?:sheets|skins|plates|straps|strips|parts|adherends|panels|ends|sides|metals|materials)\b)|also|too|as\s+well|besides?|together|at\s+once|at\s+the\s+same\s+time|simultaneous\w*|on\s+top|plus|combin\w+|half|twice|another|more)\b", re.I)
 _PAIRED = re.compile(r"(?:\s|,|/|&|\band\b|\bplus\b|\bin\b|\bof\b|\ba\b|\ban\b|\bor\b|\bthen\b)+", re.I)
-_PAIRED_OF = re.compile(r"\s*(?:loads?|forces?|flows?)?\s*,?\s*(?:and|plus|&|as\s+well\s+as)\s+(?:also\s+)?(?:(?:in|of|by|under|for|as)\s+)?(?:(?:the|its|an?)\s+)?(?:[a-z-]+\s+)?|\s*(?:loads?)?\s*(?:,|and|,\s*and)\s*(?:the\s+|an)?(?:other|one|second|next)\s+(?:is\s+)?(?:in\s+)?(?:an?\s+|the\s+)?", re.I)
-_PAIR_FOLLOWS = re.compile(r"\s*,?\s*(?:and|plus|with|as\s+well\s+as|&)\s+(?:also\s+)?(?:(?:in|of|by|under|as|for)\s+)?(?:the\s+)?(?:in-?plane\s+)?(?:shear|tension|compression|pull)\b(?![^,.;:?!]*\d)", re.I)
+_PAIRED_OF = re.compile(r"\s*(?:(?:loads?|forces?|flows?)\s*)?(?:,\s*)?(?:and|plus|&|as\s+well\s+as)\s+(?:also\s+)?(?:(?:in|of|by|under|for|as)\s+)?(?:(?:the|its|an?)\s+)?(?:[a-z-]+\s+)?|\s*(?:(?:loads?)\s*)?(?:,|and|,\s*and)\s*(?:the\s+|an)?(?:other|one|second|next)\s+(?:is\s+)?(?:in\s+)?(?:an?\s+|the\s+)?", re.I)
+_PAIR_FOLLOWS = re.compile(r"\s*(?:,\s*)?(?:and|plus|with|as\s+well\s+as|&)\s+(?:also\s+)?(?:(?:in|of|by|under|as|for)\s+)?(?:the\s+)?(?:in-?plane\s+)?(?:shear|tension|compression|pull)\b(?![^,.;:?!]*\d)", re.I)
 _PULLS = re.compile(r"\b(?:pull|push|tensi|compress|squeez|stretch|axial|tug|drag|haul|end\s+load|N\s?_?x)", re.I)  # a word of a pull itself, not of its direction alone
 _TWISTS = re.compile(r"tor(?:sion|que)|twist|along|parallel", re.I)  # words that a shear flow may be told with
 # a load said to come beside what is carried already: tied to the number, or somewhere in its clause
@@ -85,12 +85,12 @@ _BOTH_OF = re.compile(r"\bboth(?:\s+(?:loads?|of\s+them))?\s*[?]", re.I)
 
 # a second load told by its size alone: "a pull of 95 N/mm and an equal shear", "the shear has the same value", "as is the shear"
 _AS_LARGE = re.compile(r"(?<!half )(?<!twice )(?<!times )(?<!third )(?<!quarter )\b(?:equal|same|identical|as\s+much|just\s+as\s+much|as\s+large|as\s+big|matching)\s+(?:(?:an?|in|of|for|by|as|the|amount|size|magnitude|value)\s+){0,3}$|\b(?:equals?|matches)\s+(?:the\s+|its\s+)?$|\b(?:as|so)\s+(?:is|does|has)\s+(?:(?:the|its|an?)\s+)?(?:[a-z-]+\s+)?$", re.I)
-_IS_AS_LARGE = re.compile(r"\s*(?:loads?|forces?|flows?)?\s*(?:is|has|equals|matches|comes\s+to|amounts\s+to|reaches)\s+(?:(?:also|just|of|an?|the)\s+)*(?:equal|same|identical|as\s+(?:large|big|high|much|great)|likewise|no\s+less|it\b|that\b|(?:the\s+|its\s+)?(?:\d[\d.,]*\s*[A-Za-z/]+\s+)?(?:pull|tension|compression|push|axial|end\s+load)\b)|\s*(?:loads?|forces?|flows?)?\s*(?:just\s+)?as\s+(?:large|big|high|great|strong)\s+as\b|\s*(?:loads?|forces?|flows?)?\s*(?:of|with)\s+(?:that|this|the\s+same|equal|like|the)\s+(?:size|amount|magnitude|value|order)\b|\s*(?:loads?|forces?|flows?)?\s*,?\s*(?:too|also|as\s+well|likewise)\s*(?:$|[.;:?!])", re.I)
+_IS_AS_LARGE = re.compile(r"\s*(?:(?:loads?|forces?|flows?)\s*)?(?:is|has|equals|matches|comes\s+to|amounts\s+to|reaches)\s+(?:(?:also|just|of|an?|the)\s+)*(?:equal|same|identical|as\s+(?:large|big|high|much|great)|likewise|no\s+less|it\b|that\b|(?:the\s+|its\s+)?(?:\d[\d.,]*\s*[A-Za-z/]+\s+)?(?:pull|tension|compression|push|axial|end\s+load)\b)|\s*(?:(?:loads?|forces?|flows?)\s*)?(?:just\s+)?as\s+(?:large|big|high|great|strong)\s+as\b|\s*(?:(?:loads?|forces?|flows?)\s*)?(?:of|with)\s+(?:that|this|the\s+same|equal|like|the)\s+(?:size|amount|magnitude|value|order)\b|\s*(?:(?:loads?|forces?|flows?)\s*)?(?:,\s*)?(?:too|also|as\s+well|likewise)\s*(?:$|[.;:?!])", re.I)
 
 
 # a load across the thickness, told at the number itself
 _THROUGH = r"(?:transverse|out[\s-]+of[\s-]+plane|through[\s-]+(?:the[\s-]+)?thickness)\s+shear(?:\s+(?:loads?|forces?))?"
-_THROUGH_FOLLOWS, _THROUGH_LEADS = re.compile(rf"\s*\(?(?:of\s+|in\s+)?{_THROUGH}\b", re.I), re.compile(rf"\b{_THROUGH}\s*(?:of|is|=|:)?\s*(?:about\s+)?$", re.I)
+_THROUGH_FOLLOWS, _THROUGH_LEADS = re.compile(rf"\s*\(?(?:of\s+|in\s+)?{_THROUGH}\b", re.I), re.compile(rf"\b{_THROUGH}\s*(?:(?:of|is|=|:)\s*)?(?:about\s+)?$", re.I)
 
 
 class Doubt(NamedTuple):
@@ -173,7 +173,7 @@ def _near(sentence: str, place: Written, written: list[Written], said: list[Said
     """The words that give one load its kind at once: those that follow it ("130 N/mm of shear") and those that lead to it ("a pull of 130 N/mm")."""
     opens, closes = _reach(sentence, place, written)
     after, end = sentence[place.stop:closes], place.stop
-    if re.match(rf"\s*,?\s*(?:{_LOADS}\s+)?(?:of|in|as|for|along|is|pull|push|stretch|squeez|tug|from|shear|tension|compression|N\s?_?x|in-?plane|axial|sideways|lateral)", after, re.I):
+    if re.match(rf"\s*(?:,\s*)?(?:{_LOADS}\s+)?(?:of|in|as|for|along|is|pull|push|stretch|squeez|tug|from|shear|tension|compression|N\s?_?x|in-?plane|axial|sideways|lateral)", after, re.I):
         end += m.start() if (m := _NEXT.search(after)) else len(after)
         if m := _PAIR_FOLLOWS.match(sentence, end, closes):  # "95 N/mm in tension and in shear" is one number for two loads
             end = m.end()
@@ -181,12 +181,12 @@ def _near(sentence: str, place: Written, written: list[Written], said: list[Said
         end = place.stop + m.end()
     if re.match(r"\s*(?:for\s+)?(?:each|apiece)\b", after):  # "a pull and a shear of 95 N/mm each"
         return [one for one in said if opens <= one.start < closes]
-    if m := re.match(r"\s*,?\s*(?:when|if)\s+(?:it\s+is\s+|being\s+)?(?=pull|push|shear|stretch|compress|squeez)(?![^.,;:?!]*\d)", after, re.I):  # "95 N/mm when sheared"
+    if m := re.match(r"\s*(?:,\s*)?(?:when|if)\s+(?:it\s+is\s+|being\s+)?(?=pull|push|shear|stretch|compress|squeez)(?![^.,;:?!]*\d)", after, re.I):  # "95 N/mm when sheared"
         end = place.stop + (n.start() if (n := _NEXT.search(after, m.end())) else len(after))
-    elif re.match(r"\s*,\s*[a-z-]+(?:\s+(?:loads?|flows?))?\s*(?:is|=|:)?\s*(?:none|nil|zero|no\b|\d)", after, re.I):  # "shear 95 N/mm, compression none": the next load's word
+    elif re.match(r"\s*,\s*[a-z-]+(?:\s+(?:loads?|flows?))?\s*(?:(?:is|=|:)\s*)?(?:none|nil|zero|no\b|\d)", after, re.I):  # "shear 95 N/mm, compression none": the next load's word
         end = place.stop
     leads = [(opens + m.end(), m[0].strip().lower()) for m in re.finditer(r"[,]|\s(?:and|but|while|with|plus|beside|besides)(?=\s)", sentence[opens:place.start])]
-    if leads and leads[-1][1] == "," and any(re.fullmatch(r"\s*(?:loads?|forces?|flows?)?\s*,\s*", sentence[one.stop:place.start]) for one in said if one.stop <= place.start) and (len(leads) > 1 or not any(p.stop == opens for p in written)):
+    if leads and leads[-1][1] == "," and any(re.fullmatch(r"\s*(?:(?:loads?|forces?|flows?)\s*)?,\s*", sentence[one.stop:place.start]) for one in said if one.stop <= place.start) and (len(leads) > 1 or not any(p.stop == opens for p in written)):
         leads.pop()  # "shear, 95 N/mm, and tension, 95 N/mm"
     follow = [one for one in said if place.stop <= one.start < end]
     if leads and leads[-1][1] == "with" and not follow and not any(leads[-1][0] <= one.start < place.start for one in said):
@@ -197,7 +197,7 @@ def _near(sentence: str, place: Written, written: list[Written], said: list[Said
 def _kind_at(sentence: str, place: Written, written: list[Written], said: list[Said]) -> set[str]:
     """The kinds the words round one load give it: those near it, and else the rest of its sentence that is no other load's. An open shear in a sentence that says the lap is
     pulled is that pull, unless the two are named as two."""
-    if re.match(r"\s*\)", sentence[place.stop:]) and (m := re.search(r"\s*(?:loads?|forces?|flows?)?\s*\(\s*$", sentence[:place.start], re.I)) and (named := [one.kind for one in said if m.start() <= one.stop <= m.end()]):
+    if re.match(r"\s*\)", sentence[place.stop:]) and (m := re.search(r"\s*(?:(?:loads?|forces?|flows?)\s*)?\(\s*$", sentence[:place.start], re.I)) and (named := [one.kind for one in said if m.start() <= one.stop <= m.end()]):
         return {named[-1]}  # "tension (95 N/mm) and shear (95 N/mm)"
     opens, closes = _reach(sentence, place, written)
     theirs = [one for p in written if p is not place and _is_load(p) for one in _near(sentence, p, written, said)]
