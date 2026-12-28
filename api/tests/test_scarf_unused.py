@@ -389,3 +389,45 @@ def test_only_a_strength_said_to_be_lower_is_asked_for_again(words):
 def test_a_plan_with_the_lowered_strength_in_it_is_asked_for_once():
     made, reasons = tried(*LOWERED[3])
     assert made.state == "proposed" and reasons == [None] and not made.unread
+
+
+TWO = "A 2.5 mm skin of 57 GPa and 560 MPa has a patch of 3 mm, 74 GPa and 395 MPa, a flush scarf of 45 to 1. The adhesive is 0.21 mm thick, with a shear modulus of 610 MPa, 37 MPa in shear and a plastic strain of 0.4."
+
+
+def two(strength: str = "395", unit: str = "MPa", **others: str) -> dict:
+    stated = {"laminate.thickness": ("2.5", "mm"), "laminate.modulus": ("57", "GPa"), "laminate.tension_strength": ("560", "MPa"), "patch.thickness": ("3", "mm"), "patch.modulus": ("74", "GPa"),
+              "patch.tension_strength": (strength, unit), "scarf.slope": ("45", ""), "adhesive.thickness": ("0.21", "mm"), "adhesive.shear_modulus": ("610", "MPa"),
+              "adhesive.shear_strength": ("37", "MPa"), "adhesive.plastic_strain": ("0.4", "")} | {path.replace("__", "."): (value, "") for path, value in others.items()}
+    return plan(step("describe", TWO.partition(",")[0], [said(path, value, u) for path, (value, u) in stated.items()], True), step("answer", ASK, question=ASK, asks="strength"))
+
+
+def second_of(words: str, raw: dict):
+    who = Tries(two(), raw)
+    made = sp.make_scarf_plan(who, f"{TWO} {words} {ASK}", {}, [])
+    assert made.state == "proposed" and len(who.reasons) == 2, who.reasons
+    return sp.worked({}, made.steps)["report"]["strength"]["load"], named(made)
+
+
+BY_15 = "Reduce the patch's strength by 15 % for hot and wet."
+
+
+@pytest.mark.parametrize("words, raw", [
+    (BY_15, two("= 395 MPa / (1 - 15 %)", "")), (BY_15, two("= 395 MPa * (1 + 15 %)", "")), ("Knock the patch's strength down to 85 %.", two("= 560 MPa * 85 %", "")),
+    (BY_15, two(laminate__tension_strength="= 560 MPa * (1 - 15 %)")), (BY_15, two("= 395 MPa * (1 - 15 %)", "", scarf__slope="= 45 * (1 - 15 %)")),
+    (BY_15, plan(question="Is the patch's strength 395 MPa or lower?"))])
+def test_a_second_plan_that_does_more_or_other_than_lower_that_strength_is_not_taken(words, raw):
+    """Each stood on its own before, and the first three read 901, 880 and 923 N/mm where the first plan has 766 and 651 is right (the reviewer's cases, VR-1101)."""
+    load, left = second_of(words, raw)
+    assert load == pytest.approx(second_of(words, two())[0]) and len(left) == 1 and left[0] in words
+
+
+@pytest.mark.parametrize("words, working", [(BY_15, "= 395 MPa * (1 - 15 %)"), ("Knock the patch's strength down to 85 %.", "= 395 MPa * 85 %")])
+def test_a_second_plan_that_lowers_that_strength_and_nothing_else_is_taken(words, working):
+    load, left = second_of(words, two(working, ""))
+    assert load == pytest.approx(second_of(words, two())[0] * .85) and not left
+
+
+def test_what_goes_back_leaves_it_open_whether_the_strength_is_lowered_already():
+    who = Tries(two(), two())
+    made = sp.make_scarf_plan(who, f"{TWO} The patch's strength is already knocked down to 85 %. {ASK}", {}, [])
+    assert "Where it says that is done already" in who.reasons[1][0] and made.state == "proposed" and len(named(made)) == 1

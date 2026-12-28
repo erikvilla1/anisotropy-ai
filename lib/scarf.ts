@@ -362,20 +362,22 @@ export const CONFIRM_HOW = "If a value is wrong, or is on the wrong side, say wh
 export const CONFIRM_YES = "Yes, use these values";
 const NONE = "not stated";
 /** Every value a new statement would be worked with, the laminate's beside the patch's, for the engineer's one yes. Written from the plan's own table and never from the message, so an
- * exchanged value stands here whatever the words were. `compared`: the inputs the plan goes through values of. */
-export function scarfCheck(table: ScarfTable, seen: ScarfShown, compared: readonly { path: string; values: readonly { value: unknown; unit?: string | null }[] }[] = []): ScarfCheck {
+ * exchanged value stands here whatever the words were. `compared`: the inputs the plan goes through values of. `stated`: the plan's own values, for the working a value came from,
+ * "400 MPa, from 500 MPa × 80%": a lowering counted twice, or on the wrong strength, is seen there and not in the result alone. */
+export function scarfCheck(table: ScarfTable, seen: ScarfShown, compared: readonly { path: string; values: readonly { value: unknown; unit?: string | null }[] }[] = [], stated: readonly { path?: string; worked?: string }[] = []): ScarfCheck {
   const unit = unitsOf(table), laminate = row(table, "laminate"), own = row(table, "patch"), follows = !ownSide(own);
   const write = (value: unknown, of: string): string => (typeof value === "number" ? withUnit(shown(value, 6).replace(/\.?0+(?= ×)/, ""), of) : Array.isArray(value) ? `[${value.join("/")}]` : typeof value === "string" ? value : NONE);
+  const from = (...paths: string[]): string => { const worked = stated.find((e) => e.worked && paths.includes(e.path ?? ""))?.worked; return worked ? `, from ${worked.replace(/ = [^=]*$/, "")}` : ""; };
   const rows: { cells: string[]; own: boolean }[] = seen.shape ? [{ own: false, cells: ["Thickness", write(seen.shape.thickness, unit.length), write(seen.shape.patch_thickness, unit.length)] }] : [];
   for (const [key, words, kind] of PLY_ROWS) {
     if (key === "thickness" && seen.shape || laminate[key] === undefined && seen.patch[key] === undefined) continue;
     const of = kind === "none" ? "" : unit[kind], unused = (key === "tension_strength" || key === "compression_strength") && key !== `${seen.direction}_strength`;
-    rows.push({ own: false, cells: [`${key === "nu12" ? words : cap(words)}${unused ? `, not used in ${seen.direction}` : ""}`, write(laminate[key], of), key === "thickness" && seen.patch[key] === undefined ? "as what was removed" : `${write(seen.patch[key], of)}${!follows && own[key] === undefined && seen.patch[key] !== undefined ? ", as the laminate" : ""}`] });
+    rows.push({ own: false, cells: [`${key === "nu12" ? words : cap(words)}${unused ? `, not used in ${seen.direction}` : ""}`, `${write(laminate[key], of)}${from(`laminate.${key}`, `both.${key}`)}`, key === "thickness" && seen.patch[key] === undefined ? "as what was removed" : `${write(seen.patch[key], of)}${!follows && own[key] === undefined && seen.patch[key] !== undefined ? ", as the laminate" : ""}${from(`patch.${key}`, `both.${key}`)}`] });
   }
   const units: Record<string, string> = { ...unit, none: "", deg: "°" }, rest: { is: string; value: string }[] = [];
   for (const [of, key, words, kind] of VALUE_ROWS) {
     const value = row(table, of)[key];
-    if (value !== undefined && !(of === "applied" && key === "direction")) rest.push({ is: words, value: write(of === "applied" && typeof value === "number" ? Math.abs(value) : value, units[kind]) });
+    if (value !== undefined && !(of === "applied" && key === "direction")) rest.push({ is: words, value: write(of === "applied" && typeof value === "number" ? Math.abs(value) : value, units[kind]) + from(`${of}.${key}`) });
   }
   const applied = row(table, "applied"), way = applied.direction !== undefined || typeof applied.load === "number" || typeof applied.stress === "number";
   rest.push({ is: "Loaded in", value: way ? seen.direction : `${seen.direction}, unless you say the other way` });

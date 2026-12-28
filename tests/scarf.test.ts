@@ -869,6 +869,11 @@ test("a new statement's values are shown before a load, the laminate's beside th
   assert.deepEqual(rowOf(check, "Thermal expansion"), ["1.3 × 10⁻⁵ 1/°F", "4.9 × 10⁻⁶ 1/°F"]);
   assert.notDeepEqual(rowOf(check, "Modulus"), rowOf(scarfCheck(swapped.scarf, swapped.confirm), "Modulus"));
   assert.deepEqual(rowOf(scarfCheck(swapped.scarf, swapped.confirm), "Modulus"), [...rowOf(check, "Modulus")!].reverse());
+  // a value worked from the message shows its working on its own side, so a lowering counted twice or on the wrong side is seen (amendment 9)
+  const [ours, theirs] = rowOf(check, "Strength in tension")!, lowered = (path: string) => rowOf(scarfCheck(shown.scarf, shown.confirm, [], [{ path, worked: "80 ksi × 85% = 68 ksi" }]), "Strength in tension");
+  assert.deepEqual(lowered("patch.tension_strength"), [ours, `${theirs}, from 80 ksi × 85%`]);
+  assert.deepEqual(lowered("laminate.tension_strength"), [`${ours}, from 80 ksi × 85%`, theirs]);
+  assert.deepEqual(lowered("both.tension_strength"), [`${ours}, from 80 ksi × 85%`, `${theirs}, from 80 ksi × 85%`]);
 });
 
 test("what is shown before a load says which way it is loaded, that a patch put back has the laminate's values, a length searched for by no number, and what is compared", () => {

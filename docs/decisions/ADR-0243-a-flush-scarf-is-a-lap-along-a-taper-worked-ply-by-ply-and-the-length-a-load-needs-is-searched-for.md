@@ -217,10 +217,11 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **Decision.**
 
 - The planner's words now say to state such a strength once, lowered, as its working: 700 MPa reduced by 20 % is `=700 MPa*(1-20 %)`.
-- A plan that stands but leaves a strength as it was, where the message lowers it, goes back to the model once with those words (`make_scarf_plan`). What comes back is judged as any plan is. Where it does not stand, or lowers nothing, the first plan is taken and the words are named as before, so nothing is lost by asking.
-- What goes back quotes the message and gives no value: which strength is meant is the model's to read, and the engineer sees it before the yes.
+- A plan that stands but leaves a strength as it was, where the message lowers it, goes back to the model once with those words (`make_scarf_plan`). The second plan is taken only where its scarf is the first one's in everything but those strengths, each as it was or at a value the words give (`only_lowers`), with the same comparisons. Else the first plan is taken and the words are named as before, so nothing is lost by asking.
+- What goes back quotes the message and gives no value, and leaves open whether the strength is to be lowered: "already knocked down to 85 %" and "do not reduce it by 15 %" are to be left and listed as not read. Whether the model does so is not known.
+- Before the yes, a value worked from the message shows its working beside it, "335.75 MPa, from 395 MPa × 0.85", so a lowering counted twice is seen.
 - Only where every reading of the words makes the strength lower. A strength raised, a stiffness, and "divide by 1.25", which the check can also read as a rise, are named and not asked for: were the words read wrongly here, a plan that did as told could read the load too high.
 
 **What it leaves out.** A lowering in words with no number. A side that is a ply of the library, or a number that could be the laminate's or the adhesive's, where the check cannot tell what is needed. One more call to the model where a plan goes back.
 
-**Evidence.** `api/tests/test_scarf_unused.py`: ten wordings, each left out at first and worked in at the second try; four second plans that are no better; four messages for which nothing goes back. Every plan was written by hand. The real model has not been asked again.
+**Evidence.** `api/tests/test_scarf_unused.py`: ten wordings, each left out at first and worked in at the second try; second plans that are no better, that raise the strength, lower another one, take the other side's number or change the slope, none of which is taken; messages for which nothing goes back. The first form of this took any second plan that stood, and an independent look found 21 of 196 that read above the first, 901 N/mm where 766 stood and 651 is right (VR-1101); the comparison with the first plan is its mend. Every plan was written by hand. The real model has not been asked again.

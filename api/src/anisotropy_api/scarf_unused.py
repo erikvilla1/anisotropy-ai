@@ -373,6 +373,28 @@ def lowers_a_strength(needs: dict[str, list[float]] | None, table: dict[str, Any
     return bool(needs) and all(_kind(path) == "strength" and do and max(do) < _at(table, path) for path, do in needs.items())
 
 
+def only_lowers(first: dict[str, Any], second: dict[str, Any], needs: dict[str, list[float]]) -> bool:
+    """Whether a second plan's scarf is the first's in everything but the strengths `needs` names, each as it was or at a value that would do. A patch with no value of its own has
+    the laminate's, so where the laminate's strength is lowered such a patch may have either written as its own."""
+    named = {path.partition(".")[2] for path in needs}
+    if any(first.get(key) != second.get(key) for key in {*first, *second} - {"laminate", "patch", "both"}):
+        return False
+    if ({*(first.get("both") or [])} ^ {*(second.get("both") or [])}) - named:
+        return False
+    for side in ("laminate", "patch"):
+        was, now = first.get(side) or {}, second.get(side) or {}
+        for key in {*was, *now}:
+            if was.get(key) == now.get(key) or key == "as_laminate" and not was:
+                continue
+            path = f"{side}.{key}"
+            would_do = needs.get(path) or []
+            if side == "patch" and key not in was and f"laminate.{key}" in needs:
+                would_do = [*would_do, *needs[f"laminate.{key}"], _at(first, path)]
+            if not isinstance(now.get(key), (int, float)) or not any(_near(abs(now[key]), value) for value in would_do):
+                return False
+    return True
+
+
 def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
     """The values of the scarf a number is said of, each by its path; none where the words can mean one or another."""
     sides, kinds, said = read.subject(place)
