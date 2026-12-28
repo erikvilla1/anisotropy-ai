@@ -5,9 +5,13 @@
 import { askedLevel, askForNumber, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
 import { notJudgedAt, saidBefore, statedLevels, unreadLevel, type OwnLoads } from "./stated-level";
 import { criterionNamed } from "./result-working";
+import { listed } from "./named-case";
+import { ownLoading, type OwnLoading } from "./plate-loading";
+import { leftUnread } from "./way-pulled";
 import { shown } from "./wing";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
-import type { Fields } from "./studio-api";
+import { IMPORTED_KIND, type Fields } from "./studio-api";
+import { wayAsked, wayWords, type Way } from "./way-asked";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
 const OPENS = "(?:what|which|where|when|who|does|do|did|will|would|is|are|can|could|at what|how (?:much|far|close|soon|early)|tell me|show me)";
@@ -56,6 +60,9 @@ export type FailureAnswer = {
   /** The kind of loading the result was solved in, as its test names it ("tension", "bending"); null of a plate or an imported
    * model, whose loads are its own. */
   loading: string | null;
+  /** What a plate or an imported model was loaded with; null for a coupon, or where its result does not say. */
+  own?: OwnLoading | null;
+  /** Whether it was solved with an open hole; null where the result does not say. */ hole?: boolean | null;
 };
 
 /** The kind of loading a result was solved in, from the test the package names in it, never from the form or the question. */
@@ -69,6 +76,11 @@ export function missingLine(missing: string): string {
     : `${missing} is not in this result, so the governing criterion is shown.`;
 }
 
+/** Whether the result was solved with an open hole, as its title says; null for one with no title of the package's own, such as an imported file. */
+export function holeOf(fields: Fields): boolean | null {
+  const title = fields.coupon?.kind === IMPORTED_KIND ? null : /^[^:]*:\s+(.+)$/.exec(fields.coupon?.title ?? "")?.[1] ?? null;
+  return title === null ? null : /\d[\d.]*\s*(?:mm|in)\s+hole\b/.test(title);
+}
 /** The width in mm of a coupon as wide at its middle as at its ends; undefined for another shape, a plate or an imported model. */
 function widthOf(fields: Fields): number | undefined {
   if (loadingOf(fields) === null || !fields.mesh?.nodes.length) return undefined;
@@ -86,7 +98,7 @@ export function failureAnswer(fields: Fields, text: string): FailureAnswer | nul
   if (!held) return null;
   const answer = { ...held, widthMm: widthOf(fields) }, named = criterionNamed(text);
   const row = named ? answer.rows.find((r) => r.criterion === named) : undefined;
-  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields) };
+  return { answer, row: row ?? answer.earliest, missing: named && !row ? CRITERION_NAMES[named] ?? named : null, loading: loadingOf(fields), own: ownLoading(fields), hole: holeOf(fields) };
 }
 
 /** A criterion named by its words ("max stress", "Tsai-Hill"): with a word of failure, the message asks the criterion's first ply, never a
@@ -112,6 +124,9 @@ function verdictClause(message: string): string | null {
   const level = askedLevel(message);
   return from.find((clause) => ASKS_FAILS.test(clause) || asksHolds(clause, level)) ?? null;
 }
+
+/** Whether a message asks if it holds or fails, wherever the clause stands: "if I pull it, does it hold?". */
+export const asksVerdict = (text: string): boolean => verdictClause(text) !== null;
 
 /** The level a question of failure names (ADR-0099 amendment 12), against the load the result is solved at: `times` is null where the two
  * cannot be compared, and `other` says it is not the applied load. */
@@ -157,6 +172,23 @@ function failureLevelOf(stated: AskedLevel, answer: Answer): FailureLevel {
  * Every verdict says the case it is of, the loading and the load of the result itself, whatever the question named and however it was
  * said (amendment 20): "Yes, the coupon holds in tension at 1 mm, 16220 N". Null for any other question. */
 export function failureVerdict(message: string, found: FailureAnswer, print: (value: number) => string = (value) => shown(value, 4)): string | null {
+  const verdict = plainVerdict(message, found, print);
+  return verdict !== null && leftOf(message, found).length ? "The question may mean another case" : verdict;
+}
+/** The words of a question that name neither the case solved nor a level the page judges ("harder", "widthwise"): beside one no yes, no no and no
+ * "holds" is said (ADR-0099 amendment 20). A question that asks no yes or no may speak of the failure itself. */
+const leftOf = (message: string, found: FailureAnswer, verdict = plainVerdict(message, found) !== null): string[] => leftUnread(message, { ...(found.loading ? { kinds: [found.loading.toLowerCase()] } : found.own ?? { kinds: [] }), hole: found.hole }, verdict);
+/** What is said in place of a verdict beside such words: the load solved and its margin. */
+function mayMeanAnother(asked: string, left: string[], found: FailureAnswer, print: (value: number) => string): string {
+  const { answer, row } = found, at = appliedLoading(answer, print) ?? loadWords(answer);
+  const margin = answer.notKnown ? "" : answer.followed ? ` There the failure index is ${print(row.index)}, by ${inSentence(row.name)}.`
+    : ` There the margin of safety is ${print(row.factor)} / 1 - 1 = ${print(row.factor - 1)}, by ${inSentence(row.name)}.`;
+  const words = listed(left.map((said) => `“${said}”`)), verdict = plainVerdict(asked, found) !== null;
+  const change = askedLevel(asked), it = `It is solved${found.loading ? ` in ${found.loading}` : ""} at ${at}.${margin}`;
+  if (change.change) return `${askForNumber(change)} ${it}`;
+  return `${verdict ? `This page cannot tell what ${words} would change, so it gives no yes and no no.` : `The question may mean another case: this page cannot tell what ${words} would change.`} ${it}`;
+}
+function plainVerdict(message: string, found: FailureAnswer, print: (value: number) => string = (value) => shown(value, 4)): string | null {
   const text = verdictClause(message) ?? message.replace(CONDITION, "");
   const level = failureLevel(message, found.answer), noun = found.answer.noun;
   const fails = level.other && level.times !== null ? found.row.factor < level.times : found.row.fails;
@@ -180,6 +212,7 @@ export const loadWords = (answer: Answer): string => (answer.everyLoad ? "the ap
 /** What a question of safety, airworthiness or sign-off is told beside the verdict (ADR-0139): the analysis does not decide it. */
 export function decidesNote(text: string, found: FailureAnswer | null = null): string | null {
   const level = found && failureLevel(text, found.answer);
+  if (found && DECIDES.test(text) && leftOf(text, found).length) return "Whether it may be used, flown or signed off is the engineer's call.";
   return DECIDES.test(text) ? `Whether it may be used, flown or signed off is the engineer's call: this is the analysis's verdict at ${level?.other && level.times !== null ? levelWords(level.asked) : "the applied load"}.` : null;
 }
 
@@ -209,12 +242,15 @@ export function marginNote(text: string, found: FailureAnswer, print: (value: nu
 /** What every answer of failure of the coupon and the plate says of the level it was judged at (ADR-0099 amendment 22), so that no Yes, No or
  * margin leaves without its load and its factor of safety, whatever words asked for it. `first` stands right under the heading: the verdict
  * at a level this message or an earlier one states and the heading does not answer, or that it was not judged at it. `margin` is the
- * margin's own line where one is asked for. `basis` is always there, but where whether it holds is not known. */
-export type Judged = { first: string[]; margin: string | null; basis: string | null };
-export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = []): Judged {
+ * margin's own line where one is asked for. `basis` is always there, but where whether it holds is not known. `checked` is always there: which
+ * ways of failing the result checked, and that no other was (amendment 23). */
+export type Judged = { first: string[]; margin: string | null; basis: string | null; checked: string };
+export function judged(text: string, found: FailureAnswer, print: (value: number) => string, before: readonly string[] = [], heads = true): Judged {
   const { answer, row } = found, level = failureLevel(text, answer), load = loadWords(answer);
-  const comparable = !answer.followed && !answer.notKnown, headed = failureVerdict(text, found) !== null, first: string[] = [];
-  const at = (times: number, words: string) => `${words} the ${answer.noun} ${row.factor < times ? "fails" : "holds"}: margin of safety ${print(row.factor)} / ${print(times)} - 1 = ${print(row.factor / times - 1)}, by ${inSentence(row.name)}.`;
+  const left = leftOf(text, found);
+  if (heads && left.length) return { first: [mayMeanAnother(text, left, found, print)], margin: null, basis: answer.notKnown ? null : `The numbers here are at ${load}, ${DECIDES.test(text) ? "with no factor added" : "with no factor of safety"}.`, checked: answer.checked };
+  const comparable = !answer.followed && !answer.notKnown, headed = heads && failureVerdict(text, found) !== null, first: string[] = [];
+  const at = (times: number, words: string) => `${words} the ${heads ? `${answer.noun} ${row.factor < times ? "fails" : "holds"}: margin of safety` : "margin of safety of what was checked is"} ${print(row.factor)} / ${print(times)} - 1 = ${print(row.factor / times - 1)}, by ${inSentence(row.name)}.`;
   let margin = marginNote(text, found, print);
   if (level.asked.unread !== null || (margin !== null && level.other)) { first.push(margin!); margin = null; }
   else if (level.other && !headed && !CONFIRMS.test(text)) first.push(level.times !== null && comparable ? at(level.times, `At ${levelWords(level.asked)}`) : `Not compared at ${levelWords(level.asked)}: the answer here is at ${load}.`);
@@ -233,7 +269,29 @@ export function judged(text: string, found: FailureAnswer, print: (value: number
   // an answer to "is it safe?" does not use the word itself (ADR-0139)
   const none = DECIDES.test(text) ? "with no factor added" : "with no factor of safety";
   const same = level.other && level.times !== null && headed ? `The verdict is at ${levelWords(level.asked)}; the other numbers are at ${load}, ${none}.` : `Judged at ${load}, ${none}.`;
-  return { first, margin, basis: answer.notKnown ? null : same };
+  return { first, margin, basis: answer.notKnown ? null : same, checked: answer.checked };
+}
+
+/** The answer to a question that names a way of failing the result does not check (ADR-0099 amendment 24): that it is not checked, neither a
+ * yes nor a no, then what was checked and what was found there, at the load and the factor that is judged at. `elsewhere`: what is said of
+ * another case the question names too, in place of a verdict of this one. `found` is null where the page has no verdict of its own to give.
+ * `rest`: the question without those ways; where words of it are not understood, no load it names is judged. */
+export function wayAnswer(rest: string, ways: readonly Way[], found: FailureAnswer | null, print: (value: number) => string, before: readonly string[] = [], elsewhere: string | null = null): { title: string; lines: string[] } {
+  const words = wayWords(ways, found?.answer.noun ?? "part", "in this result");
+  if (!found) return { title: words.heading, lines: [words.line, ...(elsewhere ? [elsewhere] : [])] };
+  if (elsewhere) return { title: words.heading, lines: [words.line, elsewhere, found.answer.checked] };
+  const lines = failureLines(found, print, rest, false), level = judged(rest, found, print, before, false), decides = decidesNote(rest, found), left = leftOf(rest, found);
+  const first = level.first.length && left.length ? [mayMeanAnother(rest, left, found, print)] : level.first;
+  return { title: words.heading, lines: [words.line, `In what was checked: ${lines.headline.replace(/^P/, "p").replace(/^N/, "n")}, ${lines.loading.charAt(0).toLowerCase()}${lines.loading.slice(1)}`, ...first,
+    ...(lines.notKnown ? [lines.notKnown] : []), ...(level.basis ? [level.basis] : []), level.checked, ...(decides ? [decides] : [])] };
+}
+
+/** The same of a plan's answer step, whose question no router reads; null for a question that names no such way. */
+export function wayStepAnswer(question: string, fields: Fields, print: (value: number) => string): { state: "done"; heading: string; more: string[]; note: null } | null {
+  const way = wayAsked(question, { of: "plies", modes: fields.element?.modes ?? [] }, asksFailure(question));
+  if (!way) return null;
+  const said = wayAnswer(way.rest, way.ways, failureAnswer(fields, question), print);
+  return { state: "done", heading: said.title, more: said.lines, note: null };
 }
 
 /** A ply as the answer names it: "ply 4 (90°)", with its face on a shell. */
@@ -268,7 +326,7 @@ const PLY_NAMED = /\b(?:ply|layer|lamina)\s*#?\s*(\d+)/gi;
  * least one stands after it, a ply it names is the one that fails, and it denies nothing ("not", "already", "before"). Only then may the answer open with "Yes" (ADR-0099 amendment 3);
  * anything else gets the answer with both loadings and no yes or no. */
 export function confirmsFailure(text: string, found: FailureAnswer, print: (value: number) => string): boolean {
-  if (!CONFIRMS.test(text) || DENIES.test(text)) return false;
+  if (!CONFIRMS.test(text) || DENIES.test(text) || leftOf(text, found, false).length) return false;
   const { answer, row } = found;
   const now = answer.appliedNow;
   if (!now || row.applied === null || answer.followed) return false;
@@ -287,7 +345,7 @@ export function confirmsFailure(text: string, found: FailureAnswer, print: (valu
 /** Whether a message states the answer back as `confirmsFailure` reads it, with a number that is not the answer's: it is answered "No",
  * with the loadings as they are (ADR-0099 amendment 4). */
 export function contradictsFailure(text: string, found: FailureAnswer, print: (value: number) => string): boolean {
-  if (!CONFIRMS.test(text) || DENIES.test(text) || !found.answer.appliedNow || found.row.applied === null || found.answer.followed) return false;
+  if (!CONFIRMS.test(text) || DENIES.test(text) || !found.answer.appliedNow || found.row.applied === null || found.answer.followed || leftOf(text, found, false).length) return false;
   const bare = text.replace(PLY_NAMED, " ").replace(/\bfirst[- ]ply\b/gi, " ");
   const at = bare.search(FAIL_WORD);
   return at >= 0 && /\d/.test(bare.slice(at)) && !confirmsFailure(text, found, print);
@@ -311,10 +369,11 @@ export type FailureLines = {
 };
 
 /** The answer in three short lines. Every number is the package's, printed by `print`; nothing is computed here. Beside a verdict at
- * another level (`text`, `failureLevel`) the lines say theirs is at the applied load. */
-export function failureLines(found: FailureAnswer, print: (value: number) => string, text = ""): FailureLines {
+ * another level (`text`, `failureLevel`) the lines say theirs is at the applied load, and beside words not understood they say no verdict. */
+export function failureLines(found: FailureAnswer, print: (value: number) => string, text = "", heads = true): FailureLines {
   const { answer, row } = found;
   const here = text && failureLevel(text, answer).other ? " at the applied load" : "";
+  const says = (sentence: string): string => (!heads || (text && leftOf(text, found).length) ? "" : ` ${sentence}`);
   const times = answer.everyLoad ? "every applied load" : "the applied load";
   const at = failureLoading(answer, row, print);
   const facts = [row.name, modeWords(row.mode).replace(/^the /, ""), `element ${row.label.split(".").pop()}`, answer.basisWords.replace(/^the /, "")];
@@ -325,14 +384,14 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   if (answer.followed) {
     // nonlinear geometry (ADR-0142): the answer does not scale, so the load at failure is the share the solve itself passed, or none
     const reached = row.fraction !== null && row.between
-      ? `At about ${percentOf(row.fraction)} of the applied load${at ? ` (${at})` : ""}, between the load levels at ${percentOf(row.between[0])} and ${percentOf(row.between[1])}. The ${answer.noun} fails.`
-      : `Its failure index is ${print(row.index)} at the applied load. The ${answer.noun} ${row.fails ? "fails" : "holds"}. With nonlinear geometry the answer does not scale with the load, so no load at failure is given: raise the load to find it.`;
+      ? `At about ${percentOf(row.fraction)} of the applied load${at ? ` (${at})` : ""}, between the load levels at ${percentOf(row.between[0])} and ${percentOf(row.between[1])}.${says(`The ${answer.noun} fails.`)}`
+      : `Its failure index is ${print(row.index)} at the applied load.${says(`The ${answer.noun} ${row.fails ? "fails" : "holds"}.`)} With nonlinear geometry the answer does not scale with the load, so no load at failure is given: raise the load to find it.`;
     return { headline: row.fails ? `${plyWords(row).replace(/^p/, "P")} fails first` : `No ply fails: ${plyWords(row)} is the closest`, loading: reached,
       applied: now ? `Applied: ${now}.` : null, confirmed: null, facts: [...facts, "nonlinear geometry"], notKnown: null };
   }
   return {
     headline: `${plyWords(row).replace(/^p/, "P")} fails first`,
-    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this ${answer.plateStudy?.corner ? "model" : "mesh"}` : `${row.fails ? "fails" : "holds"}${here}`}.`,
+    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}.${says(`The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this ${answer.plateStudy?.corner ? "model" : "mesh"}` : `${row.fails ? "fails" : "holds"}${here}`}.`)}`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
     facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print)
@@ -361,6 +420,7 @@ export function failureStepAnswer(question: string, fields: Fields, print: (valu
   const more = [
     lines.loading,
     lines.applied,
+    answer.checked,
     safety === null ? null : !scales ? `Whether it keeps the factor of safety of ${print(safety)} wanted is not worked out here.`
       : `The ${answer.noun} ${row.factor >= safety ? "keeps" : "does not keep"} the factor of safety of ${print(safety)} wanted.`,
     safety !== null && scales ? marginWords(row.factor, safety, by, print) : null,

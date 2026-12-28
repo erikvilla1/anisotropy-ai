@@ -42,14 +42,16 @@ test("the repair page answers a range at its larger end too", () => {
 
 test("ways a ply fails named together, and a loading left out that the result holds none of, are answered; another loading is not", () => {
   for (const words of ["Does it fail in tension or shear?", "Does it fail in compression or shear?", "Does it fail in either tension or shear?", "Does it hold without the bending?", "Does it hold with bending excluded?", "Does it hold without the compression?"]) assert.match(ask(words).heading, /holds in tension at 1 mm/, words);
-  for (const words of ["Does it fail in peel or shear?", "Does it hold when it is pushed?", "Does it hold when it is bent by hand?", "Does it hold in tension or compression?", "Does it hold with the bending counted?", "Does it hold without bending?", "Does it hold without buckling?", "Does it hold in bending, the tension excluded?", "Does it hold without the bending under a bending moment?", "Does it hold without the bending and with bolts?"]) assert.match(ask(words).heading, /^This result is for /, words);
+  for (const words of ["Does it fail in peel or shear?", "Does it hold when it is pushed?", "Does it hold when it is bent by hand?", "Does it hold in tension or compression?", "Does it hold with the bending counted?", "Does it hold without bending?", "Does it hold without buckling?", "Does it hold in bending, the tension excluded?", "Does it hold without the bending under a bending moment?", "Does it hold without the bending and with bolts?"]) assert.match(ask(words).heading, /^This result is for |not checked in this result$/, words);
   assert.equal(otherLoading("Does it hold without the bending?", ["tension"], false), "bending"); // a laminate that is not symmetric bends as it is pulled
 });
 
 test("a multiple joined to a number in a way that is not read is asked about, never answered at the smaller one", () => {
-  for (const words of ["at 3 through 0.5 times the load", "from triple to 0.5 times the load", "at 2.5 to only 0.5 times the load", "at 2.5 to as little as 0.5 times the load", "at three quarters to a quarter of the load"]) {
+  for (const words of ["at 3 through 0.5 times the load", "from triple to 0.5 times the load", "at 2.5 to only 0.5 times the load", "at 2.5 to as little as 0.5 times the load", "at three quarters to a quarter of the load",
+    // from a load in figures to a multiple of the load solved are two loads, never 10 kN twice over (register VR-938)
+    "at 10 kN to 2 times the load", "at 8 kN to 2 times the load"]) {
     assert.notEqual(askedLevel(`does it hold ${words}?`).unread, null, words);
     assert.doesNotMatch(ask(`does it hold ${words}?`).heading, /^(?:Yes|No)\b/, words);
   }
-  for (const words of ["at 10 kN to 2 times the load", "in ply 3 to 2 times the load", "at 45 degrees and 2 times the load", "with plies 1 to 4 at 2 times the load"]) assert.equal(askedLevel(`does it hold ${words}?`).unread, null, words);
+  for (const words of ["in ply 3 to 2 times the load", "at 45 degrees and 2 times the load", "with plies 1 to 4 at 2 times the load"]) assert.equal(askedLevel(`does it hold ${words}?`).unread, null, words);
 });

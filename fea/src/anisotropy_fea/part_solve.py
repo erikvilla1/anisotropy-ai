@@ -61,6 +61,8 @@ How it is built (`solve_part`):
   axes at a span of four thicknesses, 1.1 % at ten, 0.09 % at twenty and 0.002 % at fifty (CalculiX 2.21, 16 by 16 elements,
   2026-12-05); drawn along the axes and held with a transform it equals itself turned to the digit, so the transform holds the
   directions and the turning it should. The answer says so where it applies (`AXES_CHECK`).
+  CalculiX, Abaqus and Ansys turn such a node's loads with its supports, so every file writes them along the node's own axes
+  (`loads_as_read`, amendment 24).
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
   each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A point force goes on the element of its wall that holds its point,
   as each of the element's eight nodes' shape function there times the force (`place_on_wall`): the forces add up to the force, and
@@ -219,6 +221,7 @@ ACROSS = 1e-4  # a held turning lies across a held displacement, or a plane of t
 # Above this ratio of a wall's laminate thickness to the length of an edge held in its own axes, the edge's sinking through the thickness
 # (see the module) is past about 1 % of the deflection: 1.1 % at a tenth on the plate measured
 THICK_FOR_OWN_AXES = 0.1
+TURNED_ROUNDOFF = 1e-12  # of a node's load: a component this small along the node's own axes is the turning's roundoff
 ONE_HELD_REFUSED = ("The part holds an edge free in its plane along no axis of the drawing, which CalculiX's shell holds at its brick's "
                     "faces, where the edge takes a share of the load in the wall's plane: our own shell answers it")
 AXES_CHECK = "edges held in their own axes"
@@ -3064,11 +3067,11 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
     moved = moved_lines(setup)
     if moved:
         out += ["*BOUNDARY"] + [f"{name}, {d}, {d}, {_num(value)}" for name, d, value in moved]
-    nodal = applied.nodal
+    nodal, couples = loads_as_read(applied, held_groups(holds))
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
-    if applied.couples is not None:  # an edge moment's couples on the rotations, N mm (ADR-0193 amendment 3)
-        lines += [f"{n + 1}, {d + 4}, {_num(applied.couples[n, d] / MM)}" for n in range(nodal.shape[0]) for d in range(3)
-                  if applied.couples[n, d] != 0.0]
+    if couples is not None:  # an edge moment's couples on the rotations, N mm (ADR-0193 amendment 3)
+        lines += [f"{n + 1}, {d + 4}, {_num(couples[n, d] / MM)}" for n in range(nodal.shape[0]) for d in range(3)
+                  if couples[n, d] != 0.0]
     if lines:
         out += ["*CLOAD"] + lines
     if step == "buckle":
@@ -3108,6 +3111,27 @@ def held_groups(holds: dict[int, Hold]) -> list[HeldGroup]:
               for freedoms, nodes in sorted(in_part.items(), key=lambda item: (-len(item[0]), item[0]))]
     groups += [HeldGroup(f"OWNAXES{k}", freedoms, axes, np.asarray(nodes)) for k, (freedoms, axes, nodes) in enumerate(turned.values(), start=1)]
     return groups
+
+
+def loads_as_read(applied: Applied, groups: list[HeldGroup]) -> tuple[np.ndarray, np.ndarray | None]:
+    """The nodal forces and couples (None without any) as CalculiX, Abaqus and Ansys read them from a file: along the part's axes, but
+    along its own axes at a node held in them, where a `*TRANSFORM`, a `*Transform` or an `NROTAT` turns the node's loads with its
+    supports (ADR-0169 amendment 24). A component that is only the turning's roundoff is zero. The loads given are not changed."""
+    turned = [group for group in groups if group.axes is not None]
+    if not turned:
+        return applied.nodal, applied.couples
+
+    def along(values: np.ndarray | None) -> np.ndarray | None:
+        if values is None:
+            return None
+        out = values.copy()
+        for group in turned:
+            own = values[group.nodes] @ group.axes.T
+            own[np.abs(own) <= TURNED_ROUNDOFF * np.linalg.norm(own, axis=1, keepdims=True)] = 0.0
+            out[group.nodes] = own
+        return out
+
+    return along(applied.nodal), along(applied.couples)
 
 
 def _held_sets(holds: dict[int, Hold]) -> list[str]:
