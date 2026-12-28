@@ -480,10 +480,11 @@ Three wider versions were held by the solver review and never merged. Each read 
 
 - Where a question asks if one bolt or row, or each, holds, takes or carries this very load, or is good for it, the load is that one's, and the plan is asked about as for amendment 12's other words.
 - The joint's load stays the joint's: "do the bolts hold 40 kN?", "does each bolt hold at 40 kN?", "does each bolt hold 40 kN on the joint?", and a question of another size or number of bolts ("would a 10 mm bolt hold 40 kN?", "can one bolt fewer carry 40 kN?").
+- The same of one strap, bond or side of a joint with two, bolted or bonded: "does each bond hold 150 N/mm?".
 - "Is each bolt strong enough for 40 kN?" can be read both ways and is asked about now. Amendment 12 took it, and "does each bolt hold 40 kN?", as the joint's.
 
-**Evidence.** `api/tests/test_load_part.py`: 49 questions of one bolt or row, 39 of them taken as the joint's before, and 32 about the joint. The reviewer's 114 wordings are all asked about, 95 before. 456 plans of our tests and 30 kept first messages are read as before. Plans written by hand; no model was asked.
+**Evidence.** `api/tests/test_load_part.py`: 51 questions of one bolt or row, 41 of them taken as the joint's before, 35 about the joint, and 12 of a bond or strap. The reviewer's 114 wordings are all asked about, 95 before. 456 plans of our tests and 30 kept first messages are read as before. Plans written by hand; no model was asked.
 
-**Limits.** A question in other words, "is 4 kN within what a bolt can do?", may still be taken as the joint's; the line under the answer names the load.
+**Limits.** A question in other words, "is 4 kN within what a bolt can do?", "is each bolt rated for 4 kN?", "do the bolts individually take 4 kN?", may still be taken as the joint's; of the review's 106 hard wordings 58 were asked about at its first look, 20 before. Some questions of the joint's load that name a bolt are asked needlessly, 8 of its 73; the line under the answer names the load.
 
 **How we will know it was wrong.** A yes for one bolt's load is worked with that load on the whole joint, or a question of the joint's load asks what it is on.

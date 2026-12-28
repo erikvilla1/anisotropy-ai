@@ -614,6 +614,7 @@ def test_the_number_of_bolts_written_beside_their_load_is_no_factor(words):
 
 # ---- a load asked of one bolt or row is that one's (ADR-0236 amendment 21); of the joint under a load, or of another size or number of bolts, it is the joint's
 ASKED_OF_ONE = [
+    "Does each bolt hold 10 kN in this joint?", "Does each bolt hold 10 kN in all load cases?",
     "Does each bolt hold 10 kN?", "Is each bolt strong enough for 10 kN?", "Can one bolt take 10 kN?", "Can a bolt take 10 kN?", "Will any one bolt carry 10 kN?",
     "Could a single bolt survive 10 kN?", "Can each of the bolts take 10 kN?", "Can each of the four bolts hold 10 kN?", "Does each M8 bolt hold 10 kN?", "Can each titanium bolt take 10 kN?",
     "Does each fastener hold 10 kN?", "Does each rivet stand 10 kN?", "Can each bolt really take 10 kN?", "Can each bolt safely take 10 kN?", "Is each bolt able to carry 10 kN?",
@@ -627,6 +628,7 @@ ASKED_OF_ONE = [
     "Does each bolt hole hold 10 kN?",
 ]
 ASKED_OF_THE_JOINT = [
+    "Does each bolt hold a joint load of 10 kN?", "Does each bolt hold a total load of 10 kN?", "Does each bolt hold 10 kN in all?",
     "Do the bolts hold 10 kN?", "Can the bolts take 10 kN?", "Does each bolt hold at 10 kN?", "Does each bolt hold under 10 kN?", "Does each bolt hold when the joint carries 10 kN?",
     "Does each bolt survive with 10 kN on the joint?", "Does each bolt hold 10 kN on the joint?", "Is each bolt ok at 10 kN?", "Can one bolt fewer carry 10 kN?",
     "Would a bigger bolt carry 10 kN?", "Can one more bolt help at 10 kN?", "Does the joint hold 10 kN?", "Can the bolted joint take 10 kN?", "Can the bolt group take 10 kN?",
@@ -646,3 +648,13 @@ def test_a_load_asked_of_one_bolt_or_row_is_not_taken_as_the_whole_joints(words)
 @pytest.mark.parametrize("words", ASKED_OF_THE_JOINT)
 def test_a_question_about_the_bolts_under_the_joints_load_is_answered_with_no_question(words):
     assert on(FOUR, words) == "whole"
+
+
+@pytest.mark.parametrize("words", ["Does each bond hold 10 kN?", "Can one strap take 10 kN?", "Is each bond line fine with 10 kN?", "Does the top strap hold 10 kN?", "Does each side hold 10 kN?", "Can either strap carry 10 kN?"])
+def test_a_load_asked_of_one_strap_or_bond_is_not_taken_as_the_whole_joints(words):
+    assert on(LAP, words, bonded=True) != "whole"
+
+
+@pytest.mark.parametrize("words", ["Do the bonds hold 10 kN?", "Does the bond hold 10 kN?", "Does the adhesive hold 10 kN?", "Does each bond hold at 10 kN?", "Do the straps hold 10 kN?", "Does each strap hold 10 kN on the joint?"])
+def test_a_question_about_the_bond_under_the_joints_load_is_answered_with_no_question(words):
+    assert on(LAP, words, bonded=True) == "whole"
