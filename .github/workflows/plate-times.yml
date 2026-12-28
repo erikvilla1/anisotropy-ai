@@ -1,0 +1,34 @@
+name: Plate times
+
+# How long the live site takes to follow two made-up plates with a hole to failure (ADR-0241 amendment 3), started by hand from the
+# Actions tab or with `gh api`. It asks no model and opens no page; its log holds times and the answers' own words. It never runs on a pull
+# request, and it shares the Batch workflow's place, so the two never take solvers together.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: batch
+  cancel-in-progress: false
+
+jobs:
+  time:
+    if: github.repository == 'erikvilla1/anisotropy-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The two plates, one after the other
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: npx tsx scripts/batch/plate-times.ts
