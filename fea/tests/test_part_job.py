@@ -370,6 +370,30 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
 
 
+@pytest.mark.parametrize(("more", "called"), [
+    ({"sweep": {"what": "total_thickness", "walls": ["W1"], "values": [1, 2]}}, "solve_cases"), ({"sweep": {"what": "size"}}, "solve_study"),
+    ({"mesh_study": True}, "study"), ({}, "settle")])
+def test_a_job_of_several_solves_keeps_them_on_one_kind_of_mesh(tmp_path, monkeypatch, more, called):
+    """The elements along a ply's fibres take most of a job's time for one solve (ADR-0205 amendment 13): a job of several solves asks
+    each of them for rings, a job of one does not."""
+    (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
+    file, asked = tmp_path / "request.json", []
+    file.write_text(json.dumps({"step": "part.step", "part_map": {}, "setup": {}, **more}), encoding="utf-8")
+
+    def solved(*_args, in_rings=None, **_kwargs):
+        asked.append(in_rings)
+        raise PartSolveRefused("enough")
+
+    monkeypatch.setattr(part_job, "solve", solved)
+    monkeypatch.setattr(part_job, "settle", lambda *args, solve_at=None, **kwargs: (solve_at or solved)(*args, **kwargs))
+    for name in {"solve_cases", "solve_study", "study"} - {called}:
+        monkeypatch.setattr(part_job, name, None)
+    if called in ("solve_cases", "solve_study", "study"):
+        monkeypatch.setattr(part_job, called, lambda *args, solve_at, **_: solve_at(*args))
+    assert main(arguments(tmp_path, file)) in (1, 2)
+    assert asked == [None if called == "settle" else part_job.IN_TURN]
+
+
 def test_the_headline_of_a_solve_with_no_strength_ratio_says_why():
     """A part whose plies state no strengths is solved for its displacements (ADR-0169 amendment 4): the headline says why no ratio."""
     from anisotropy_fea.part_job import headline

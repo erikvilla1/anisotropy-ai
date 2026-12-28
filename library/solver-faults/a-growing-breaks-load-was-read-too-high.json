@@ -1,0 +1,12 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "a-growing-breaks-load-was-read-too-high",
+  "found": "2026-12-27",
+  "what": "A progressive failure analysis whose plies soften by their fracture energies (the crack band) gave too high an ultimate load where the break starts at one place, as at a hole, a notch, a corner or a grip: the break was charged more than its energy, and a broken ply still pulled across its open crack. The ply discount and the first ply failure were not affected.",
+  "touches": {
+    "analysis": [
+      "progressive"
+    ]
+  },
+  "record": "ADR-0205 amendment 12"
+}

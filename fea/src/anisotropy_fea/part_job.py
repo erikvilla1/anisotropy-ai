@@ -51,6 +51,7 @@ import json
 import time
 import traceback
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from .calculix import CalculixError
@@ -58,7 +59,7 @@ from .part_files import write_files
 from .part_beam import implied_stiffness
 from .part_beside import not_found, put_beside
 from .part_cases import CASES_STAGE, all_loads, case_setup, has_load_cases, load_case_setups, solve_cases, solve_load_cases
-from .part_damage import NOT_ENDED, ONE_PLACE_READS_HIGH
+from .part_damage import NOT_ENDED, one_place_reads_high
 from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
@@ -70,7 +71,7 @@ from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, rows_at, settle
 from .part_shell import OWN_FAULT, SOLVER, THIS_RUNS_OWN, second_solver_check, twin_not_run
 from .part_size_study import solve_study
-from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused, Solved, solve
+from .part_solve import HOLE_CHECK, IN_TURN, MESH_CHECK, PartSolveRefused, Solved, solve
 from .part_standing import standing_of
 from .stopwatch import pieces, reset, timed
 from .wing_shape import ShapeError
@@ -187,7 +188,7 @@ def _headline(answer: dict) -> str:
             said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
                     + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
         if found.get("break_starts_at_one_place") and first is not None:
-            said += f"; {ONE_PLACE_READS_HIGH}"
+            said += f"; {one_place_reads_high(found['may_read_high_measured_percent'], found.get('not_along_fibres_because'))}"
         return f"{_headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
         rows = answer["core_shear"]
@@ -235,6 +236,12 @@ def solve_again(step: Path, part_map: dict, setup: dict, solved: Solved, most: i
                      across=rows_at(size, model.element_size_mm, model.across), size_rule="a mesh of its own, for the part's buckling")
 
     return again
+
+
+def in_turn(*args, **kwargs) -> Solved:
+    """One of the solves of a job that solves the part several times over: every one on elements in rings (`part_solve.IN_TURN`), so that
+    each has its time and they are compared on one kind of mesh."""
+    return settle(*args, solve_at=partial(solve, in_rings=IN_TURN), **kwargs)
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -294,14 +301,15 @@ def main(argv: list[str] | None = None) -> int:
         elif isinstance(swept, dict) and swept.get("what") == "size":  # the part drawn and solved at each size listed (ADR-0224): the
             # sample answered is the lightest that passes, and the second solver, the standing and the files are that sample's
             solved, own, size_study, sample_fields = solve_study(step, part_map, setup, swept, size, most_elements=args.most,
-                                                                on_stage=progress, out=args.out)
+                                                                on_stage=progress, out=args.out, solve_at=in_turn)
             step, part_map, setup = own["step"], own["part_map"], own["setup"]
             asked = setup
         elif swept is not None:
-            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
+            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress, solve_at=in_turn)
             asked = case_setup(setup, cases, cases["values"][0])  # the answer is the first case's
         elif study_asked(args.request):
-            solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+            solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress,
+                                  solve_at=partial(solve, in_rings=IN_TURN))
         else:
             solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
     except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
