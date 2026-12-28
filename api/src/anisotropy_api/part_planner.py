@@ -78,7 +78,7 @@ from typing import Any, NamedTuple
 from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import derived, part_services, planner, ply_thickness, specialists, tool_list
+from . import derived, part_services, part_stack, planner, ply_thickness, specialists, tool_list
 from .layup_asked import LAYUP_BRACKET, thicker_question
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
@@ -93,7 +93,7 @@ from .tool_groups import part as part_group
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("material", "layup", "hold", "move", "force", "point_force", "moment", "pressure", "acceleration", "criterion", "free", "unload", "probe",
-           "bond_walls")
+           "bond_walls", "add_plies", "change_material")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
@@ -134,9 +134,10 @@ TRUST_ASKED = re.compile("|".join((
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs`,
 # `/v1/part-repairs` or `/v1/part-damages`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
+        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms", "place")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": []}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": [], "place": ""}
+PLY_PLACES = ("each_face", "side_a", "side_b", "middle")  # where plies are added to a layup (`part_stack`, ADR-0171 amendment 37)
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
@@ -298,7 +299,7 @@ MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 # Two walls bonded face to face (ADR-0204, ADR-0171 amendment 9): the adhesive's values, each by what it is, and its name as written.
 BOND_QUANTITIES = ("adhesive_thickness", "shear_modulus", "poisson_ratio", "shear_strength", "peel_strength", "adhesive_name")
 QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size",
-              "poisson_ratio", "peel_strength", "adhesive_name", "mass", "depth", "patch_width")
+              "poisson_ratio", "peel_strength", "adhesive_name", "mass", "depth", "patch_width", "plies_added", "plies_each_face")
 MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
 # A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
 # up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
@@ -370,6 +371,7 @@ MATERIAL_SAID: dict[str, re.Pattern] = {
 }
 MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "G13": "G13", "G23": "G23", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
                   "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness",
+                  "plies_added": "how many plies are added in all", "plies_each_face": "how many plies each face is given",
                   "load_size": "the load's sizes", "ratio_size": "the size the listed ratios are taken of"}
 # a density's unit, as written: kg/m^3, g/cm^3 (or g/cc) and lb/in^3, to kg/m^3
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
@@ -1295,11 +1297,21 @@ def _wall_view(wall: Wall) -> dict[str, Any]:
             "runs_along": None if wall.along is None else _direction_words(wall.along), "side_a": side}
 
 
+def _stack_view(region: dict[str, Any]) -> dict[str, Any]:
+    """A region's layup as it stands, its angles from side A and its ply thickness, so that a change of it is planned as what is added or
+    swapped (ADR-0171 amendment 37); nothing for a region with a core or a layer of another kind."""
+    plies = [p for p in region.get("plies") or [] if isinstance(p, dict)]
+    if not plies or any(_finite(p.get("angle_degrees")) is None or not _finite(p.get("thickness_mm")) for p in plies):
+        return {}
+    sizes = list(dict.fromkeys(round(float(p["thickness_mm"]), 6) for p in plies))
+    return {"layup": part_stack.stack_words(plies), "ply_mm": sizes[0] if len(sizes) == 1 else sizes}
+
+
 def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
     """The setup as it stands, by ids and numbers: never a region's name."""
     regions = [{"id": r.get("id"), "walls": list(r.get("walls") or []), "plies": len(r.get("plies") or []),
                 "materials": sorted({str(p.get("material")) for p in r.get("plies") or [] if isinstance(p, dict)}),
-                "zero_degrees": r.get("zero_degrees")} for r in setup.get("regions") or [] if isinstance(r, dict)]
+                **_stack_view(r), "zero_degrees": r.get("zero_degrees")} for r in setup.get("regions") or [] if isinstance(r, dict)]
     pieces = _pieces(setup)
     supports = []
     for s in setup.get("supports") or []:
@@ -1503,7 +1515,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
                                                   "required": ["what", "text"], "additionalProperties": False}},
         "at": {"type": "array", "items": text},
         "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]},
-        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}}})  # never null: [] for none (ADR-0171 am. 19)
+        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}},  # never null: [] for none (ADR-0171 am. 19)
+        "place": {"type": "string", "enum": ["", *PLY_PLACES]}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -2001,6 +2014,12 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         return _at_point(tool, args, walls, sentence, offer, out)
     if tool == "acceleration":
         return _acceleration(args, walls, sentence, quote, offer, out)
+    if tool in part_stack.TOOLS:
+        if walls is None:
+            out.reasons.append("a step that adds plies or changes their material names the walls they are on")
+            return out
+        return (part_stack.added(args, walls, sentence, offer, quote, out) if tool == "add_plies" else
+                part_stack.swapped(args, walls, sentence, offer, out, stated, strengths))
     if tool in ("layup", "pressure"):
         if walls is None:
             out.reasons.append(f"a {tool} names the walls it goes on")
@@ -2984,7 +3003,7 @@ def basis_dataset(material_id: str, basis: str) -> tuple[str, str] | None:
 def _basis_read(quote: str, typed: list["Typed | None"]) -> bool:
     """Whether words left unread name the strength basis a kept layup step took its dataset on ("with B-basis allowables")."""
     basis = basis_asked(quote)
-    return basis is not None and any(t is not None and t.change and t.change.get("action") == "layup" and t.change.get("basis") == basis
+    return basis is not None and any(t is not None and t.change and t.change.get("action") in ("layup", "change_material") and t.change.get("basis") == basis
                                      for t in typed)
 
 
@@ -3007,6 +3026,37 @@ def _lined_order(lined: list[tuple[str, Decimal | None]], written: str, walls: l
     if len(ups) != 1 or None in ups:
         return False, "the walls do not all lie flat facing up or down, so a list from the bottom or the top has no one side A"
     return bottom == ups.pop(), None
+
+
+def library_ply(material: Any, sentence: str, offer: Offer, strengths: bool, out: Typed) -> tuple[dict[str, Any], str]:
+    """What a step that makes plies of a library material adds to its change, and the words for it. A material that gives some strengths
+    and not all (ADR-0171 amendment 17) is completed with the ones the sentence states, asked for when the sentence asks what only
+    strengths answer, else laid up with none and said so. One asked on a strength basis (amendment 25) takes the library's dataset on that
+    basis, named in the line; where the library holds none, the line says whose values the plies take. Nothing for a stated material."""
+    if out.reasons or not isinstance(material, str) or material not in offer.materials:
+        return {}, ""
+    name, partly = offer.materials[material]["name"], library_partial(material)
+    if partly is not None:
+        missing = [role for role in MATERIAL_STRENGTHS if role not in partly[0]]
+        given, why = stated_strengths(sentence, missing)
+        out.reasons += why
+        if why:
+            return {}, ""
+        if len(given) == len(missing):
+            completed, words = completed_material(material, name, given)
+            return {"material": STATED, "completed": completed}, words
+        if strengths or STRENGTH_ASKED.search(_plain(sentence)):
+            out.ask = strength_question(material, name, [role for role in missing if role not in given])
+            return {}, ""
+        return {}, f"the library gives it no {_listed(missing)}, so its plies get no strength ratio"
+    basis = basis_asked(sentence)
+    if basis is None:
+        return {}, ""
+    on_basis = basis_dataset(material, basis)
+    if on_basis is not None:
+        return {"dataset": on_basis[0], "basis": basis}, f"on its {basis} strengths ({on_basis[1]})"
+    primary = str(find_dataset(material, None).get("dataset") or "primary dataset")
+    return {}, f"the library holds no {basis} strengths for it, so its values are the library's {primary}"
 
 
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None,
@@ -3090,41 +3140,19 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     else:
         regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
         out.reasons += reasons
-    # a library material that gives some strengths and not all (ADR-0171 amendment 17): completed with the ones the sentence states,
-    # asked for when the sentence asks what only strengths answer, else laid up with none and said so
-    partly = library_partial(material) if isinstance(material, str) and material in offer.materials else None
-    completed, strength_words = None, ""
-    if partly is not None and not out.reasons:
-        missing = [role for role in MATERIAL_STRENGTHS if role not in partly[0]]
-        given, why = stated_strengths(sentence, missing)
-        out.reasons += why
-        if not why and len(given) == len(missing):
-            completed, strength_words = completed_material(material, offer.materials[material]["name"], given)
-        elif not why and (strengths or STRENGTH_ASKED.search(_plain(sentence))):
-            out.ask = strength_question(material, offer.materials[material]["name"], [role for role in missing if role not in given])
-            return out
-        elif not why:
-            strength_words = f"the library gives it no {_listed(missing)}, so its plies get no strength ratio"
+    more, strength_words = library_ply(material, sentence, offer, strengths, out)
+    if out.ask is not None:
+        return out
     if out.reasons:
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
     out.said = {"layup": written, "thickness": words, "own": each is not None or total is not None or args.get("value") is not None}
     if each is not None:
         out.change["thicknesses_mm"] = [float(t) for t in each]
-    if completed is not None:
-        out.change.update(material=STATED, completed=completed)
+    out.change.update(more)
     name = f"the stated material, {own_name}," if material == STATED else offer.materials[material]["name"]
-    # a library material asked on a strength basis (ADR-0171 amendment 25): the library's dataset on that basis, named in the line;
-    # where the library holds none, the line says whose values the plies take
-    basis = basis_asked(sentence) if partly is None and material in offer.materials else None
-    if basis is not None:
-        on_basis = basis_dataset(material, basis)
-        if on_basis is not None:
-            out.change.update(dataset=on_basis[0], basis=basis)
-            name = f"{name} on its {basis} strengths ({on_basis[1]})"
-        else:
-            primary = str(find_dataset(material, None).get("dataset") or "primary dataset")
-            strength_words = f"the library holds no {basis} strengths for it, so its values are the library's {primary}"
+    if "basis" in more:
+        name, strength_words = f"{name} {strength_words}", ""
     if counted is not None:  # a count the sentence writes in words is not repeated after the name (ADR-0171 amendment 14)
         angle = _written(Decimal(repr(angles[0])))
         warp = f" (a woven ply, its warp at {angle} degrees)" if woven else ""
@@ -4822,9 +4850,34 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     regions, supports, loads = new.setdefault("regions", []), new.setdefault("supports", []), new.setdefault("loads", [])
     made_ids: list[str] = []
     effects: list[dict[str, list[str]]] = []
+    def complete(change: dict[str, Any]) -> str:
+        """A library material completed with stated strengths, made a material of the setup's own (in place of one of the same name)."""
+        owned = new.setdefault("materials", [])
+        own = copy.deepcopy(change["completed"])
+        same = next((m for m in owned if isinstance(m, dict) and m.get("name") == own["name"]), None)
+        if same is not None:
+            ident = same["id"]
+            same.clear()
+            same.update({"id": ident, **own})
+            changed.append(ident)
+        else:
+            ident = _next_id(setup.get("materials") or [], "M", made_ids)
+            owned.append({"id": ident, **own})
+            made.append(ident)
+            made_ids.append(ident)
+        return ident
+
+    def next_region() -> str:
+        ident = _next_id(setup.get("regions") or [], "R", made_ids)
+        made_ids.append(ident)
+        return ident
+
     stated_id: str | None = None
+    f12_said = False  # whether a change of this plan gives Tsai-Wu's interaction term itself
     for index, change in enumerate(changes, start=1):
         made, emptied, changed = [], [], []
+        used = part_stack.materials_used(new)
+        f12_said = f12_said or change.get("f12_star") is not None
         action = change.get("action")
         if action == "material":
             owned = new.setdefault("materials", [])
@@ -4856,20 +4909,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 kept_regions.append(region)
             regions[:] = kept_regions
             material = change["material"]
-            if change.get("completed") is not None:  # a library material completed with stated strengths: a material of the setup's own
-                owned = new.setdefault("materials", [])
-                own = copy.deepcopy(change["completed"])
-                same = next((m for m in owned if isinstance(m, dict) and m.get("name") == own["name"]), None)
-                if same is not None:
-                    material = same["id"]
-                    same.clear()
-                    same.update({"id": material, **own})
-                    changed.append(material)
-                else:
-                    material = _next_id(setup.get("materials") or [], "M", made_ids)
-                    owned.append({"id": material, **own})
-                    made.append(material)
-                    made_ids.append(material)
+            if change.get("completed") is not None:
+                material = complete(change)
             elif material == STATED:
                 owned = [m.get("id") for m in new.get("materials") or [] if isinstance(m, dict)]
                 material = stated_id or (owned[0] if len(owned) == 1 else None)
@@ -4885,6 +4926,13 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                                 "zero_degrees": list(group["zero_degrees"])})
                 made.append(ident)
                 made_ids.append(ident)
+        elif action in part_stack.TOOLS:
+            material = complete(change) if change.get("completed") is not None else change["material"]
+            if material == STATED:
+                material = stated_id
+                if material is None:
+                    raise ChangeRefused(index, "plies of the stated material come after the material step that states it")
+            (part_stack.add_plies if action == "add_plies" else part_stack.change_material)(new, change, material, index, next_region, made, changed)
         elif action in ("hold", "move", "free"):
             on = _keys(change["on"])
             supports[:] = _take(supports, partial(_off_edges, on, _pieces(new)), emptied, changed)
@@ -4992,7 +5040,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 raise ChangeRefused(index, "no load acts there, so there is nothing to take off")
         else:
             raise ChangeRefused(index, f"{shown(action, 'the change given')} is not a change of a part's setup")
-        effects.append({"made": made, "emptied": list(dict.fromkeys(emptied)), "changed": [c for c in dict.fromkeys(changed) if c not in emptied]})
+        gone = part_stack.forget_old(new, used, f12_said) if action in ("layup", *part_stack.TOOLS) else []
+        effects.append({**({"forgotten": gone} if gone else {}), "made": made, "emptied": list(dict.fromkeys(emptied)), "changed": [c for c in dict.fromkeys(changed) if c not in emptied]})
     return new, effects
 
 
@@ -5064,7 +5113,7 @@ def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[s
             continue  # where two bonded walls lie is the drawing's: a problem of it is asked back before the solve, never refused
         for ident in effect["made"]:
             owners[ident] = index
-        if tool == "layup":
+        if tool in ("layup", *part_stack.TOOLS):
             for wall in typed.walls:
                 owners[wall] = index
         if tool == "criterion":
@@ -5490,7 +5539,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse("a change after the solve would not be in it: the changes come before the solve")
             continue
         if tool == "material" and _strengths_alone(args) and any(
-                isinstance(s, dict) and s.get("tool") == "layup" and isinstance(s.get("args"), dict)
+                isinstance(s, dict) and s.get("tool") in ("layup", "change_material") and isinstance(s.get("args"), dict)
                 and isinstance(s["args"].get("material"), str) and library_partial(s["args"]["material"]) is not None for s in steps):
             continue  # the strengths a library material lacks, stated: the layup of that material reads them from the sentence itself
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
@@ -5691,7 +5740,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
             made = next(effect)
-            kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made), quote=quote, regions=typed.walls,
+            if tool in part_stack.TOOLS:
+                typed.line = part_stack.line(typed, *_around(offer.setup, changes, typed.change), sentence, offer)
+            kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made) + part_stack.gone_words(made), quote=quote, regions=typed.walls,
                               change={**typed.change, "effect": made}))
     for n, step in enumerate(kept, start=1):
         step["n"] = n
@@ -5705,6 +5756,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     return out
 
 
+def _around(setup: dict[str, Any], changes: list[tuple[int, dict[str, Any]]], change: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The setup as it stood before one of a plan's changes, and after it."""
+    at = next(n for n, (_, one) in enumerate(changes) if one is change)
+    return tuple(change_part_setup(setup, [one for _, one in changes[:n]])[0] for n in (at, at + 1))
+
+
 def _thickness_left_out(planned: list, setup: dict[str, Any], sentence: str, offer: Offer, design: DesignRead | None, runs: bool) -> list[str]:
     """Why the plan does not take the ply thickness the sentence states (`ply_thickness`, ADR-0171 amendment 36): a layup step laid up on
     another one, the library's most of all, or a run or a change with no layup step while the plies stay as they were. A stage with no
@@ -5713,6 +5770,11 @@ def _thickness_left_out(planned: list, setup: dict[str, Any], sentence: str, off
                                tuple(Decimal(repr(float(t))) for t in typed.change.get("thicknesses_mm") or [typed.change["thickness_mm"]]),
                                typed.said.get("thickness") or "", len(typed.change["angles"]), typed.said.get("own") is True)
             for index, tool, typed, quote, _ in planned if tool == "layup" and typed is not None]
+    changes = [(index, typed.change) for index, _, typed, _, _ in planned if typed is not None]
+    laid += [ply_thickness.Laid(index, quote, str(typed.said.get("layup") or ""), tuple(Decimal(repr(t)) for t in sizes),
+                                typed.said.get("thickness") or f"{_number_words(Decimal(repr(sizes[0])))} mm", count, typed.said["own"])
+             for index, tool, typed, quote, _ in planned if tool in part_stack.TOOLS and typed is not None
+             for sizes, count in [part_stack.sizes_set(typed.change, _around(offer.setup, changes, typed.change)[1], setup, [c for i, c in changes if i > index])]]
     if not laid and not runs and "layup" not in tools_on_offer(offer):
         return []
     held = [Decimal(repr(float(p["thickness_mm"]))) for r in setup.get("regions") or [] for p in r.get("plies") or [] if p.get("thickness_mm")]
