@@ -93,6 +93,9 @@ const chosenIs = (d: BondDesign, push?: Push): string => (push?.sheared || d.nee
 /** The same for a length given by a rule, where no load stands beside it. */
 const ruledFor = (d: BondDesign, push?: Push): string => { const said = chosenIs(d, push); return said === IN_PLANE ? ", for a load in in-plane shear" : said; };
 
+/** What a bond laid out under a shear in its plane leaves open beside the rest: no strength of a part is worked for it. */
+const partsOpen = (d: BondDesign, push?: Push): string[] => (push?.sheared || d.need?.kind === "shear" ? ["Whether either part breaks under a shear load in its plane is not checked."] : []);
+
 const NUMBERS: Record<number, string> = { 2: "two" };
 /** A bond sized by the rule its message gives: its shortest length first, then what each part of it is for. */
 function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>, uncounted: Uncounted, push?: Push): CompareView {
@@ -102,12 +105,13 @@ function ruledView(d: BondDesign, rule: NonNullable<BondDesign["rule"]>, uncount
     lead: rule.doubler ? `The doubler needs ${size(side)} from its middle to its edge, ${size(chosen.overlap)} in all${ruledFor(d, push)}` : `The overlap needs to be ${size(side)}${ruledFor(d, push)}`,
     second: `${bends ? `${bends} ` : ""}The plastic zone takes ${size(rule.plastic)} and the elastic zone, ${shown(rule.times, 3)}/λ, takes ${size(rule.elastic)}${longer ? `. The least length asked for is longer than their sum, ${size(rule.each)}` : ""}.`,
     rest: [
-      rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : "the load asked for"}${d.need?.factor ? `,${withFactor(d.need.factor)}` : ""}.`
+      rule.first === null ? `It has to pass ${shown(rule.passes)} ${force}${d.need ? kindSaid(d.need) : ""}, ${rule.doubler ? `the doubler's share of the ${shown(rule.develops)} ${force} asked for` : `the load ${d.need ? askedSaid(d.need) : "asked for"}`}${d.need?.factor ? `,${withFactor(d.need.factor)}` : ""}.`
         : `The most the bond has to pass${rule.doubler ? " into the doubler" : ""} is ${shown(rule.passes)} ${force}, ${rule.doubler ? `the doubler's share of the joint's ${shown(rule.develops)} ${force}, ` : ""}set by ${rule.first === "adhesive" ? "the adhesive, however long the bond is" : chosen.first}.`,
       ...(typeof rule.most === "number" && rule.first !== "adhesive" ? [`A bond long enough can pass ${shown(rule.most)} ${force} before its adhesive fails, ${shown(rule.most / rule.passes, 3)} times that.`] : []),
       `The plastic zone is that load over the adhesive's shear strength${rule.bonds > 1 ? `, on ${NUMBERS[rule.bonds]} bonds` : ""}. 1/λ is the length over which the elastic bond hands the load across.`,
       `Worked at this length${flat}, the joint ${chosen.fails ? "fails at" : "reaches its adhesive's strength at"} ${shown(chosen.load)} ${force}, first by ${chosen.first}.`,
       ...(d.need?.stated || d.need?.met === false ? needSaid(d, force, uncounted) : []),
+      ...partsOpen(d, push),
       "It is a design rule and has no margin of its own. It leaves out peel at the ends and what the adhesive does over years under load."],
     method: "Hand calculation · shear lag, with the adhesive's plastic zone · peel not included", graph: null,
     table: { caption: "How the length is made up", head: ["Part", `Length (${length})`], rows: [{ own: false, cells: ["Plastic zone", shown(rule.plastic, 4)] }, { own: false, cells: [`Elastic zone, ${shown(rule.times, 3)}/λ`, shown(rule.elastic, 4)] }, { own: true, cells: [rule.doubler ? "Middle to edge" : "Overlap", shown(rule.each, 4)] }] },
@@ -138,6 +142,7 @@ function chosenView(d: BondDesign, uncounted: Uncounted, report?: Pick<JointRepo
     rest: [
       ...needSaid(d, force, uncounted),
       `It fails first by ${chosen.first}${flat}.`,
+      ...partsOpen(d, push),
       ...(patch ? [`At its thickest the patch is ${shown(d.stiffness, 3)} times as stiff as ${part}.`] : []),
       ...(d.ledge !== null || d.drop !== null || d.longest !== null ? [`It keeps to ${listed([...(d.ledge === null ? [] : [`at least ${size(d.ledge)} past the damage`]), ...(d.drop === null ? [] : [`more than ${size(d.drop)} for each ply dropped`]), ...(d.longest === null ? [] : [`no more than ${size(d.longest)} in all`])])}.`] : []),
       ...(d.by_transfer.length ? [`No rule for the ${listed(d.by_transfer.map((key) => (key === "ledge" ? (patch ? "length past the damage" : "overlap") : "ply drops")))} was given, so it is set by the joint's own transfer length, 1/λ, over which the adhesive hands the load across.`] : []),

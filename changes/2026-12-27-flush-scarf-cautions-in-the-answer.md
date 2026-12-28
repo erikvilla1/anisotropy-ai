@@ -1,0 +1,1 @@
+Changed: a flush scarf's answer read straight from the API, and every row of a comparison, now says itself that no factor of safety is applied and that the load is an upper estimate which read above both published repairs it was compared with; the page said so already, and no number moves (ADR-0243 amendment 4).
