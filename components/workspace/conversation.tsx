@@ -44,7 +44,7 @@ export type ConversationValue = {
   pass(to: string, all?: boolean): void;
 };
 
-const ConversationContext = createContext<ConversationValue | null>(null);
+export const ConversationContext = createContext<ConversationValue | null>(null);
 /** What a chat needs to keep its talk, whether of a conversation with its own values or of a project. */
 type Talk = Pick<ConversationValue, "keepTalk" | "talk" | "beforeLeaving"> & {
   opened: { id: string } | null;

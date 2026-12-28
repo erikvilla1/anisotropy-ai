@@ -7,7 +7,7 @@
 
 import { conversationGone, workKept } from "./work-kept";
 
-export type ConversationKind = "chat" | "joint" | "repair" | "bolted" | "fea" | "laminate" | "wing" | "model";
+export type ConversationKind = "chat" | "joint" | "repair" | "bolted" | "scarf" | "fea" | "laminate" | "wing" | "model";
 
 /** What an entry showed, as plain blocks: any page can show any entry's words, whatever drew them. */
 export type Block = { kind: "heading" | "text" | "item"; text: string } | { kind: "row"; cells: string[] };
@@ -173,7 +173,7 @@ const fromServer = (read: ConversationRead): ConversationCopy => ({ id: read.id,
   entries: readEntries(read.content.entries), revision: read.revision, writer: read.writer, unsent: false, at: read.updated_at });
 
 /** A project keeps its own values, so its conversation is the talk alone. */
-const talkAlone = (kind: ConversationKind): boolean => kind !== "joint" && kind !== "repair" && kind !== "bolted";
+const talkAlone = (kind: ConversationKind): boolean => kind !== "joint" && kind !== "repair" && kind !== "bolted" && kind !== "scarf";
 /** Two copies of a talk as one: what the first has, then what only the second has, each entry as the second last kept it. */
 export function joined(theirs: readonly KeptEntry[], mine: readonly KeptEntry[]): KeptEntry[] {
   const held = new Map(mine.map((e) => [e.id, e]));

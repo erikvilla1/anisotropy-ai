@@ -14,7 +14,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .joint_words import answer_text, told
+from .bolted_words import written_in
+from .joint_words import answer_text, told, told_all
 
 Left = list[tuple[str, str, str, Any]]  # for each value left behind: the part, the value in words, its path and the value in the table's units
 
@@ -52,9 +53,10 @@ mounted attach attached connect connected insert inserted locate located arrange
 measure measured measures test tests tested testing inspect inspected confirm confirmed note noted see seen notice realise realize remember forget forgot guess doubt wonder hope talk speak say says said word words sentence weight weights mass cost costs price money budget space room access reach shortened savings message number drawing drawings sketch picture figure table file folder email document
 page chapter book spec specs specification requirement requirements customer client boss team colleague engineer engineers supervisor friend people person shop floor workshop office project job task programme program flight aircraft airplane plane wing tail fuselage vehicle machine rig fixture lab
 week weeks day days month months year years hour hours minute minutes yesterday tomorrow tonight morning afternoon evening monday tuesday wednesday thursday friday saturday sunday past recent recently earlier late later early soon ago finally anyway anymore ever often usually sometimes generally typically mostly mainly
-peak maximum minimum max min average mean nominal typical uniform constant variable level levels range ranges set-up setup option options choice choices version versions list summary detail details result effect effects influence reserve remaining rest balance account accounts share error errors mistake mistakes wrongly
+among amongst peak maximum minimum max min average mean nominal typical uniform constant variable level levels range ranges set-up setup option options choice choices version versions list summary detail details result effect effects influence reserve remaining rest balance account accounts share error errors mistake mistakes wrongly
 analysis analyse analyze analyses finite element elements fe fea cad 3d 2d view views plot graph chart sweep optimise optimize optimised optimized optimisation optimization summarise summarize summarized formula formulas equation equations theory theories assumption assumptions shortcoming shortcomings boundary boundaries undo redo
 elastic elastically linear nonlinear static tau sigma alpha beta
+overlap overlaps gust gusts dynamic dynamically meant gripped preload preloads preloaded pretension apiece
 new-line per-bolt half-way halfway midway mid quarter-point outermost innermost inward outward inwards outwards upward downward onwards forward forwards backward backwards sideways lengthwise crosswise around everywhere anywhere somewhere nowhere elsewhere nearby
 big-end huge tiny little bit lot lots plenty couple several various certain particular specific individual respective respectively corresponding relevant related important necessary required needed available ready fine clear unclear obvious interesting strange odd weird funny surprising curious happy sorry worried afraid glad
 able unable due according based regarding concerning except besides plus minus times equals sum total altogether per versus against twice thrice first-row
@@ -133,6 +135,12 @@ _PLAIN_PHRASES = re.compile(r"\b(?:data\s*sheets?|(?:the|its|their|our)?\s*(?:sa
                             r"|(?:another|different|new|other)\s+(?=(?:\d\S*|one|two|three|four|five|six)\b(?!\s+(?:plates?|straps?|sheets?)))|another\s+(?=(?:bolts?|fasteners?|rows?|holes?|columns?|case|loads?|time|look)\b)|different\s+(?=(?:holes?|loads?|rows?|pitch\w*|spacings?|widths?|lengths?|thickness\w*|sizes?|diameters?|layouts?|values?|numbers?|forces?|distances?|cases?)\b)"
                             r"|other\s+(?=(?:plates?|straps?|sheets?|members?|sides?|ones?|ends?|rows?|bolts?|fasteners?|holes?|way|face|half|values?|words|sizes?|dimensions?|things?|inputs?|loads?|parts?)\b)|the\s+other\b|anything\s+else|everything\s+else|(?:in|from)\s+turn"
                             r"|(?:joint|splice|it|this|that|which|what)(?:\s+(?:is|be|get|gets|becomes?))?\s+(?:any\s+)?(?:stronger|weaker)(?=[^.;!]*\?)|(?:how|what)\b[^.;!?]*\bstronger(?=[^.;!]*\?)|(?:the|any)\s+(?:stronger|weaker)\s+(?:one|joint|of)\b)", re.I)  # "what would make it stronger?"
+# A cut in a plate, a taper, an offset, or a spacer beside it with a size of its own. "The slotted plate", "replace it with a spacer" and "the notched one" may be another plate, and are none of these.
+_A_SHAPE = re.compile(r"\b(?:slots?|notch(?:es)?|grooves?)\b(?!\s+(?:plates?|straps?|sheets?|members?|ones?|materials?|metals?|alloys?|stock)\b)|\btapers?\s+(?=(?:to|from|down)\b)|\boffset\s+(?=by\b)"
+                      r"|(?<=,\swith\sa\s)spacer(?:\s+plate)?(?=\s+\d[\d.]*\s*(?:mm|cm|in)\s+(?:wide|long|thick)\b)", re.I)
+# Bolts laid out, and the bolt or the row nearest something. "Hand laid", "laid up" and "the nearest we have" may be another material.
+_LAID_OUT = re.compile(r"\blaid\s+out\b|(?<!hand\s)(?<!hand-)(?<!wet\s)\blay(?:s|ing)?\b(?![\s-]*up\b)|\b(?:bolts?|fasteners?|rows?|columns?|holes?|ones?)\s+nearest\b(?!\s+(?:we|i|you|they)\b)"
+                       r"|\bnearest\s+(?:to\s+)?(?:(?:the|its|each|that)\s+)?(?:(?:free|loaded|outer|inner|end|edge|middle|first|last)\s+)?(?:bolts?|fasteners?|rows?|columns?|holes?|edges?|ends?|sides?|load|middle|cent(?:re|er))\b", re.I)
 _UNIT = r"(?:mm|cm|m|in(?!\s+(?:the|both|all|place|our|each|every|a|\d)\b)|inch(?:es)?|ft|feet|mils?|k?N|MN|newtons?|lbf?s?|pounds?|kips?|kg|[kKMG]?Pa|psi|[kM]si|%|percent|°\s?[CF]?|degrees?|deg|times|cycles|\"|″)(?:\s*(?:/|per)\s*\w+)*"
 _SIZED = re.compile(rf"(?<![\w.-])(?!300M\b)(?!\d{{4}}\s+in\b)[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*/\s*\d+)?(?:\s*-\s*(?=mm|in))?\s*{_UNIT}(?![\w])|(?<![\w.-])\d{{1,2}}(?:\.\d+)?\s?D\b(?!-)|\bM\s?\d{{1,2}}(?:\s*x\s*[\d.]+)?\b(?!\d)", re.I)  # "4 mm", "200 N/mm", "3/8 in", "M10"
 _SAME_UNIT = re.compile(r"(?:(?<=\bat )|(?<=\bfor )|(?<=\bunder )|(?<=\bbetween ))(?:\d+(?:\.\d+)?\s*,\s*)*\d+(?:\.\d+)?\s*,?\s*(?:and|or|to)\s+(?=\d[\d.]*\s*(?:k?N|MN|lbf?s?|pounds?|kips?)\b)", re.I)  # "for 200 and 300 N/mm"
@@ -212,12 +220,12 @@ class Vocabulary:
         return tuple(row for row in self.parts if len(row[1]) == 1 and ONE not in row[1])
 
 
-BOLTED = Vocabulary(_PARTS, swapped=tuple((pattern, parts, "new plate") for pattern, parts in _PARTS[1:]))
+BOLTED = Vocabulary(_PARTS, phrases=(_A_SHAPE, _LAID_OUT), swapped=tuple((pattern, parts, "new plate") for pattern, parts in _PARTS[1:]))
 
 
 _ASKED = re.compile(r"\bgiven for the material (?:it|they) had\b")
 _IT = r"(?:(?:it|they|that|those)(?:'s| is| are|'re) )?"
-_KEPT = re.compile(rf"yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:all )?(?:still )?(?:right|correct|the same|same|unchanged|hold)|(?:they|it) (?:still )?holds?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
+_KEPT = re.compile(rf"(?:(?:yes|ok|okay)\W+)?(?:{_IT}(?:all )?(?:still )?(?:the )?same (?:as before|(?:values|numbers|strengths|ones)(?: as before)?)|(?:they|those|these|it|the (?:values|strengths)) (?:all )?(?:stay|stays|remain|remains)(?: (?:the same|unchanged|as (?:they|it) (?:are|is|were|was)))?|(?:they|those|these) are (?:still )?(?:fine|good|ok|okay|valid)|(?:as|like) before|use the (?:same|old) (?:ones|values|strengths))(?:\W+(?:thanks|thank you|please))?|yes(?:\W+(?:it is|they are))?|(?:yes\W+)?(?:{_IT}(?:all )?(?:still )?(?:right|correct|the same|same|unchanged|hold)|(?:they|it) (?:still )?holds?|(?:leave|keep) (?:it|them|the strengths?)(?: as (?:it|they) (?:was|is|were|are))?|no change)")
 _GONE = re.compile(rf"no|not|nope|no\W+(?:it|they) (?:is not|isn't|are not|aren't|do not|don't)|(?:no\W+)?(?:{_IT}(?:not (?:still )?(?:right|known|correct)|no longer (?:known|right|correct)|unknown)(?: any ?more)?|(?:i )?(?:do not|don't) (?:know|have)(?: it| them)?|(?:drop|skip) (?:it|them)|leave (?:it|them) out)")
 
 
@@ -275,6 +283,38 @@ def in_doubt(left: Left, sentence: str, entries: list[dict[str, Any]], words: st
     return Doubt(f"{said} {'were' if many else 'was'} given for the material before: state the new {'ones' if many else 'one'} where the sentence writes {'them' if many else 'it'}",
                  f"{f'You wrote “{words}”, which may mean another material. ' if words else ''}{said[0].upper()}{said[1:]} {'were' if many else 'was'} given for the material it had. What {'are they' if many else 'is it'} now? Answer \"the same\" if {'they still hold' if many else 'it still holds'}, "
                  f"or \"not known\" to leave {'them' if many else 'it'} out.", not re.search(r"\bstrength|\bstrong|\bmodul", sentence, re.I))
+
+
+# What an answer for a material's values says of the joint's width or its load when it holds no length and no force: "but the joint is narrower", "at half the load", "on each strip".
+_OF_THE_JOINT = re.compile(r"\b(?:loads?|loaded|loading|forces?|widths?|wide|wider|narrow\w*|slim\w*|half(?!-hard)|halv\w+|twice|doubl(?:e[ds]?|ing)|strips?|bays?|(?:joint|lap|splice)\s+(?:is|are|was|will|should|gets?|has|now|carries|takes))\b"
+                           r"|\b(?:but|except|though|however)\b(?![^.;,]*#)|(?<!/)\b(?:mm|millimet\w+|cm|centimet\w+|inch(?:es)?|(?-i:k?N)|(?:kilo)?newtons?|lbf?s?|pounds?|kips?)\b(?!\s*(?:/|per)\s*(?:mm|cm|m|in|#))"
+                           r"|^[^#]*\b(?:on|per|over)\s+(?:(?:each|every|one|an?)\s+)?(?:straps?|bolts?|rows?|side)\b[^#]*$", re.I)
+
+
+def _of_the_joint(answer: str) -> bool:
+    """Whether an answer for a material's values says something of the joint's width or its load too: a length, a force, or a word of them."""
+    left, at = "", 0
+    for number in written_in(answer):
+        in_tension = number.quantity == "length" and re.match(r"\s+(?:tension|tensile|bearing|shear)\b", answer[number.stop:], re.I)  # "400 in tension" is no length, and "4 kN shear" is a load
+        if number.quantity in ("length", "force", "line", "diameters") and not in_tension:
+            return True
+        left, at = f"{left}{answer[at:number.start]}#", number.stop
+    return _OF_THE_JOINT.search(re.sub(r"\bper\s+sq\w*\.?\s+\w+", "/#", left + answer[at:])) is not None  # "pounds per square inch" is no length
+
+
+def without_answer(sentence: str) -> str:
+    """The sentence without the engineer's answers to the question for a material's values ("The same.", "Titanium: 450 MPa in tension"), each place in it as it was: whatever its words, such
+    an answer says nothing of the joint's width and its load, and the sentence is read for these as if it were not there. One that says something of them is left in (`_of_the_joint`)."""
+    out, stop = sentence, len(sentence)
+    for question, answer in reversed(told_all()):
+        said = answer.strip()
+        if not said or not sentence[:stop].rstrip().endswith(said):
+            break
+        start = len(sentence[:stop].rstrip()) - len(said)
+        if _ASKED.search(question) and not _of_the_joint(said):
+            out = out[:start] + " " * (stop - start) + out[stop:]
+        stop = start
+    return out.rstrip()
 
 
 def answered_parts() -> str:

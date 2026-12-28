@@ -12,6 +12,7 @@ import {
 import { asksOfStatement } from "./ask-words";
 import { expandLayup } from "./layup";
 import { layupNotation, layupRows, parseWrittenLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
+import { testsTaking } from "./run-rows";
 import { fieldByKey, fields, libraryOptions, PLATE_TEST, PLY_KEYS, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import type { OfferedRow, PlateOffer, Proposal, ProposalAnswer, ProposalRequest, UnreadPart } from "./studio-api";
 import { DOF_WORDS, ownRegions, SINE_WORDS, type PlateLists, type PlateLoad } from "./studio-plate";
@@ -118,13 +119,14 @@ export function proposalLabel(p: { key: string; label: string; value: string }):
 /** The rows a coupon message is offered: its choices, its numbers each in the unit of the coupon's system, the layup as a notation, and the
  * loading as a displacement or a force (each sets the loading type with the value). With `all` false (ADR-0089) the choices are the
  * enabled tests, standards and material kinds only, and the hidden tests' own rows are not offered: the API's guard then drops any
- * proposal outside them. */
+ * proposal outside them. Nor is a row no offered test's run takes (ADR-0144 amendment 44): its value would be shown and never used. */
 export function couponOffer(form: StudioForm, all = true, plates = false): Pick<ProposalRequest, "rows" | "form"> {
   const labels = unitLabels(unitsOf(form));
   const rows: OfferedRow[] = [];
+  const offered = (key: string) => isRowEnabled(key, all) && (all || testsTaking(key, form).length > 0);
   for (const key of COUPON_CHOICES) {
     const field = fieldByKey[key];
-    if (!isRowEnabled(key, all)) continue;
+    if (!offered(key)) continue;
     if (!field) continue;
     // a plate is offered wherever the tree offers it (ADR-0089 amendment 8), so a plate stated in words is proposed as one (ADR-0088 amendment 9)
     const words = [...enabledWords(key, field.words, all), ...(key === "test" && plates && !enabledWords(key, field.words, all).includes(PLATE_TEST) ? [PLATE_TEST] : [])];
@@ -138,7 +140,7 @@ export function couponOffer(form: StudioForm, all = true, plates = false): Pick<
   const mirror = form.symmetric === "yes" ? ", its mirror with it" : "";
   pliesOf(form).forEach((_, i) => rows.push({ key: `ply_${i + 1}`, label: `Ply ${i + 1} angle, counted from the bottom${mirror}`, kind: "angle" }));
   for (const field of fields) {
-    if (field.kind !== "number" || COUPON_NUMBERS_LEFT.has(field.key) || hidden(field.key) || !isRowEnabled(field.key, all)) continue;
+    if (field.kind !== "number" || COUPON_NUMBERS_LEFT.has(field.key) || hidden(field.key) || !offered(field.key)) continue;
     if (field.key === "ply_thickness") { // one thickness, or one per ply row when the plies differ (ADR-0046 amendment 10, ADR-0088 amendment 4)
       rows.push({ key: field.key, label: `Ply thickness (${labels.length})`, kind: "numbers", unit: labels.length, takes: PLY_THICKNESS_TAKES, positive: true });
       continue;

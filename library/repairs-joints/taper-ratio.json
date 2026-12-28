@@ -3,7 +3,7 @@
  "id": "taper-ratio",
  "is": "term",
  "name": "Taper ratio",
- "means": "How shallow a scarf or stepped taper is: its length along the load for each unit of depth. Our repair states the step length and the plies per step instead, so the taper ratio is step length over the depth each step removes.",
+ "means": "How shallow a scarf or stepped taper is: its length along the load for each unit of depth. A scarf is stated by it, as 20 to 1. A stepped repair states the step length and the plies per step instead, so its taper ratio is step length over the depth each step removes.",
  "carries": "A shallower taper spreads the same load over more bond, lowering the shear, at the cost of a bigger cut and more removed sound laminate.",
  "states": {
   "steps": {

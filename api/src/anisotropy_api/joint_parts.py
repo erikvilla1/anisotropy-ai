@@ -107,7 +107,7 @@ class Parts:
                 continue
             span = _span_of(step["quote"], sentence) if isinstance(step.get("quote"), str) and step["quote"].strip() else None
             self.yields = self.yields or any(str(entry.get("path")).endswith("plastic_strain") and any(numbers_written(str(entry.get("value") or ""))) for entry in _entries(step["args"]))
-            self.loaded = self.loaded or any(str(entry.get("path")).startswith("applied.load") for entry in _entries(step["args"]))
+            self.loaded = self.loaded or any(str(entry.get("path")).startswith(("applied.load", "applied.force", "applied.shear")) for entry in _entries(step["args"]))
             self.numbers |= {abs(value) for entry in _entries(step["args"]) for value in numbers_written(str(entry.get("value") or ""))}
             if step.get("tool") != "describe" and isinstance(step["args"].get("question"), str):
                 self.questions.append(step["args"]["question"])

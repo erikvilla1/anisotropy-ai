@@ -7,7 +7,7 @@ import pytest
 from test_joint_new_material import FAILS, JOINT, after, answer, planned, said, step
 from test_joint_planner import PATCH_ASK, patch_plan
 
-from anisotropy_api import joint_forms
+from anisotropy_api import joint_forms, joint_planner
 
 HELD = copy.deepcopy(JOINT) | {"middle": "load_in"}
 HELD["adherends"]["load_in"].update(name="aluminium 7075")
@@ -71,7 +71,14 @@ def test_a_designs_option_of_the_other_adherends_material_is_chosen_with_its_val
     """Two outer straps of 0.25 mm plies at 300 MPa carry 150 N/mm a ply: two plies for 300 N/mm, where the steel they were takes one."""
     asked = "How long an overlap carries 300 N/mm with a strap of the same material as the middle plate, laid from 0.25 mm plies?"
     option = {"name": "strap of the same material as the middle plate", "stated": [said("adherends.load_out.ply_thickness", 0.25, "mm")]}
-    out = planned(asked, step("design", asked, question=asked, stated=[said("design.load", 300, "N/mm")], cases=[option]), table=HELD)
+    design = {"steps": [step("design", asked, question=asked, stated=[said("design.load", 300, "N/mm")], cases=[option])], "question": None, "unread": []}
+    first = joint_planner.check_joint_plan(design, asked, HELD)
+    assert first.question.startswith("Is 300 N/mm the load on the whole joint")  # "with a strap" may be the load of one (amendment 53)
+    told = [(first.question, "On the whole joint.")]
+    second = joint_planner.check_joint_plan(design, f"{asked} {told[0][1]}", HELD, told)  # and then what the strap is of, asked once as well
+    assert not second.ok and second.ask_now and "the other adherend's" in second.asking
+    told.append((second.asking, "The same material as the other adherend."))
+    out = joint_planner.check_joint_plan(design, " ".join([asked, *(reply for _, reply in told)]), HELD, told)
     assert out.ok, (out.reasons, out.asking)
     found = next(each for each in out.steps if each["tool"] == "design")["change"]["found"]["chosen"]
     assert found["plies"] == 2 and found["load"] == pytest.approx(300, rel=1e-3) and found["first"] == "aluminium 7075 breaking"

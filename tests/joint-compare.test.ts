@@ -148,3 +148,9 @@ test("where only some of the values have a lap that bends, the first line says t
 test("a load past the one the joint fails at is said not to be carried", () => {
   assert.ok(jointCompareView(BENT.load).rest.includes("The joint fails at 221.9 N/mm, before 300 N/mm."));
 });
+
+test("a shear past the one the bond fails at is said not to be carried, as a pull is", () => {
+  const sheared = structuredClone(BENT.load); // the same rows as loads in the plane
+  Object.assign(sheared.comparison, { path: "applied.shear", bending: undefined }); sheared.joint.applied = { shear: 100 };
+  assert.ok(jointCompareView(sheared).rest.some((line) => /^The joint fails at [\d.,]+ N\/mm, before 300 N\/mm\.$/.test(line)));
+});

@@ -265,9 +265,10 @@ def _laminate(base: list[dict], option: dict) -> tuple[list[dict], list[float] |
 def _by_rule(report: dict, table: dict, load: float | None, times: float) -> dict:
     """The shortest overlap by a design rule: the plastic zones over which the adhesive passes the load it has to develop at its shear strength, and `times` transfer lengths of elastic bond beside
     them. `report`: the joint's own, worked with a bond as long as one likes. `load`: the load per unit width asked for, None for the least that anything breaks at. A doubler's is
-    from its middle to one edge, and its bond passes the doubler's share of the load alone."""
+    from its middle to one edge, and its bond passes the doubler's share of the load alone. Under a shear load in the plane no adherend's own break is worked, so the bond develops the load it
+    is under, or as much of it as the adhesive passes."""
     answer = report["adhesives"][0]
-    breaks = answer["breaks"]
+    breaks = answer["breaks"] if report.get("loading") != "shear" else {"load": abs(answer["failure_load"]), "first": "adhesive"}
     share, doubler = 1.0, table.get("doubler") is not None
     if doubler:  # in a long bond the doubler takes the same share of any load
         row = next(row for row in breaks["adherends"].values() if row.get("load") and row.get("doubler_load"))
@@ -382,9 +383,16 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     for option in choices if held.get("transfer_lengths") is not None else []:
         near = answered(option, None, [_neat(held.get("ledge") or 1.0)])
         long = answered(option, None, [_neat(LONG / near["report"]["adhesives"][0]["equations"]["constants"][0]["lambda"])])
-        if long["report"]["adhesives"][0]["breaks"]["load"] is None:
+        glue, sheared, passes = long["report"]["adhesives"][0], long["report"].get("loading") == "shear", asked.get(kind)
+        if sheared and long["table"].get("doubler") is not None:
+            raise ValueError("The overlap by a rule of the plastic zone is worked for a doubler under a load along the joint, not under a shear load in its plane. State the overlap, and the joint is worked under it")
+        if sheared:
+            passes = asked.get("shear") or abs((long["table"].get("applied") or {}).get("shear") or 0) or None
+        if (glue.get("failure_load") if sheared else glue["breaks"]["load"]) is None:
             raise MissingValues("The design is missing: the adhesive's plastic shear strain", ["the adhesive's plastic shear strain, or how many times the elastic one it is"], long["table"])
-        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if kind not in asked else asked[kind] * factor_of(long["table"]), held["transfer_lengths"])
+        if sheared and passes is None:  # with no break of a part worked there is no other load to size it by
+            raise MissingValues("The design is missing: the shear load the bond has to pass", ["the shear load in the plane that the bond has to pass"], long["table"])
+        rule = rules[option.get("name") or ""] = _by_rule(long["report"], long["table"], None if passes is None else passes * factor_of(long["table"]), held["transfer_lengths"])
         overlap = max(rule["each"], held.get("ledge") or 0.0) * (2 if rule["doubler"] else 1)
         if room is not None and overlap > room * (1 + 1e-9):
             refused = f"The shortest overlap by that rule is {overlap:.4g} {UNIT_SYSTEMS[units]['length'][1]}, which is longer than there is room for"
