@@ -6,7 +6,7 @@ import { readable } from "./factor-words";
 import { askedOf, notJudged, otherLoading, YES_NO } from "./asked-of";
 import { levelNamed, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
 import { FRAMED } from "./load-change";
-import { bareChange, commands, compares, goesOn, ofOther, ofSize, signedAmount, onceMore, percentStep, speaksOfLoad, turnsAway, takesBack, takesPlace, unreadStep, type SaidStep } from "./load-steps";
+import { bareChange, commands, compares, goesOn, ofOther, ofSize, signedAmount, onceMore, percentStep, speaksOfLoad, turnsAway, mayTakeBack, takesBack, takesPlace, unreadStep, type SaidStep } from "./load-steps";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
@@ -282,7 +282,7 @@ export function withoutLoadAsked(text: string, quoted: readonly string[], loads 
 }
 
 /** The sentences of a message, each as the reader takes it and as it was written, and whether it asks for an answer or a run. */
-const sentencesOf = (message: string, unit: string): { read: string; written: string; asks: boolean }[] => readable(message).replace(MEANT_BEHIND, ", ").split(SENTENCES).flatMap((sentence) => {
+const sentencesOf = (message: string, unit: string): { read: string; written: string; asks: boolean }[] => readable(message).replace(/\bi\.\s?e\.?(?!\w)/gi, "ie").replace(MEANT_BEHIND, ", ").split(SENTENCES).flatMap((sentence) => {
   const written = sentence.trim();
   return written ? [{ read: multipliedOut(withUnits(withoutFactor(written), unit)), written, asks: (/\?$/.test(written) || ASKS.test(written)) && !SUPPOSES.test(written) }] : [];
 });
@@ -332,7 +332,8 @@ function talked(before: readonly string[], held: RepairHeld, counts: number | un
       const again = onceMore(whole), read = again !== whole && (amountOnLoad(again)?.sure || (levelNamed(whole).times === 1 && levelNamed(again).times !== 1)) ? percentStep(again) : percentStep(whole);
       const level = levelNamed(read), loads = loadsOf(level, read).filter((q) => q.dimension === "running load" || q.dimension === "force"), amount = loads.length ? amountOnLoad(read) : null, kind = amount ? "change" : loads.length ? "set" : "times";
       if (takesBack(written)) { // "forget that": what one thing said did is undone; of two, which one is not known
-        if (steps.length + (set === null ? 0 : 1) > 1) problem = `“${quote(written)}” may be of all that was said of the load, or of the last of it. ${one}`; else { anew(solved(), null, null); back = true; taken = written; }
+        if (said.length && (mayTakeBack(written) || (!(loadLast && itLoad) && speaksOfLoad(written) === null))) { problem ??= `“${quote(written)}” may be of the load, or of something else said before it. ${one}`; said.push(written); } // "never mind"; "what is peel?", "forget it"
+        else if (steps.length + (set === null ? 0 : 1) > 1) problem = `“${quote(written)}” may be of all that was said of the load, or of the last of it. ${one}`; else { anew(solved(), null, null); back = true; taken = written; }
         continue;
       }
       if (!loads.length && level.times === 1) itLoad = !(turnsAway(written) ?? !itLoad); // what "it" is, behind this sentence

@@ -15,7 +15,7 @@ type Reached = { name: string; load: number; at: string; /** the load the page's
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
 type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown;
-  outcome?: string; change?: unknown; flows?: unknown; /** the load of the repair was changed behind it, by any hand (`loadKept`) */ loadSet?: boolean;
+  outcome?: string; change?: unknown; flows?: unknown; /** the load of the repair was changed behind it, by any hand (`loadKept`) */ loadSet?: boolean; /** the change of the load this card made is known */ loadTaken?: boolean;
   /** the load the repair had when the message was the last one */ loadAt?: { load: string; unit: string } };
 /** An entry kept in the words it had (an older form, or another page's): who said it, and what it said. */
 function keptWords(entry: TalkEntry | undefined): { role: string; text: string } | null {
@@ -80,16 +80,25 @@ function markTook(messages: string[], at: readonly number[], { values, counts }:
 }
 /** The entries with the load the repair has now, `load` as written with its `unit`, kept on the message sent last (amendment 17). Where that
  * message was kept with another load, the load was changed since by some hand, the form, its slider, a card or an undo, also while the chat was
- * hidden: the load then holds, and nothing said of it before is put on it again. A card that made the change holds what was said up to the
- * card, and not what was said behind it before it was tapped. The same list where nothing changed. */
+ * hidden: the load then holds, and nothing said of it before is put on it again. A card that made the change is known by itself, whatever unit
+ * its number was typed in: it holds what was said up to the card, and not what was said behind it before it was tapped. Another load offered
+ * behind it on a card that was passed over is no longer meant. The same list where nothing changed. */
 export function loadKept<E extends TalkEntry>(entries: E[], load: string, unit: string): E[] {
   const at = entries.findLastIndex((e) => e.role === "user" || keptWords(e)?.role === "user");
   if (at < 0) return entries;
-  const was = entries[at].loadAt, now = { load, unit };
-  if (was?.load === load && was.unit === unit) return entries;
-  if (!was || was.unit !== unit) return entries.map((e, i) => (i === at ? { ...e, loadAt: now } : e));
-  const card = entries.findLastIndex((e) => { const took = tookOf(e); return !!took.load && !e.loadSet && took.values.some((v) => String(v) === load.replace(/^-/, "")); });
-  return entries.map((e, i) => (i === (card < 0 ? at : card) ? { ...e, loadSet: true, ...(i === at ? { loadAt: now } : {}) } : i === at ? { ...e, loadAt: now } : e));
+  const was = entries[at].loadAt, same = was?.load === load && was.unit === unit, changed = !!was && was.unit === unit && !same;
+  const taken = entries.flatMap((e, i) => (!e.loadTaken && tookOf(e).load ? [i] : []));
+  if (same && !taken.length) return entries;
+  const over = taken.length ? entries.findLastIndex((e, i) => i > taken.at(-1)! && offersLoad(e)) : -1;
+  return entries.map((e, i) => {
+    const marks = { ...(i === at && !same ? { loadAt: { load, unit } } : {}), ...(taken.includes(i) ? { loadTaken: true } : {}), ...(i === over || (i === at && changed && !taken.length) ? { loadSet: true } : {}) };
+    return Object.keys(marks).length ? { ...e, ...marks } : e;
+  });
+}
+/** Whether an entry is a card that offers another load and was not applied. */
+function offersLoad(entry: TalkEntry): boolean {
+  const change = entry.role === "assistant" && entry.outcome === undefined ? ((entry.said as RepairSaid).data.change as { quantity?: unknown } | undefined) : undefined;
+  return change?.quantity === "load";
 }
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
@@ -103,7 +112,7 @@ export function messagesOf(entries: readonly TalkEntry[], id?: number): string[]
     const kept = keptWords(e), text = kept ? (kept.role === "user" ? kept.text : "") : e.role === "user" ? e.text : "";
     if (!text) {
       const took = tookOf(e), last = messages.length - 1;
-      if (took.load) changed = last;
+      if (took.load || e.loadSet) changed = last;
       const of = took.of === undefined ? "" : spaced(took.of);
       markTook(messages, messages.flatMap((m, n) => (own[n] && (n === last || (of && of.includes(readable(m).trim()))) ? [n] : [])), took);
       return;

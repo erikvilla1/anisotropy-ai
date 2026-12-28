@@ -104,12 +104,17 @@ test("a load said is thrown away only by a sentence that takes it back", () => {
   for (const words of ["keep the steps as before", "everything else as before", "same adhesive as before", "is the peel the same as before?", "never mind the plies", "drop the last step", "forget the step", "yes, 300 N/mm", "say that again", "also check the peel", "keep the load", "back to the plies now"]) assert.equal(judged("the load is 300 N/mm", words), 300, words);
   assert.equal(judged("the load is 300 N/mm", "remove 50 N/mm"), "asks");
   assert.equal(judged("the load is 300 N/mm", "go back to the original load", "double it"), 200);
+  // what may drop the subject, or go back to either load, is asked about
+  for (const words of ["never mind", "nevermind", "drop it", "back to the first one"]) assert.equal(judged("the load is 300 N/mm", words), "asks", words);
+  assert.equal(judged("raise the load by 200 N/mm", "forget it, thanks"), 100);
+  assert.equal(judged("the load is 300 N/mm", "what is peel?", "forget it"), "asks");
 });
 
 test("a multiple behind another thing of the repair is not taken for the load's, and a sentence that compares the load is no step on it", () => {
-  for (const talked of [["the overlap is 12.5 mm", "halve it"], ["the bondline is 0.2 mm. Halve it."], ["what is the bondline?", "halve it"], ["how deep is the cut?", "halve it"], ["the taper is 1:30", "halve it"]]) assert.equal(judged("the load is 300 N/mm", ...talked), "asks", talked.join(" / "));
+  for (const talked of [["the overlap is 12.5 mm", "halve it"], ["the bondline is 0.2 mm. Halve it."], ["what is the bondline?", "halve it"], ["how deep is the cut?", "halve it"], ["the taper is 1:30", "halve it"], ["can you list the plies?", "halve it"], ["peel is high", "halve it"], ["I measured the ledge", "halve it"]]) assert.equal(judged("the load is 300 N/mm", ...talked), "asks", talked.join(" / "));
   assert.equal(judged("the load is 300 N/mm", "the adhesive is 0.2 mm thick, so cut it in half"), 300);
   assert.equal(judged("the load is 300 N/mm", "that is 200 N/mm more than before"), 300); // 100 N/mm stated: the same load told again
+  assert.equal(judged("the load is 300 N/mm", "i.e. 200 N/mm more"), 300);
   assert.equal(judged("the load is 300 N/mm", "that is 50 N/mm more than before"), "asks");
 });
 
@@ -131,4 +136,15 @@ test("a load changed on the page by any hand starts the talk again, also while t
   const card = { id: 2, role: "assistant", said: { kind: "change", heading: "", lines: [], data: { change: { quantity: "load", value: 200, unit: "N/mm" } } } };
   const late = loadKept<E>([{ id: 1, role: "user", text: "the load is 200 N/mm" }, card, { id: 3, role: "user", text: "add 50 N/mm" }], "100", "mm-MPa");
   assert.deepEqual(marks(loadKept(late.map((e) => (e.id === 2 ? { ...e, outcome: "applied" } : e)), "200", "mm-MPa")), [true, false]);
+  // typed in another unit than the repair's, the card is known all the same
+  const lb = { ...card, said: { ...card.said, data: { change: { quantity: "load", value: 1200, unit: "lb/in" } } } }, tapped = { ...lb, outcome: "applied" };
+  const typed = loadKept<E>([{ id: 1, role: "user", text: "the load is 1200 lb/in" }, lb, { id: 3, role: "user", text: "add 50 N/mm" }], "100", "mm-MPa");
+  assert.deepEqual(marks(loadKept(typed.map((e) => (e.id === 2 ? tapped : e)), "210.152", "mm-MPa")), [true, false]);
+  // of two cards the first is tapped: the load offered on the second is no longer meant
+  const two: E[] = [{ id: 1, role: "user", text: "set the load to 300 N/mm" }, { ...card }, { id: 3, role: "user", text: "set the load to 150 N/mm" }, { ...card, id: 4 }, { id: 5, role: "user", text: "add 50 N/mm" }];
+  assert.deepEqual(marks(loadKept(loadKept(two, "100", "mm-MPa").map((e) => (e.id === 2 ? { ...e, outcome: "applied" } : e)), "300", "mm-MPa")), [false, true, false]);
+  // a card that gave the load the repair had: a later change back to that load is the form's
+  const again = loadKept<E>([{ id: 1, role: "user", text: "the load is 200 N/mm" }, { ...card, outcome: "applied" }], "200", "mm-MPa");
+  const lower = loadKept<E>(loadKept<E>([...again, { id: 3, role: "user", text: "halve the load" }], "150", "mm-MPa"), "200", "mm-MPa");
+  assert.deepEqual(marks(lower), [false, true]);
 });

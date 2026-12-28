@@ -22,11 +22,14 @@ const PUT_RIGHT = /\b(?:instead|rather|i\s+mean|i\s+meant|meant|sorry|correction
 const IN_ALL = /\b(?:in\s+(?:all|total)|altogether|overall|total(?:ly|s|ling)?|all\s+told|both\s+together|combined|so\s+far|by\s+now)\b/i;
 /** The whole sentences that take back what was said of the load: "forget that", "undo the last change", "back to the stated load". One that says
  * "before" or "drop" of anything else, "keep the steps as before", takes nothing back. */
-const LEAD_OFF = String.raw`^\W*(?:(?:no|ok(?:ay)?|sorry|actually|and|now|then|so|please|well|just|let['’]?s|let\s+us|we|i|you|can|could)\W+)*`, SHUT_OFF = String.raw`(?:\s+(?:please|again|then|now|for\s+now|instead|thanks?|altogether))*\W*$`;
+const LEAD_OFF = String.raw`^\W*(?:(?:no|ok(?:ay)?|sorry|actually|and|now|then|so|please|well|just|let['’]?s|let\s+us|we|i|you|can|could)\W+)*`, SHUT_OFF = String.raw`(?:[\s,;.!]+(?:please|again|then|now|for\s+now|instead|thanks?|thank\s+you|altogether))*\W*$`;
 const TAKES_BACK = [
+  new RegExp(String.raw`${LEAD_OFF}(?:never\s*mind|(?:forget|ignore|disregard|scrap|drop)\s+(?:(?:my|the|that|this)\s+)?(?:(?:last|previous|earlier)\s+)?(?:message|sentence|idea|thought|remark|request))${SHUT_OFF}`, "i"),
   new RegExp(String.raw`${LEAD_OFF}(?:forget|ignore|never\s*mind|disregard|scrap|drop)(?:\s+about)?(?:\s+(?:it|this|that|all\s+(?:of\s+)?that|(?:(?:the|that|this|my)\s+)?(?:(?:last|load|extra|added|earlier|previous)\s+)*(?:change|increase|decrease|rise|addition|doubling)))${SHUT_OFF}`, "i"),
   new RegExp(String.raw`${LEAD_OFF}(?:(?:go|going|come|put\s+(?:it|the\s+load)|take\s+(?:it|the\s+load)|set\s+(?:it|the\s+load)|it\s+(?:is|goes)|the\s+load\s+(?:is|goes))\s+)?(?:back|return|revert|reset)(?:\s+(?:it|the\s+load))?\s+to\s+(?:the\s+)?(?:(?:stated|original|first|old|initial|solved)(?:\s+(?:load|one|value|pull))?|load\s+(?:stated|solved|we\s+had))${SHUT_OFF}`, "i"),
 ];
+/** One that may drop the subject and not the load, "never mind", "drop it", or go back to the first load said and not the one stated. */
+export const mayTakeBack = (words: string): boolean => !/\b(?:load|value|pull|change|increase|decrease|rise|addition|doubling|stated|solved)\b/i.test(words) && /\b(?:never\s*mind|drop|scrap|first|original|initial|old)\b/i.test(words);
 export const takesBack = (words: string): boolean => TAKES_BACK.some((form) => form.test(words));
 /** A step measured from a load said or stated before, "100 N/mm less than before", "half the stated load", or that explains the one just said,
  * "that is 50 N/mm more", "so 25 % less": it may compare that load, and is then no step on it. */
@@ -118,7 +121,7 @@ export const ofOther = (words: string): boolean => OTHER_THING.test(words) && !L
 export const ofSize = (words: string): boolean => /\b(?:bondline|overlaps?|lengths?|thick\w*|widths?|steps?|lay-?ups?|patch(?:es)?|holes?|radius|diameters?|modul\w*)\b/i.test(words) && !LOAD_WORD.test(words) && !/\b(?:elastic|yield\w*|hold|carry|fail\w*|break|shear|peel|stress\w*)\b/i.test(words);
 /** Whether "it" and "that" behind a sentence may be another thing than the load, "how deep is the cut?", "the taper is 1:30": whatever it is about
  * is neither the load, nor what the load does to the repair. */
-export const turnsAway = (words: string): boolean | null => LOAD_WORD.test(words) ? false : /^\W*(?:(?:and|so|but|ok(?:ay)?|then|now)\W+)*(?:(?:what|how|which|where|why|who|tell|show|list|explain)\b|(?:the|its|our|my|this|each|every|an?)\s+(?!(?:strip|repair|panel|same|rest)\b)[a-z]+)/i.test(words) || null;
+export const turnsAway = (words: string): boolean | null => LOAD_WORD.test(words) ? false : /^\W*(?:(?:and|so|but|ok(?:ay)?|then|now)\W+)*(?:(?:what|how|which|where|why|who|tell|show|list|explain)\b|(?:the|its|our|my|this|each|every|an?)\s+(?!(?:strip|repair|panel|same|rest)\b)[a-z]+)/i.test(words) || !(/\b(?:elastic|yield\w*|hold\w*|carr(?:y|ies)|fail\w*|break\w*|surviv\w*|safe\w*|strong)\b/i.test(words) || STANDS.test(words) || !/[a-z0-9]/i.test(words.replace(SETTLED, " ").replace(NO_MORE_LOAD, " "))) || null;
 /** Whether a sentence speaks of the load (true) or of another thing of the repair (false); null where of neither. */
 export const speaksOfLoad = (words: string): boolean | null => (LOAD_WORD.test(words) ? true : OTHER_THING.test(words) ? false : null);
 /** "Double it again", as its multiple is read: `goesOn` reads the "again". */
