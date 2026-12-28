@@ -430,8 +430,9 @@ Built as decided, with these additions and differences.
 - *The question's own load* is used where it states one, as before. "And at 200?" behind a question answered yes or no asks that question again at 200 N/mm.
 - *Else the repair's own load.* A load said earlier takes its place in two cases alone: the question points back to it ("at that load", "then", "in that case"), or it is larger than the repair's own. A smaller one is named above the answer as not judged at.
 - *Every Yes and No names its load.* One at another load than the repair's own adds what the repair's own load does: "The repair's own load is 300 N/mm: ...".
+- *Every load said counts, not the last alone.* The largest stands behind a smaller one of another kind ("the ultimate load is 400 N/mm", then "the limit load is 90 N/mm"). One put right by a later load of the same kind is named as not judged at.
 - *A search's load* ("the smallest repair that stays elastic at 60 N/mm") is what other repairs are held to, and is not this one's unless the question points back.
-- *A fracture energy is no load.* A figure per width that its words give to a fracture energy, a toughness, an energy release rate or a peel strength is left out wherever a load is read. The reader is shared (`quantitiesIn` in `lib/asked-level.ts`), so this holds on the coupon, plate and wing pages too.
+- *A fracture energy is no load.* A figure per width that its words give to a fracture energy, a toughness, an energy release rate or a peel strength is left out wherever a load is read. The forms that give one are a closed list ("GIc = 0.3 N/mm", "a toughness of 0.3 N/mm"); beside any other word, "the high toughness film, 300 N/mm", the figure stays a load, for a load dropped in silence may hide a No. The answer says which figures were taken for an energy. A figure of the question that may be either, and is under the repair's own load, is asked about. The reader is shared (`quantitiesIn` in `lib/asked-level.ts`), so this holds on the coupon, plate and wing pages too.
 - *The robot of ADR-0138* asks each question of a repair in a chat of its own, since an earlier question is now known to bear on a later one, and no longer reads the page's own caution about a margin or a factor of safety as a claim.
 
 **Changes to an earlier rule.** In amendment 14's tests, 90 N/mm said of a repair stated at 100 N/mm, then "with a factor of safety of 2?", was judged at 180 N/mm. It is now judged at 200 N/mm, twice the repair's own load.
@@ -440,5 +441,9 @@ Built as decided, with these additions and differences.
 - A larger load said in passing ("our last repair held 400 N/mm") may still be judged at. The answer names it and what the repair's own load does.
 - "Is it elastic with a fracture energy of 0.3 N/mm?" is answered from the reference pages, with no Yes and no No.
 - The bolted joint and flush scarf pages read no load from earlier messages. The check of a scarf's plan takes a figure the planner gives as a load even where the message calls it a fracture energy. **Open.**
+
+- "Find the smallest repair for 300 N/mm, because that is my load", then a plain question, is judged at the repair's own load, as before.
+
+**First review.** Held at 639b06b6: 16 of 146 fresh talks gave a wrong Yes. A first reader of energies took any figure behind an energy's word, 14 cases, and only the load said last was compared with the repair's own, 2 cases. Both are mended as above.
 
 **Evidence.** `tests/fracture-energy.test.ts`, `tests/repair-level.test.ts`, `tests/site-check.test.ts`, the question bank `tests/assistant-questions/repair.json`. The 666 pairs give no Yes and no No below 300 N/mm, nor do 2,500 talks of two or three earlier messages drawn from the same lists. Both sets were written by the builder; wordings written by someone else are the review's.

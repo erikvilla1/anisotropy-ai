@@ -322,3 +322,21 @@ test("a question that points back is judged at the load said, and says what the 
 test("a fracture energy is offered as no change of the load", () => {
   for (const words of [["with GIc = 0.3 N/mm, is it still elastic?"], ["the toughness is 0.3 N/mm", "is it still elastic?"]]) assert.doesNotMatch(whole(ask("repair-past-limit", ...words)), /(?:at|to) 0\.3 N\/mm/, words.join(" / "));
 });
+
+test("a load beside an energy's word is not lost, and a figure taken for an energy is said (amendment 18)", () => {
+  for (const said of ["GF skin, 300 N/mm", "with the high toughness film, 300 N/mm", "the energy absorbing floor puts 300 N/mm into the skin", "GIc 0.3 N/mm, 300 N/mm", "toughness was checked, so now 300 N/mm", "loaded to 300 N/mm for toughness"])
+    assert.equal(ask("repair-solved", said, "is it still elastic?").heading, "No, by hand: past its elastic limit at 300 N/mm", said);
+  assert.match(whole(ask("repair-solved", "GIc is 0.3 N/mm", "is it still elastic?")), /Read as a fracture energy or a peel strength, and not as a load: 0\.3 N\/mm\./);
+  const either = ask("repair-past-limit", "is the adhesive still elastic if the toughness, after ageing, is 0.3 N/mm?");
+  assert.doesNotMatch(either.heading, /^(?:Yes|No)\b/);
+  assert.match(whole(either), /Is 0\.3 N\/mm a load or a fracture energy\?/);
+});
+
+test("the largest load said stands behind a smaller one of another kind, and one put right is named", () => {
+  assert.equal(ask("repair-solved", "the ultimate load is 400 N/mm", "the limit load is 90 N/mm", "is it still elastic?").heading, "No, by hand: past its elastic limit at 400 N/mm");
+  assert.equal(ask("repair-solved", "the ultimate load is 270 N/mm", "the limit load is 180 N/mm", "is it still elastic?").heading, "No, by hand: past its elastic limit at 270 N/mm");
+  const right = ask("repair-solved", "the load is 400 N/mm", "the load is 200 N/mm", "is it still elastic?");
+  assert.equal(right.heading, "Yes, by hand: still elastic at 200 N/mm");
+  assert.match(whole(right), /“the load is 400 N\/mm”\. This answer is not judged at that/);
+  assert.doesNotMatch(whole(ask("repair-solved", "the ultimate load is 400 N/mm", "forget that", "is it still elastic?")), /400/);
+});

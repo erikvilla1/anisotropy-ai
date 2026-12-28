@@ -5,7 +5,7 @@
 import { readable } from "./factor-words";
 import { askedOf, notJudged, otherLoading, YES_NO } from "./asked-of";
 import { levelNamed, askForNumber, levelInFigures, quantitiesIn, type AskedLevel, type Quantity } from "./asked-level";
-import { withoutEnergies } from "./fracture-energy";
+import { energyFigures, mayBeEnergy, withoutEnergies } from "./fracture-energy";
 import { FRAMED } from "./load-change";
 import { bareChange, commands, compares, goesOn, ofOther, ofSize, signedAmount, onceMore, percentStep, speaksOfLoad, turnsAway, mayTakeBack, takesBack, takesPlace, unreadStep, type SaidStep } from "./load-steps";
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
@@ -444,11 +444,46 @@ function pointedAt(before: readonly string[], held: RepairHeld): { found: Read; 
   return null;
 }
 
+/** What a load is of, where its words say: two loads of two kinds stand side by side, and the later takes nothing from the earlier. */
+const LOAD_KIND = /\b(ultimate|limit|proof|design|crash|gust|landing|cruise|service|fatigue|burst|peak|max(?:imum)?|worst|emergency|static|must|has\s+to|have\s+to|needs?|requires?|required|requirement)\b/i;
+/** The largest load the talk stated of the repair over `than`, since a load was last set or taken back. It still stands behind a later one where it is
+ * of a kind of its own, "the ultimate load is 400 N/mm", "the limit load is 90 N/mm"; behind "the load is 400", "the load is 200" it is one put
+ * right, which the answer names (amendment 18). Null where none is larger. */
+function mostSaid(before: readonly string[], held: RepairHeld, than: number): { plain: number; words: string; stands: boolean } | null {
+  const unit = held.report!.units.force;
+  let all: { plain: number; words: string; kind: string | null }[] = [];
+  for (const message of before) {
+    for (const { read, written, asks } of sentencesOf(message, unit)) {
+      if (takesBack(written)) { all = []; continue; }
+      const level = levelNamed(read);
+      if (asks || amountOnLoad(read) || level.times !== 1 || !loadsOf(level, read).some((q) => q.dimension === "running load")) continue;
+      const found = against(level, read, held);
+      if (found?.plain != null && found.problem === null) all.push({ plain: found.plain, words: quote(written, 110), kind: LOAD_KIND.exec(written)?.[1].toLowerCase() ?? null });
+    }
+    if (message.includes(LOAD_CHANGED)) all = [];
+  }
+  const most = all.reduce<(typeof all)[number] | null>((a, b) => (Math.abs(b.plain) > (a ? Math.abs(a.plain) : than) && !same(Math.abs(b.plain), than) ? b : a), null);
+  if (!most) return null;
+  const later = all.slice(all.indexOf(most) + 1);
+  return { plain: most.plain, words: most.words, stands: !later.length || (most.kind !== null && !later.some((one) => one.kind === most.kind)) };
+}
+/** The figures of the talk and the question that were taken for a fracture energy and not for a load, told with the answer so that none is left
+ * out in silence. Null where there is none. */
+export function energiesTold(ask: RepairAsk): string | null {
+  if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level) return null;
+  const { before, question } = ask.level, from = before.findLastIndex((message) => message.includes(LOAD_CHANGED)) + 1;
+  const figures = [...new Set([...before.slice(from), question].flatMap((text) => energyFigures(text).map(({ start, end }) => text.slice(start, end).replace(/\s+/g, " "))))];
+  if (!figures.length) return null;
+  const shownOnes = figures.slice(-3), more = figures.length - shownOnes.length;
+  return `Read as a fracture energy or a peel strength, and not as a load: ${shownOnes.join(", ")}${more ? ` and ${more} more` : ""}.`;
+}
+
 /** The level an answer is judged at: the question's own; else the repair's own load. What the talk said of the load before counts in the place of the
  * repair's own only where the question points back to it, or where it asks more of the repair ("it must take 1,400 N/mm"), so that no warning is lost:
  * a load below the repair's own never gives it a Yes that the repair's own load does not have (amendment 18). It is then named as not judged at. */
 export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
-  const at = levelSaid(ask, held), own = held.report?.lap.load;
+  let at = levelSaid(ask, held);
+  const own = held.report?.lap.load;
   if (own === undefined || (ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level || (at && !at.stated)) return at;
   const { counts } = recordOf(ask.safety), force = unitText(held.report!.units.force), back = POINTS_BACK.test(ask.level.question);
   const words = (load: number, times: readonly number[], of: number): string => `${shown(load)} ${force}${times.length ? ` (${times.map((n) => `${shown(n)} times `).join("")}${shown(of)} ${force})` : ""}`;
@@ -459,6 +494,12 @@ export function levelOf(ask: RepairAsk, held: RepairHeld): RepairAt | null {
       return { ...said.found, load, words: load === null ? "" : words(load, [...(counts === undefined ? [] : [counts]), ...(times === 1 ? [] : [times])], named ?? own), stated: { level: null, words: said.words, earlier: true, load: true }, others: [] };
     }
     return at;
+  }
+  const most = at?.plain === null ? null : mostSaid(ask.level.before, held, Math.max(Math.abs(own), Math.abs(at?.plain ?? 0)));
+  if (most && !at?.stated?.words.includes(quote(most.words, 110))) {
+    const load = most.plain * (counts ?? 1), stated = { level: null, words: most.words, earlier: true, load: true }, rest = [...(at?.stated ? [at.stated] : []), ...(at?.others ?? [])].filter((s) => !s.words.includes(most.words));
+    if (most.stands) return { load, plain: most.plain, times: 1, named: most.plain, problem: null, words: words(load, counts === undefined ? [] : [counts], most.plain), stated, others: rest };
+    if (at && !at.others.some((s) => s.words.includes(most.words))) at = { ...at, others: [...at.others, stated] };
   }
   if (!at || at.plain === null || Math.abs(at.plain) > Math.abs(own) || same(Math.abs(at.plain), Math.abs(own))) return at;
   const load = own * (counts ?? 1);
@@ -493,6 +534,8 @@ function levelSaid(ask: RepairAsk, held: RepairHeld): RepairAt | null {
         : `${shown(own.times)} times which load: ${stated}, which makes ${times(report.lap.load)}, or ${other}, which makes ${times(talk.load)}? ${one}` }, null, []);
     }
   }
+  const doubtful = own?.plain != null && report.lap.load !== undefined && Math.abs(own.plain) < Math.abs(report.lap.load) ? mayBeEnergy(question) : null;
+  if (doubtful) return worded({ plain: null, times: 1, named: null, problem: `Is ${doubtful.trim()} a load or a fracture energy? Give the load asked for as one number, in ${force}.` }, null, []);
   if (own) return worded(own, null, []);
   const unread = topic === null && ask.route === "repair-reference" ? null : UNREAD_MULTIPLE.exec(asked);
   if (unread && report.lap.load !== undefined) return worded({ plain: null, times: 1, named: null, problem: `Which load do you mean by “${unread[0]}”? Give it in figures, such as 2.5 times the load.` }, null, []);
