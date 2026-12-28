@@ -15,11 +15,12 @@ import { CHECK_ASK, checkNeeds, formOf, formSaid, JOINT_ASKS, JOINT_BEGIN, joint
 import { asksFormula } from "@/lib/joint-formula";
 import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import type { JointCased, JointCasesAsk } from "@/lib/joint-cases";
-import { HELD_SAID, JOINT_UNIT_LABELS, jointSent, type JointTable, type StatedKept } from "@/lib/joint";
+import { HELD_SAID, JOINT_UNIT_LABELS, jointParts, jointSent, type JointTable, type StatedKept } from "@/lib/joint";
 import { jointShape, longerAsk, widthOf } from "@/lib/joint-shape";
 import { answersGiven, newKindFlow, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { showsChat, viewAsked } from "@/lib/work-view";
+import { fromMessage, standsAfter } from "@/lib/load-stands";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
@@ -49,11 +50,11 @@ type Entry =
    * the conversation, where it is worked at once and answered as part of the talk (amendment 31) */
   | { id: number; role: "plan"; said: string; flow: KindFlow; talk?: boolean }
   /** answers given in the conversation with what they were worked with (amendment 31), drawn from that whatever the joint is now */
-  | { id: number; role: "card"; answers: JointCardAnswer[]; worked: JointWorked; prose?: PlanAnswer["prose"]; /** what of the messages before it is not counted */ uncounted?: Uncounted }
+  | { id: number; role: "card"; answers: JointCardAnswer[]; worked: JointWorked; prose?: PlanAnswer["prose"]; /** what of the messages before it is not counted */ uncounted?: Uncounted; /** what the joint's load was worked out from (`fromMessage`), here and on the two below */ from?: string[] }
   /** one value of the joint compared at several, asked with no value in it and worked here (amendment 32) */
-  | { id: number; role: "compared"; compared: JointCompared; uncounted?: Uncounted }
+  | { id: number; role: "compared"; compared: JointCompared; uncounted?: Uncounted; from?: string[] }
   /** several joints side by side, asked again of the joint as it is (ADR-0238) */
-  | { id: number; role: "cased"; cased: JointCased; uncounted?: Uncounted }
+  | { id: number; role: "cased"; cased: JointCased; uncounted?: Uncounted; from?: string[] }
   /** values asked for by the page itself, for the sentence `ask` the next message completes */
   | { id: number; role: "ask"; ask: string; text: string }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
@@ -106,7 +107,7 @@ const talking = (): boolean => typeof window !== "undefined" && showsChat(window
  * here is said plainly. Beside the model nothing changes until Approve; in the conversation asking is the approval, and each answer is given
  * there with its drawing, its graph and its working (amendment 31). */
 export function JointChat() {
-  const { apiBaseUrl, here, joint, empty, opened, answer, stale, working, checkedWidth, replace, restart, uncounted, setUncounted, setStated, setUnchanged, setInCad, saidFromCad } = useJoint();
+  const { apiBaseUrl, here, joint, empty, opened, answer, stale, working, checkedWidth, stands: loadStands, replace, restart, uncounted, setUncounted, setStated, setUnchanged, setInCad, saidFromCad } = useJoint();
   const show = useJointViews();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -123,12 +124,14 @@ export function JointChat() {
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
-  const live = useRef({ entries, joint, answer, uncounted });
-  live.current = { entries, joint, answer, uncounted };
+  const live = useRef({ entries, joint, answer, uncounted, loadStands });
+  live.current = { entries, joint, answer, uncounted, loadStands };
   /** What an answer given now does not count: what the plans left, and what the talk states besides, `message` too where the page itself answers it. */
   const openNow = (message?: string, held: JointTable = live.current.joint): Uncounted => { const { entries: now } = live.current;
     const with_ = message === undefined ? now : [...now.filter((e, k) => k < now.length - 1 || e.role !== "user" || e.text !== message), { id: -1, role: "user" as const, text: message }, { id: -2, role: "assistant" as const, said: { kind: "answer" as const, heading: "", lines: [] } }];
     return recordOpen(recordAt(with_, held.safety?.factor ?? null), live.current.uncounted); };
+  /** What the load of a joint a card is given for was worked out from, as the conversation holds it now. */
+  const stoodOn = (of: JointTable) => fromMessage([], live.current.loadStands, of, jointParts(of));
   const [due, setDue] = useState<{ question: string; asks?: JointQuestion; form: JointForm }[] | null>(null); // answered on the joint as it is, once it is worked
   const stopped = lastStopped(entries);
   useEffect(() => { setUnchanged(stopped === null ? null : live.current.joint); }, [stopped, setUnchanged]);
@@ -211,10 +214,10 @@ export function JointChat() {
     return true;
   }
   function compare(ask: JointCompareAsk | JointCasesAsk, message?: string) {
-    const cases = "cases" in ask, on = live.current.joint; // the joint compared, which may be changed on the page while it is worked
+    const cases = "cases" in ask, on = live.current.joint, from = stoodOn(on); // the joint compared, which may be changed on the page while it is worked
     setPlacing(cases ? "Working each joint" : "Working the joint at each value");
-    void (cases ? casesJoint(apiBaseUrl, on, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: openNow(message, on) }))
-      : compareJoint(apiBaseUrl, on, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: openNow(message, on) })))
+    void (cases ? casesJoint(apiBaseUrl, on, ask).then((cased): Entry => ({ id: nextId(), role: "cased", cased, uncounted: openNow(message, on), from }))
+      : compareJoint(apiBaseUrl, on, ask).then((compared): Entry => ({ id: nextId(), role: "compared", compared, uncounted: openNow(message, on), from })))
       .catch((error: unknown): Entry => ({ id: nextId(), role: "problem", title: "Not compared", text: error instanceof StudioError ? error.message : "The comparison could not be worked. Try again." }))
       .then((entry) => { setPlacing(null); setEntries((list) => [...list, entry]); });
   }
@@ -224,7 +227,7 @@ export function JointChat() {
     const ask = routeJointAsk(message, false);
     // the joint every answer here is of: the one last worked, never the one on the page, which may hold a change that was not (amendment 61)
     const held = live.current.answer, of = held?.joint ?? live.current.joint, onPage = () => stillWorked({ joint: of }, live.current.joint);
-    const solvedFor = (said: JointSaid) => withUsed(said, of, held?.report ?? null, onPage()); // with every value it was worked with (amendment 49)
+    const solvedFor = (said: JointSaid) => withUsed(said, of, held?.report ?? null, stoodOn(of), onPage()); // with every value it was worked with (amendment 49)
     if ((ask.route === "joint-place" || ask.route === "joint-answer") && held && !empty && !onPage() && asksOfNow(message)) { // "does it hold now?" asks of the change
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said: jointNotWorked(of) }]);
       return;
@@ -237,21 +240,21 @@ export function JointChat() {
       setPlacing("Working the joint out at that place");
       void askAtPlace(apiBaseUrl, of, message, uncounted).then((said) => {
         setPlacing(null);
-        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted } : { id: nextId(), role: "assistant", said: solvedFor(said), counted, on: of }]);
+        setEntries((list) => [...list, talking() && said.kind === "answer" && held ? { id: nextId(), role: "card", answers: [{ said, form: "number", question: message }], worked: jointWorked(held), uncounted, from: stoodOn(held.joint) } : { id: nextId(), role: "assistant", said: solvedFor(said), counted, on: of }]);
       });
       return;
     }
     const said: JointSaid = ask.route !== "joint-help" && !held && empty ? NO_JOINT
       : ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message, uncounted, held?.joint) : jointHelp(plannerOff.current && !!apiBaseUrl && !!model?.proposes);
     if (talking() && said.kind === "answer" && held && !stale) {
-      const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held);
+      const form = formSaid(message), answers = [{ said, form, question: message }], worked = jointWorked(held), from = stoodOn(held.joint);
       setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
-      const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose, uncounted }]);
+      const card = (prose: PlanAnswer["prose"]) => setEntries((list) => [...list, { id: nextId(), role: "card", answers, worked, prose, uncounted, from }]);
       if (ask.route === "joint-answer" && middleToo(ask.asks, message)) {
         setPlacing("Working the joint out at its middle");
         void answerWithMiddle(apiBaseUrl, of, said, ask.asks, message).then((both) => {
           setPlacing(null);
-          setEntries((list) => [...list, { id: nextId(), role: "card", answers: [{ said: both, form, question: message }], worked, prose: null, uncounted }]);
+          setEntries((list) => [...list, { id: nextId(), role: "card", answers: [{ said: both, form, question: message }], worked, prose: null, uncounted, from }]);
         });
         return;
       }
@@ -318,7 +321,7 @@ export function JointChat() {
     const updateFlow = (at: number, change: (flow: KindFlow) => KindFlow) => updateFlowAt(at, change, stageN);
     const plan = flow.plan;
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
-    const before = live.current.joint;
+    const before = live.current.joint, standing = live.current.loadStands;
     try {
       const approval = await approveJointPlan(apiBaseUrl, plan.id, before, plan.base);
       const left = approval.report ? approval.joint : before; // none in values: the plan only wrote a formula, and the page's table stays as empty as it is
@@ -326,9 +329,10 @@ export function JointChat() {
       const settledFlow = (f: KindFlow): KindFlow => ({ ...f, stage: "approved", before, left: JSON.stringify(left) });
       const after = live.current.entries.map((e): Entry => (e.id !== id ? e : e.role === "plan" ? { ...e, flow: settledFlow(e.flow) } : e.role === "request" && stageN !== undefined ? { ...e, flows: { ...e.flows, [stageN]: settledFlow(e.flows[stageN]) } } : e));
       const told = recordOpen(recordAt(after, left.safety?.factor ?? null, after.findIndex((e) => e.id === id)), open);
-      replace(left);
+      const now = approval.report ? standsAfter(standing, before, plan.steps, left) : standing;
+      replace(left, now);
       setUncounted(open);
-      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, uncounted: told, left: JSON.stringify(left), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))), own: approval.report && jointWorked({ joint: left, report: approval.report, engine_version: "" }) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", before, plan: approval.plan, uncounted: told, left: JSON.stringify(left), stoodOn: standing, from: fromMessage(plan.steps.map((s) => s.line), now, left, jointParts(left)), kept: keptAfter(before, left, plan.steps, lastKept(flowsOf(live.current.entries))), own: approval.report && jointWorked({ joint: left, report: approval.report, engine_version: "" }) }));
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -422,7 +426,7 @@ export function JointChat() {
     const uncounted = openNow();
     void Promise.all(due.map(async (d): Promise<JointCardAnswer> => ({ form: d.form, question: d.question,
       said: d.asks === "place" ? await askAtPlace(apiBaseUrl, answer.joint, d.question, uncounted) : await answerWithMiddle(apiBaseUrl, answer.joint, jointAnswer(d.asks, answer.report, d.question, uncounted), d.asks, d.question) }))).then((answers) =>
-      setEntries((list) => [...list, { id: nextId(), role: "card", answers: saidOnce(answers, (a) => a.said.heading), worked: jointWorked(answer), uncounted }]));
+      setEntries((list) => [...list, { id: nextId(), role: "card", answers: saidOnce(answers, (a) => a.said.heading), worked: jointWorked(answer), uncounted, from: stoodOn(answer.joint) }]));
   }, [due, answer, stale, working, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = (answers: JointCardAnswer[]) => setDue(answers.map((a) => ({ question: a.question, asks: a.said.asks, form: a.form })));
 
@@ -523,11 +527,11 @@ export function JointChat() {
                 <div>
                   {e.role === "leftout" ? <div className="chat-act" data-testid="joint-left-out"><span>Left out, as you said: “{e.text}”</span></div>
                   : e.role === "card" ? (
-                    <JointAnswerCard uncounted={e.uncounted} worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
+                    <JointAnswerCard from={e.from ?? []} uncounted={e.uncounted} worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
                   ) : e.role === "compared" ? (
-                    <JointCompareCard uncounted={e.uncounted} compared={e.compared} onAgain={(ask) => compare(ask)} />
+                    <JointCompareCard from={e.from ?? []} uncounted={e.uncounted} compared={e.compared} onAgain={(ask) => compare(ask)} />
                   ) : e.role === "cased" ? (
-                    <JointCasesCard uncounted={e.uncounted} cased={e.cased} onAgain={(ask) => compare(ask)} />
+                    <JointCasesCard from={e.from ?? []} uncounted={e.uncounted} cased={e.cased} onAgain={(ask) => compare(ask)} />
                   ) : e.role === "set" ? (
                     <div className="chat-act" ref={k === newestAsk && !arrived ? newest : undefined} data-testid="joint-set-in-cad"><Box size={14} aria-hidden="true" /> <span>{keepUnits(e.text)}{JSON.stringify(joint) === JSON.stringify(e.after)
                       ? <> <button type="button" className="ac-link" onClick={() => replace(e.before)} data-testid="joint-set-undo">Undo</button></> : null}</span></div>
@@ -535,7 +539,7 @@ export function JointChat() {
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
                     <JointTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
-                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} onCompare={(ask) => compare(ask)} />
+                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before, e.flow.stoodOn); }} onAgain={again} onCompare={(ask) => compare(ask)} />
                   ) : e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       planOf={(stage) => (e.flows[stage.n] ? (

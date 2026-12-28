@@ -1,0 +1,1 @@
+Fixed: a coupon's change that its run would not take, such as a strength of one's own beside a library material, is stopped with the reason instead of being shown and never used (ADR-0144 amendment 43).

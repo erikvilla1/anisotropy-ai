@@ -1377,7 +1377,8 @@ test("asked at another load, the chat answers there where the page holds the run
   await expect(two.getByTestId("repair-chat-heading")).toHaveText("The adhesive reaches its elastic limit at 237.1 N/mm by hand");
   await expect(two).toContainText("You name 300 and 200 N/mm. Ask at one load at a time.");
   const shear = await ask(page, "what is the largest shear at twice the load?");
-  await expect(shear.getByTestId("repair-chat-heading")).toHaveText("This result is for a load of 100 N/mm"); // a stress is of the load solved (amendment 13)
+  await expect(shear.getByTestId("repair-chat-heading")).toHaveText("This result is for the repair as it was worked"); // a stress is of the load solved (amendment 13)
+  await expect(shear).toContainText("Of which load: the 100 N/mm stated"); // other loads were spoken of since (amendment 17)
   await expect(shear).not.toContainText("12.65");
   // a load said before goes with the questions after it, and with the cards whose numbers it does not move
   await ask(page, "it must take 300 N/mm"); // offered as a change, and not applied
@@ -1389,6 +1390,24 @@ test("asked at another load, the chat answers there where the page holds the run
   const solved = await ask(page, "solve it");
   await expect(solved.getByTestId("repair-chat-solved")).toBeVisible();
   await expect(solved.getByTestId("repair-chat-not-at")).toContainText("not at 300 N/mm");
+});
+
+test("a load changed in the form holds what was said of it before, which is not put on it again (ADR-0136 amendment 17)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  await ask(page, "suppose the load is halved");
+  const before = await ask(page, "is it still elastic?");
+  await expect(before.getByTestId("repair-chat-heading")).toHaveText("Yes, by hand: still elastic at 50 N/mm");
+  await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("200");
+  // the API played here answers every load with the example's own report, of 100 N/mm: that load as it is, and no half of it
+  await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
+  // changed while the chat is hidden, it is known when the chat is back
+  await ask(page, "suppose the load is halved");
+  await page.getByRole("button", { name: "Hide the chat" }).click();
+  await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("300");
+  await page.getByRole("button", { name: "Show the chat" }).click();
+  await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
 });
 
 test("the chat answers a question from the page's own results, gives no verdict, takes why from our pages and says what it cannot read (ADR-0136)", async ({ page }) => {

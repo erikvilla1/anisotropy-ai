@@ -78,14 +78,18 @@ export function readDamageAsk(raw: unknown): PartDamageAsk | null {
   return { damage: { wall: d.wall, at_mm: at, diameter_mm: diameter, depth }, ...(isObject(raw.patch) ? { patch: raw.patch } : {}), repaired: raw.repaired !== false };
 }
 
+/** A reference load as it was kept, or null for none or one that does not read. */
+export function readReference(r: unknown): ReferenceLoad | null {
+  return isObject(r) && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
+    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+}
+
 /** The damage of a kept model, or null for none or one that does not read. A run that does not read leaves the damage without its answer. */
 export function readKeptDamage(raw: unknown): KeptDamage | null {
   const asked = isObject(raw) ? readDamageAsk(raw.asked) : null;
   if (!isObject(raw) || !asked) return null;
   const run = isObject(raw.run) && isText(raw.run.job) && isObject(raw.run.setup) ? raw.run : null;
-  const r = run && isObject(run.reference) ? run.reference : null;
-  const reference = r && num(r.value) !== null && isText(r.unit) && typeof r.per_length === "boolean"
-    ? { value: r.value as number, unit: r.unit, per_length: r.per_length, ...(num(r.count) !== null ? { count: r.count as number } : {}) } : null;
+  const reference = readReference(run?.reference);
   if (run && run.reference != null && !reference) return { asked, inches: raw.inches === true, run: null }; // its loads could be written wrong
   return { asked, inches: raw.inches === true, run: run ? { job: run.job as string, setup: run.setup as unknown as PartSetup, reference } : null };
 }
@@ -335,7 +339,7 @@ export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | n
 const plyWords = (limit: DamagedLimit): string => (limit.ply === null ? "a ply"
   : `ply ${limit.ply}${limit.plies ? ` of ${limit.plies}` : ""}${limit.angle === null ? "" : ` (${degrees(limit.angle)})`}`);
 const whereWords = (limit: DamagedLimit): string => (limit.in ? `, ${limit.in}` : "");
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What gives at a limit and where, in one clause: "Ply 3 of 19 (90°) cracks, wall W1, away from the damage". */
 export function limitWords(limit: DamagedLimit): string {
@@ -373,7 +377,8 @@ export const lowered = (result: DamagedPart): boolean => (stateOf(result, "damag
 /** Whether a state's load holds only while the adhesive does, which has yielded before it. */
 const whileBonded = (s: DamagedState): boolean => s.adhesive?.factor != null && s.carries.factor !== null && s.adhesive.factor < s.carries.factor;
 const about = (limit: DamagedLimit, load: Shown): Shown => (limit.besideStep && limit.factor !== null ? { value: `about ${load.value}`, beside: load.beside } : load);
-const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
+/** The load a state carries as every place writes it: "up to" where it holds only while the bond does, "about" where it is read beside a step's end. */
+export const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
 
 export type DamageRow = { id: string; name: string; cells: { state: DamagedStateName; shown: Shown }[] };
 /** The answer side by side, one column a state: the first ply's crack, the adhesive's elastic limit, the load carried, the share of the

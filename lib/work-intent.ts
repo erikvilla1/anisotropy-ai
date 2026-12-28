@@ -110,6 +110,23 @@ export function readBolted(text: string): "start" | "about" | null {
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
+/** A flush scarf's own words (ADR-0243 amendment 3): a scarf, in any usual spelling, or a repair said with its taper or its slope as so much to 1. A
+ * stepped one, told by its steps or ledges, is the patch repair's or the bonded joint's, which draw and solve steps; so is a patch on the outside. */
+const SCARF = /\bs[ck](?:ar|ra)(?:f|ph)(?:s|ed|ing)?\b/i;
+const SLOPED = /\btaper(?:s|ed|ing|[- ]sanded)?\b|\b(?:1\s*(?::|in|\/)\s*(?:[1-9]\d)|[1-9]\d\s*(?::|to)\s*1)\b(?!\s*(?:mm|in\b|scale))/i;
+const STEPPED = /\b(?:steps?|stepped|ledges?|step[- ]?lap)\b/i;
+const OUTSIDE = /\b(?:external(?:ly)?|doublers?|on top of|(?:one|single|two|both|double)[- ]sided?)\b/i;
+export const saysScarf = (said: string): boolean => !saysBolted(said) && !STEPPED.test(said) && !OUTSIDE.test(said)
+  && (SCARF.test(said) || /\b(?:repairs?|repaired|patch(?:es|ed)?)\b/i.test(said) && /\bflush\b/i.test(said) && SLOPED.test(said));
+
+/** Whether a message asks to work on a flush scarf ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s rule. Its words
+ * win over a repair's and a bonded joint's, which hold no slope. */
+export function readScarf(text: string): "start" | "about" | null {
+  const said = text.trim();
+  if (!said || !saysScarf(said)) return null;
+  return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
+}
+
 /** The sentences of a statement: a point inside a number ("0.5 mm") ends none. */
 const sentences = (said: string): string[] => said.split(/(?<!\d)[.?!]+(?!\d)|\n+/);
 
@@ -157,7 +174,7 @@ const saysRepair = (said: string): boolean => REPAIR.test(said) || ((LAP.test(sa
  * alone or nearly so is a pick. */
 export function readRepair(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said || saysBolted(said) || statesBond(said)) return null;
+  if (!said || saysBolted(said) || saysScarf(said) || statesBond(said)) return null;
   if (words(said) <= 3 && /\brepairs?\b/i.test(said) && !/\?\s*$/.test(said)) return "start";
   if (!saysRepair(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
@@ -182,7 +199,7 @@ const saysJoint = (said: string): boolean => JOINT.test(said) || ((bondedOver(sa
  * what the message states to be worked (`statesBond`). "Joint" said alone is a pick. */
 export function readJoint(text: string): "start" | "about" | null {
   const said = text.trim();
-  if (!said || saysBolted(said)) return null;
+  if (!said || saysBolted(said) || saysScarf(said)) return null;
   if (!statesBond(said)) {
     if (readRepair(said) || MENDS.test(said)) return null;
     if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
@@ -222,7 +239,7 @@ export function readIntent(text: string): Intent | null {
 export const START_ROUTES = ["private", "set-up", "library-part", "not-here", "open", "general"] as const;
 export type StartRoute =
   | { route: "private"; topic: PrivateTopic } // a key, the hidden prompt or another person's work: answered in fixed words, never sent to a model (ADR-0139)
-  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" | "bolted" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair, a bonded or a bolted joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
+  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" | "bolted" | "scarf" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair, a bonded or a bolted joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
   | { route: "library-part" } // a statement the words would set up or open elsewhere that names a design of the library first: that part, on the part's page with the statement (ADR-0215 amendment 5)
   | { route: "not-here"; target: "fea" } // FEA itself, where the engineer already is
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
@@ -268,6 +285,8 @@ export function routeStart(text: string, named: string | null = null): StartRout
   const stated = statesValues(text);
   const bolted = readBolted(text); // its words are read before a repair's: a bolted patch repair is worked as bolts
   if (bolted === "start" || (bolted === "about" && statesBolts(text))) return { route: "set-up", kind: "bolted" };
+  const scarf = readScarf(text);
+  if (scarf === "start" || (scarf === "about" && stated)) return { route: "set-up", kind: "scarf" };
   const repair = readRepair(text);
   if (repair === "start" || (repair === "about" && stated)) return { route: "set-up", kind: "repair" };
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
@@ -311,7 +330,7 @@ export function kindOnly(text: string): boolean {
 }
 
 /** The pages a message can open, each with an assistant that reads what is left for it. */
-export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted";
+export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted" | "scarf";
 
 /** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
  * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
@@ -320,7 +339,7 @@ export type CarryTarget = WorkTarget | "repair" | "joint" | "bolted";
 export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
   const said = text.trim();
   if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
-  const more = target === "wing" || target === "repair" || target === "joint" || target === "bolted" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  const more = target === "wing" || target === "repair" || target === "joint" || target === "bolted" || target === "scarf" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
   return { setUp: said, prompt: saysMore(said, more) ? said : "" };
 }
 
