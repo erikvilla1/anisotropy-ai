@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { banks, liveFaults, modelAnswer, modelRequests, talk, type Question, type Reading } from "./assistant-questions/harness";
-import { contractFaults, planFaults, planHeading, planSeen, type PlanSeen } from "./assistant-questions/plan-faults";
+import { askedBackFaults, contractFaults, draftFaults, planFaults, planHeading, planSeen, type PlanSeen } from "./assistant-questions/plan-faults";
 import { EMPTY_PART_SETUP } from "../lib/studio-api";
 
 // How a plan is graded wherever it is seen (ADR-0144, build step 4): the contract every plan keeps before its approval, what a bank's
@@ -33,6 +33,39 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
   assert.deepEqual(contractFaults(long), ["25 steps; a plan has at most 24"]);
   assert.deepEqual(contractFaults({ state: "refused", steps: [], reason: "" }), ["a refused plan gives no reason"]);
   assert.deepEqual(contractFaults({ state: "question", steps: [], question: "Which edge." }), ["the question back is no question"]);
+});
+
+// Four replies of the real-model runs of 2026-12-28, each right by its mark and failed because it did not end in "?"
+const ASKED_THEN_TOLD_HOW = [
+  "The adhesive's shear strength of 35 MPa was given for the material it had. What is it now? Answer \"the same\" if it still holds, or \"not known\" to leave it out.",
+  "You wrote \"EA 9394\", which may mean another material. The adhesive's shear modulus of 700 MPa and shear strength of 35 MPa were given for the material it had. What are they now? Answer \"the same\" if they still hold, or \"not known\" to leave them out.",
+  "Your own ply changes, and its F1t of 2501 MPa, [F1c, F2t, F2c, F6] were given for the ply before. What are they now? Answer \"the same\" if they still hold, or \"not known\" to leave them out; then no failure load is given.",
+  "You wrote \"steel\", which may mean another material. The middle plate's modulus of 16 Msi was given for the material it had. What is it now? Answer \"the same\" if it still holds, or \"not known\" to leave it out.",
+];
+
+test("a question back asks wherever its question stands and however it ends", () => {
+  for (const question of [...ASKED_THEN_TOLD_HOW, "Which edge do you mean", "What is the plate's thickness.", "How thick is the plate: it is not given.", "Is the joint pushed or pulled by its load? Answer \"pushed\" or \"pulled\".",
+    "How long is the doubler? Its length is needed to work the bond.", "Please give the ply's thickness and its moduli, or ask for typical values.", "State the load that pulls the top edge.", "The end is not named, so please give the end you mean.",
+    "Is the lap 2 in long, or 3?", "How many steps (12 or 16?)."]) {
+    assert.deepEqual(askedBackFaults(question), [], question);
+    assert.deepEqual(contractFaults({ state: "question", steps: [], question }), [], question);
+    assert.deepEqual(draftFaults(undefined, { state: "question", steps: [], question }), [], question);
+  }
+});
+
+test("a question back that asks nothing, states a number or guesses the value fails", () => {
+  const none = ["the question back is no question"], states = ["the question back states a number after it asks"], guesses = ["the question back guesses the value"], decides = ["the question back decides after it asks"];
+  for (const [question, faults] of [
+    ["", none], ["Which edge.", none], ["The thickness is missing.", none], ["The shear strength is 35 MPa.", none], ["You asked \"does it hold?\".", none], ["You wrote “what is its strength?”, which is not worked here.", none],
+    ["The load that breaks it is what a run finds, so give a load to pull with.", none], ["It holds at any load, so give one.", none], ["Give it a try.", none], ["Please give the maximum stress.", none], // kept from api/tests/test_planner_attacks.py
+    ["What it is now is 35 MPa.", none], ["Answer \"the same\" if it still holds.", none],
+    ["What is its shear strength now? It is 35 MPa.", states], ["What is it now? Answer \"the same\", or it stays 35 MPa.", states], ["What is the thickness. A plate is 3 mm thick.", states], ["Please give the strength as 35 MPa.", states],
+    ["How long is the strap? It is safe at any length.", decides], ["Which end do you mean? It holds either way.", decides],
+    ["What is its strength? We kept the old one.", guesses], ["I assume a thickness of 3 mm. Is that right?", guesses], ["The strength was taken as 35 MPa. What is the load?", guesses], ["What is it now? I will use the old value.", guesses],
+  ] as [string, string[]][]) {
+    assert.deepEqual(askedBackFaults(question), faults, question);
+    assert.deepEqual(contractFaults({ state: "question", steps: [], question }), faults, question);
+  }
 });
 
 test("a bonded joint's plan describes the joint, then answers, with no run: the page works it by hand once approved", () => {

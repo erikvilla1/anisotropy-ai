@@ -162,10 +162,10 @@ const BOND_STATED = /\b(?:adhesives?|glues?|bond(?:ed)?[\s-]?lines?|films?|paste
 
 /** Whether a statement gives a flat panel by the two sizes of its face and says it is damaged, or asks what it still carries with a hole
  * in it (ADR-0237 amendment 6), with a third size beside the two, the damage's own: the part's page solves that panel undamaged, damaged and patched, which neither the plate's page nor
- * the repair's does. A coupon, a wing, a bolted patch, a bonded joint, and a repair stated by its bond's values keep their pages. */
+ * the repair's does. A coupon, a wing, a bolted patch, a bonded joint, a flush scarf and a repair stated by its bond's values keep their pages. */
 export function damagedPanel(text: string): boolean {
   if (!PANEL.test(text) || !statesFace(text) || lengthsIn(text) < 3 || DAMAGE_TO_FIND.test(text) || !(DAMAGED.test(text) || (HOLED.test(text) && LEFT.test(text)))) return false;
-  if (BOND_STATED.test(text) || readBolted(text) || readJoint(text) || /\b(?:coupons?|specimens?|astm|wings?|sandwich|honeycomb|tubes?|curved)\b/i.test(text)) return false;
+  if (BOND_STATED.test(text) || readBolted(text) || readJoint(text) || readScarf(text) || /\b(?:coupons?|specimens?|astm|wings?|sandwich|honeycomb|tubes?|curved)\b/i.test(text)) return false;
   return !isQuestion(text.trim().split(/(?<=[.!?])\s+/)[0]) || LEFT.test(text);
 }
 

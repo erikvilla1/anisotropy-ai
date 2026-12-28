@@ -228,6 +228,10 @@ test("a flat panel only drawn, or stated with its damage, starts as a part; ever
   const opens = (text: string) => drawsAPanel(text, asked(text), { plates: true }) || damagedPanel(text);
   assert.deepEqual(part.filter((text) => !opens(text) || !["part", "part-or-draft"].includes(startWay(text, asked(text), says)) || readsAsPlate(text, asked(text))), []);
   assert.deepEqual([...stays, ...stays_too].filter(opens), []);
+  // a flush scarf has a page of its own (ADR-0243), with the panel's sizes and its damage stated too
+  const scarfs = ["A damaged flat panel 24 in wide and 40 in long with a 3.5 in hole, 19 plies, repaired with a flush scarf patch at 20 to 1",
+    "Design a flush scarf repair for a damaged panel, 600 x 400 mm, 50 mm hole through it", "Scarf a laminate 2 mm thick, 24 x 40 in, impact damage 1.5 in across"];
+  assert.deepEqual(scarfs.filter((text) => opens(text) || ["part", "part-or-draft"].includes(startWay(text, asked(text), says))), []);
   // where the agents do not work in stages, the start is as it was
   assert.deepEqual(part.slice(0, 10).filter((text) => startWay(text, asked(text), { ...says, staged: false }) !== "draft"), []);
 });
