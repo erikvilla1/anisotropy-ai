@@ -31,6 +31,7 @@ from typing import Any
 
 from anisotropy_engine.layup_text import LAYUP_WRITTEN, MOST_LAYUP_PLIES, layup_parts  # noqa: F401  (read here by the planners too)
 
+from .plate_loads import in_unit, per_length, total_of
 from .plate_proposals import EDGE_NORMAL
 from .proposals import (_NUMBER, _POWER, _TEN_ALONE, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
                         line_load_unit, unit_named)
@@ -294,6 +295,18 @@ def load_line(load: dict[str, Any], labels: dict[str, str]) -> str:
     return f"{region}: force of {_text(load.get('total')).strip() or '?'} {labels['force']} along {dof_word(int(load.get('dof') or 0))}"
 
 
+def on_whole(region: str, form: dict[str, str]) -> str:
+    """Where a hold, a move or a load of a plate's region is put, said in the line of every one of them, so a message that meant a part of the
+    region reads that it was not (ADR-0101 amendment 20): "on the whole left edge (350 mm)". As `onWhole` in `lib/studio-plate.ts`."""
+    what, _, side = region.partition("-")
+    if what == "Edge" and region in EDGE_NORMAL:
+        length = _text(form.get("length" if side in ("Left", "Right") else "width")).strip()
+        return f", on the whole {side.lower()} edge" + (f" ({length} {unit_labels(form)['length']})" if length else "")
+    if what == "Tab" and side in ("Top", "Bottom"):
+        return f", on the whole {side.lower()} tab"
+    return {"Face": ", on the whole face", "Hole": ", all around the hole"}.get(region, ", on this box alone")
+
+
 def region_options(form: dict[str, str], lists: dict[str, list[dict[str, Any]]]) -> list[dict[str, str]]:
     """The regions a plate's supports and loads may name (`regionOptions`): the edges, the hole's ring with a hole, the face, the tabs with
     a tab length, and the boxes drawn."""
@@ -423,17 +436,34 @@ def _converted(value: Decimal, unit: Any, target: str) -> Decimal | str:
     return converted
 
 
+def _load_in(value: Decimal, unit: Any, target: str, kind: str) -> Decimal | str:
+    """A plate's force or pressure in its own unit: any unit of that kind ("daN", "kN/m²", "psf"), read whole and by its capitals (ADR-0101
+    amendment 20)."""
+    taken = in_unit(value, _text(unit), target, kind)
+    if taken is not None:
+        return taken
+    refused = _converted(value, unit, target)
+    return refused if isinstance(refused, str) else f"{_written(abs(value))} {_text(unit).strip()} is not a {kind} this plate takes"
+
+
 def _given(value: Decimal, unit: Any, target: str) -> str:
     """" (56 mm as given)" beside a value converted from the other system's unit, so the line shows both; empty otherwise."""
     written = _text(unit).strip()
     return as_given(value, unit_named(written), target) if written else ""
 
 
+def _load_given(value: Decimal, unit: Any, target: str) -> str:
+    """The same for a plate's force, also in a unit the other pages have no name for ("5 kgf as given")."""
+    written = _text(unit).strip()
+    return _given(value, unit, target) or (f" ({_written(value)} {written} as given)" if written and unit_named(written) is None else "")
+
+
 def _pressure_given(value: Decimal, unit: Any, target: str) -> str:
     """The same beside a plate's pressure, in any unit but the plate's own ("0.4 psi as given" on one kept in ksi): a pressure is often
     given in a unit a thousandth of the page's, and its converted number is not one the engineer wrote (ADR-0061 amendment 5)."""
-    named = unit_named(_text(unit).strip())
-    return "" if named is None or named == target else f" ({_written(value)} {named} as given)"
+    written = _text(unit).strip()
+    named = unit_named(written) or written
+    return "" if not named or named == target else f" ({_written(value)} {named} as given)"
 
 
 def _angle(value: Decimal, unit: Any) -> Decimal | str:
@@ -512,6 +542,11 @@ def _loading_first(changes: list[Any]) -> list[tuple[int, Any]]:
     just before it, so the two rows may come in either order (ADR-0144 amendment 40). A Test set between them keeps the order written."""
     made = list(enumerate(changes, start=1))
     keys = [change.get("key") if isinstance(change, dict) and change.get("action") == "row" else None for change in changes]
+    # a plate's size is set before the first load per length it makes a total of, whichever the message says first (ADR-0101 amendment 20)
+    lines = [i for i, change in enumerate(changes) if isinstance(change, dict) and change.get("action") == "force" and per_length(_text(change.get("unit"))) is not None]
+    later = [i for i, key in enumerate(keys) if lines and key in ("length", "width", "units") and i > lines[0]]
+    if later and "test" not in keys[lines[0]:]:
+        return [*made[:lines[0]], *(made[i] for i in later), *(one for i, one in enumerate(made) if i >= lines[0] and i not in later)]
     if keys.count("value") == keys.count("control") == 1:
         value, control = keys.index("value"), keys.index("control")
         if value < control and "test" not in keys[value:control]:
@@ -693,6 +728,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         out.refused.append({"change": 0, "reason": f"at most {MAX_CHANGES} changes at a time; {len(changes)} were given"})
         return out
     lines: dict[int, str] = {}  # each change's line, by its number
+    placed: dict[int, str] = {}  # and the region it holds, moves or loads
 
     for index, change in _loading_first(changes):
         def refuse(reason: str, index: int = index) -> None:
@@ -752,6 +788,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             moving = [s for s in lists["supports"] if s.get("region") == region and _text(s.get("value")).strip() and (s.get("dofs") or [0])[0] not in dofs]
             lists["supports"] = [*(s for s in lists["supports"] if s.get("region") != region), *moving, {"region": region, "dofs": dofs, "value": ""}]
             say(held_line(region, dofs))
+            placed[index] = region
             continue
 
         number = _decimal(change.get("value"))
@@ -770,13 +807,14 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             if distribution not in DISTRIBUTIONS:
                 refuse(f"a pressure is spread {' or '.join(DISTRIBUTIONS)} over its area")
                 continue
-            converted = _converted(number, change.get("unit"), labels["stress"])
+            converted = _load_in(number, change.get("unit"), labels["stress"], "pressure")
             if isinstance(converted, str):
                 refuse(converted)
                 continue
             load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
             say(load_line(load, labels) + _pressure_given(number, change.get("unit"), labels["stress"]))
+            placed[index] = region
             continue
 
         if action == "force":
@@ -797,7 +835,14 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
                 refuse("a force acts along a direction: 1, 2 or 3 (x, y or z)")
                 continue
             dof = int(dof)
-            converted = _converted(number, change.get("unit"), labels["force"])
+            working = ""
+            if (line := per_length(_text(change.get("unit")))) is not None:  # over the edge's own length, with the working said
+                made = total_of(number, line, region, {key: float(size) if (size := _decimal(form.get(key))) is not None else None for key in ("length", "width")},
+                                labels["force"], labels["length"])
+                converted = made if isinstance(made, str) else made[0]
+                working = "" if isinstance(made, str) else f", {made[1]}"
+            else:
+                converted = _load_in(number, change.get("unit"), labels["force"], "force")
             if isinstance(converted, str):
                 refuse(converted)
                 continue
@@ -811,9 +856,10 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             lists["supports"] = [s for s in lists["supports"] if not any(s is m for m in moves)]
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "force" and l.get("dof") == dof)),
                               {"region": region, "kind": "force", "dof": dof, "total": total}]
-            say(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "")
+            say(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "") + working
                         + (f", in place of its move of {_text(moves[-1].get('value')).strip()} {labels['length']} along {dof_word(dof)}" if moves else "")
-                        + _given(_decimal(change.get("value")) or number, change.get("unit"), labels["force"]))
+                        + ("" if working else _load_given(_decimal(change.get("value")) or number, change.get("unit"), labels["force"])))
+            placed[index] = region
             continue
 
         # move: a set displacement or turn, a boundary condition with a value
@@ -837,6 +883,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         say(support_line({"region": region, "dofs": [dof], "value": moved}, labels)
                     + (f", in place of its force of {_text(forces[-1].get('total')).strip()} {labels['force']} along {dof_word(dof)}" if forces else "")
                     + (_given(number, change.get("unit"), labels["length"]) if dof < 4 else ""))
+        placed[index] = region
 
     if out.refused:
         out.refused.sort(key=lambda refused: refused["change"])
@@ -844,7 +891,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     after["form"] = {**(after.get("form") or {}), **form}
     if plate:
         after["plate"] = {**(after.get("plate") or {}), **lists}
-    out.content, out.done = after, [lines[index] for index in sorted(lines)]
+    out.content, out.done = after, [lines[index] + (on_whole(placed[index], form) if index in placed else "") for index in sorted(lines)]
     return out
 
 # ===================================================================================================== values written with their units

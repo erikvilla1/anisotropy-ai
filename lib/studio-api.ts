@@ -9,10 +9,12 @@ import { jointSent, type JointAnswer, type JointCheck, type JointCheckAsk, type 
 import type { BoltedWorkedOut, BoltedReport, BoltedTable } from "./bolted";
 import type { JointCompareAsk, JointCompared, JointComparison } from "./joint-compare";
 import { casesKept, type JointCased, type JointCasesAsk, type JointCasesFound } from "./joint-cases";
-import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import type { RepairChange, RepairChangePreview, RepairHeld, RepairSweep, RepairSweepAnswer } from "./repair-chat";
+import { safetyAsked, type RepairSafety } from "./repair-factor";
+import type { FactorSaid } from "./repair-safety";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
-import { readDamagedPart, type DamagedStateName, type PartDamageAsk, type PartDamageJob } from "./part-damage";
+import { readDamagedPart, readKeptDamage, type DamagedStateName, type PartDamageAsk, type PartDamageJob , type KeptDamage } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readReading, type Reading } from "./reading";
@@ -1257,6 +1259,19 @@ export async function sweepRepair(apiBaseUrl: string, repair: RepairDescription,
   return readRepairSweep(await call(`${base(apiBaseUrl)}/v1/repairs/sweeps`, { method: "POST", headers, body, signal }, "the sweep"));
 }
 
+/** What the page holds, with what the factor of safety counted allows of its loads as the engine works it (ADR-0136 amendment 14): unchanged
+ * where none is counted, and where the engine cannot say, so that the answer says the factor is not counted. */
+export async function heldWithSafety(apiBaseUrl: string, held: RepairHeld, factor: FactorSaid, signal?: AbortSignal): Promise<RepairHeld> {
+  const asked = safetyAsked(held, factor);
+  if (!asked || !apiBaseUrl) return held;
+  try {
+    const payload = await call(`${base(apiBaseUrl)}/v1/repairs/safety`, { method: "POST", headers, body: JSON.stringify(asked), signal }, "the factor of safety");
+    const loads = isObject(payload) && isObject(payload.loads) ? Object.values(payload.loads) : [];
+    if (!loads.length || !loads.every((l) => isObject(l) && typeof l.load === "number" && typeof l.allows === "number")) return held;
+    return { ...held, safety: payload as unknown as RepairSafety };
+  } catch { return held; }
+}
+
 /** A sweep as `/v1/repairs/sweeps` answers it, checked; a plan's `sweep` run answers the same, its pick solved by the plan's own solve
  * step (ADR-0144, step 5). */
 export function readRepairSweep(payload: unknown): RepairSweepAnswer {
@@ -1350,6 +1365,8 @@ export type LoadProposal = {
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
   /** a pressure spread as a double half-sine, the value at the area's middle (ADR-0101 amendment 6); absent for a uniform one */
   distribution?: "sine";
+  /** how a load per length became the total over its edge (ADR-0101 amendment 20); absent for a load given as a total */
+  working?: string | null;
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
 export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
@@ -2367,6 +2384,8 @@ export type ModelSources = Record<string, { source: "said" | "file" | "agent" | 
 export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
   /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
   solve: KeptSolve | null;
+  /** the damage the part has, with the run that works it, followed again when the model is opened (ADR-0237 amendment 2), or null */
+  damage: KeptDamage | null;
   /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
   drawn: Record<string, unknown> | null;
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
@@ -2391,7 +2410,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved,
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved, damage: readKeptDamage(model.damage),
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
@@ -2409,8 +2428,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; damage?: KeptDamage | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null, damage: model.damage ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

@@ -6,7 +6,7 @@ import {
   anyPlies, withoutPlies, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
-import { jointAnswer } from "../lib/joint-chat";
+import { jointAnswer } from "./without-factor";
 
 // The bonded joint's table and words (ADR-0184): the page edits the engine's table and words its answer; it computes no number.
 

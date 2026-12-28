@@ -44,7 +44,7 @@ def test_a_typed_change_does_what_the_pages_sentence_does(case):
     assert changed.content["plate"] == case["after"]
     # the server's line of a pressure also says it as given, which the page's own reading does not (ADR-0061 amendment 5)
     given = {f" ({c['value']} {c.get('unit')} as given)" for c in case["changes"] if c["action"] == "pressure"}
-    assert [next((line.removesuffix(g) for g in given if line.endswith(g)), line) for line in changed.done] == case["done"]
+    assert [next((line.replace(g, "", 1) for g in given if g in line), line) for line in changed.done] == case["done"]
     assert start["plate"] == FIXTURE["edits"]["start"]  # the setup given is never changed in place
 
 
@@ -192,7 +192,7 @@ def test_a_coupon_is_read_as_held_by_its_test():
 def test_the_ten_kilonewton_pull_of_the_mockup():
     changed = tools.change_setup(PLATE, [*PULLED, {"action": "row", "key": "element_size", "value": "2.1"}])
     assert changed.ok
-    assert changed.done == ["Edge-Bottom: fixed (encastre)", "Edge-Top: force of 10000 N along y (tension)", "Element size (mm): blank → 2.1"]
+    assert changed.done == ["Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)", "Edge-Top: force of 10000 N along y (tension), on the whole top edge (25 mm)", "Element size (mm): blank → 2.1"]
     values = tools.plate_values(changed.content)
     assert values["supports"] == [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}]
     assert values["loads"] == [{"region": "Edge-Top", "dof": 2, "total": 10000}]
@@ -245,11 +245,11 @@ def test_units_of_the_models_own_system_are_converted_exactly():
                                          {"action": "row", "key": "width", "value": "0.036", "unit": "m"},
                                          {"action": "move", "region": "Edge-Bottom", "dof": 6, "value": 2, "unit": "degrees"}])
     assert changed.ok, changed.refused
-    assert changed.done == ["Face: pressure of 0.02 MPa, pressing down on the plate (20 kPa as given)", "Edge-Top: moved 1 mm along y", "Width (mm): 25 → 36",
-                            "Edge-Bottom: turned 0.0349065850399 rad about z"]
+    assert changed.done == ["Face: pressure of 0.02 MPa, pressing down on the plate (20 kPa as given), on the whole face", "Edge-Top: moved 1 mm along y, on the whole top edge (36 mm)", "Width (mm): 25 → 36",
+                            "Edge-Bottom: turned 0.0349065850399 rad about z, on the whole bottom edge (36 mm)"]
     in_psi = tools.change_setup(with_form(PLATE, units="in-psi", length="10", width="1"),
                                 [{"action": "force", "region": "Edge-Top", "sense": "compression", "value": "2", "unit": "kip"}])
-    assert in_psi.done == ["Edge-Top: force of -2000 lbf along y (compression)"]
+    assert in_psi.done == ["Edge-Top: force of -2000 lbf along y (compression), on the whole top edge (1 in)"]
 
 
 def test_a_sine_pressure_is_kept_read_and_sent_with_its_distribution_and_a_uniform_one_as_before():
@@ -259,7 +259,7 @@ def test_a_sine_pressure_is_kept_read_and_sent_with_its_distribution_and_a_unifo
     assert sine.ok, sine.refused
     assert sine.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "0.001", "distribution": "sine"}]
     line = "Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate"
-    assert sine.done == [f"{line} (1 kPa as given)"] and tools.read_setup(sine.content)["loaded"] == [line]
+    assert sine.done == [f"{line} (1 kPa as given), on the whole face"] and tools.read_setup(sine.content)["loaded"] == [line]
     assert tools.plate_lists_values(tools.lists_of(sine.content))["loads"] == [{"region": "Face", "pressure": 0.001, "distribution": "sine"}]
     uniform = tools.change_setup(sine.content, [{"action": "pressure", "region": "Face", "value": "2", "distribution": "uniform"}])
     assert uniform.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "2"}]  # in the place of the sine
@@ -332,7 +332,7 @@ def test_the_setup_is_read_and_changes_previewed_without_a_project(stateless):
     preview = stateless.post("/v1/workspace/setup-changes", json={"content": PLATE, "changes": PULLED})
     body = preview.json()
     assert preview.status_code == 200 and body["ok"] and body["refused"] == []
-    assert body["done"] == ["Edge-Bottom: fixed (encastre)", "Edge-Top: force of 10000 N along y (tension)"]
+    assert body["done"] == ["Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)", "Edge-Top: force of 10000 N along y (tension), on the whole top edge (25 mm)"]
     assert body["setup"]["loaded"] == ["Edge-Top: force of 10000 N along y"] and body["digest"] == tools.content_digest(PLATE)
     assert body["project"] is None and body["version"] is None
     assert body["values"] == tools.plate_values(body["content"]) and body["values"]["loads"] == [{"region": "Edge-Top", "dof": 2, "total": 10000}]

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { jointAnswer } from "../lib/joint-chat";
 import { adhesiveRows, jointHeadline, jointIs, jointLeavesOut, jointTotals, notChecked, bentReport, runsOnLine, adhesiveLine, type JointReport } from "../lib/joint";
 import { shapeNotes, shapeRows } from "../lib/joint-shape";
+import { jointAnswer } from "./without-factor";
 
 /** A pulled single lap of two 3 mm plates, whose bending is worked (ADR-0184 amendment 47): held flat it fails at 875 N/mm, bent a plate breaks at 299. */
 const read = (name: string): JointReport => JSON.parse(readFileSync(new URL(`./fixtures/joint/${name}.json`, import.meta.url), "utf8")).report;

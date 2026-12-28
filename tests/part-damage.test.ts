@@ -9,9 +9,9 @@ import { partTree } from "../lib/one-tree";
 import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
-import {
+import { notReadAgain, readKeptDamage,
   apartWords, changedSince,
-  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown,
+  circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown, readsHigh,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
 } from "../lib/part-damage";
 import { bannedIn } from "../lib/studio-copy";
@@ -104,7 +104,7 @@ test("the answer leads with the load the damaged part carries, gives the patch's
     + `The adhesive starts to yield at ${load(repaired.adhesive!)}.`);
   assert.ok(repaired.adhesive!.factor! < damaged.carries.factor! && hole.caution!.startsWith("The adhesive starts to yield below the load the damaged part carries with no patch"));
   assert.ok(undamaged.carries.factor! > repaired.carries.factor! && repaired.carries.factor! > damaged.carries.factor!);
-  assert.equal(hole.notTheStrength, "The adhesive's elastic limit is not the repair's strength: the adhesive yields before it fails.");
+  assert.equal(hole.notTheStrength, "The adhesive's elastic limit is not the repair's strength: the adhesive yields before it fails. No factor of safety is applied.");
   assert.deepEqual(hole.first.map((f) => f.state), ["undamaged", "damaged", "repaired"]);
   assert.match(hole.first[1].line, /^Ply 13 of 16 \(90°\) cracks, wall W1, 0\.125 mm from the damage's edge, at .* lbf .*\. Then the fibres of ply \d+ of 16 \(0°\) break, wall W1, 0\.75 mm from the damage's edge\.$/);
   assert.equal(hole.sizes, "16 steps of 1 ply, each 0.2362 in (6 mm) long, 9.087 in (230.8 mm) across, cut from side A, bonded with FM 300, 0.00787 in (0.2 mm) thick.");
@@ -112,6 +112,34 @@ test("the answer leads with the load the damaged part carries, gives the patch's
   assert.equal(damageAnswer({ ...HOLE, materials: [{ id: "M1", name: null }] }, PLATE, IN_POUNDS).material, "The strengths are the ones you stated for the plies: the loads are as good as they are.");
   assert.deepEqual(damageVerdict(HOLE, IN_POUNDS), { lead: `With the damage: ${loadShown(damaged.carries, IN_POUNDS).value}, ${shown(damaged.ofUndamaged! * 100, 3)} % of the undamaged part.`,
     text: "With the patch, up to ", value: loadShown(repaired.carries, IN_POUNDS).value, after: " if the bond holds.", tone: "none" });
+});
+
+test("a first ply that cracks earlier with the patch is said beside the load, with where and why, and as an estimate where a step ends (ADR-0237 amendment 7)", () => {
+  const [undamaged, damaged, repaired] = HOLE.states, load = (l: DamagedPart["states"][number]["starts"]) => said(loadShown(l, IN_POUNDS));
+  const crack = (starts: Partial<typeof repaired.starts>) => {
+    const result = { ...HOLE, states: [undamaged, damaged, { ...repaired, starts: { ...repaired.starts, ...starts } }] };
+    return { said: damageAnswer(result, PLATE, IN_POUNDS).crack, cell: damageRows(result, IN_POUNDS)[0].cells[2].shown.value };
+  };
+  const at = { ply: 18, plies: 21, angle: 90, in: "wall W1 under step 9" }, factor = 0.8 * damaged.starts.factor!;
+  const early = crack({ ...at, factor, besideStep: true });
+  assert.equal(early.said, `The first ply cracks earlier with the patch: at about ${load({ ...repaired.starts, factor })}, against ${load(damaged.starts)} without it. It is ply 18 of 21 (90°), wall W1 under step 9. `
+    + "Where a step ends, the plies that stop there pass their load to the few left beside them. That load is an estimate: the crack may come at about half of it, or lower still where a step is several plies thick.");
+  assert.ok(early.cell.startsWith("about "));
+  const late = crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: true });
+  assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("where a step is several plies thick.") && !late.said!.includes("earlier"));
+  assert.equal(crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: undefined }).said, null, "a crack that comes no earlier, away from a step, needs no word");
+  assert.equal(damageAnswer({ ...HOLE, states: [undamaged, damaged] }, PLATE, IN_POUNDS).crack, null);
+});
+
+test("loads read where a step of the patch or shallow damage ends are said to read high, and no other", () => {
+  assert.match(readsHigh(HOLE)!, /^The loads with the patch can read far too high: the first ply's crack, the load carried and the adhesive's limit, by twice or more on some parts\./);
+  assert.match(readsHigh(HOLE)!, /ask for the damage to be worked again\.$/, "the recorded answer is one worked before the correction");
+  assert.equal(readsHigh({ ...HOLE, fineSteps: true }), null);
+  const moving = { ...HOLE, fineSteps: true, states: HOLE.states.map((s) => (s.is === "repaired" ? { ...s, moves: 0.0932 } : s)) };
+  assert.equal(readsHigh(moving), "A load where a step of the patch or the damage ends has not settled: it still moves by 9.3 % on a finer mesh, so it may read too high.");
+  const unpatched = { ...HOLE, states: HOLE.states.slice(0, 2), patch: null };
+  assert.equal(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: true } }), null, "a hole with no patch reads right");
+  assert.match(readsHigh({ ...unpatched, damage: { ...HOLE.damage, through: false } })!, /^The loads with the damage can read too high/);
 });
 
 test("damage that takes no load is said so, the first fibres still those beside the part's own hole", () => {
@@ -236,4 +264,17 @@ test("damage left out of a run, or lost as the part was drawn again, is said wit
   // the patch was sized for the part as it was: the tree lists the damage alone, with why
   const rows = damageTree({ asked, result: null, inches: false, note: "Not in the answer shown" }, null, MAP);
   assert.deepEqual(rows.map((r) => [r.id, r.detail]), [["damage", "Not in the answer shown"]]);
+});
+
+test("a kept damage is read back whole, and one whose run or reference does not read keeps the damage with no answer beside it (ADR-0237 amendment 2)", () => {
+  const asked = { damage: { wall: "W1", at_mm: [1, 2, 0], diameter_mm: 24, depth: "through" as const }, patch: { across_mm: 300 }, repaired: true };
+  const run = { job: "j1", setup: { regions: [] }, reference: { value: 1, unit: "lbf", per_length: false } };
+  assert.deepEqual(readKeptDamage({ asked, inches: true, run }), { asked, inches: true, run });
+  assert.deepEqual(readKeptDamage({ asked, inches: false, run: { ...run, reference: null } }), { asked, inches: false, run: { ...run, reference: null } });
+  assert.deepEqual(readKeptDamage({ asked, inches: true, run: null }), { asked, inches: true, run: null });
+  // a reference that does not read would write the loads for the wrong load: the answer is left out
+  assert.equal(readKeptDamage({ asked, inches: true, run: { ...run, reference: { value: "1", unit: "lbf" } } })?.run, null);
+  assert.equal(readKeptDamage({ asked, inches: true, run: { job: 3, setup: {} } })?.run, null);
+  for (const none of [null, undefined, "a hole", {}, { asked: { damage: { wall: "W1" } }, inches: true, run }]) assert.equal(readKeptDamage(none), null);
+  assert.equal(notReadAgain("j1").result, null);
 });

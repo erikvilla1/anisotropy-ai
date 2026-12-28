@@ -6,14 +6,16 @@
  */
 import type { LoadStands } from "./load-stands";
 import type { KeptValue } from "./old-values";
+import type { Uncounted } from "./safety-factor";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
   type PlanRun, type ReferenceSection, type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
-import { readPlannedAsk as readPlannedRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
+import { repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readPlannedAsk, wingAnswer, withCheck, type WingSaid } from "./wing-chat";
-import { kindOf, middleBreakWords, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
-import type { RepairWorked } from "./repair-card";
+import { kindOf, loadWarned, NOT_STRENGTH_SHORT, pliesProgress, pliesWords, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairReport, type RepairSolve } from "./repair";
+import { askWithin, type RepairWorked } from "./repair-card";
+import { withFactorSaid, type FactorSaid } from "./repair-safety";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
@@ -55,6 +57,8 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
   /** a bonded joint's answer in its conversation (ADR-0184 amendment 31): the question, what it asks, the form it takes, and the explanation
    * our pages gave where one was asked for */
   question?: string; asks?: string; form?: string; prose?: { lines: string[]; from: string | null } | null;
+  /** its heading is a load with the factor of safety stated in it (ADR-0136 amendment 14) */
+  counted?: boolean;
   /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
   beside?: JointBeside | null;
   /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */
@@ -93,6 +97,8 @@ export type KindProgress = {
    * given (null before the start) only for a repair's plan */
   plies?: RepairPliesJob | null;
   pliesProblem?: string | null;
+  /** the factors of safety stated up to a repair's plan (ADR-0136 amendment 14) */
+  factor?: FactorSaid;
   /** each answer the page gives, by its step's number */
   answers: Record<number, PlanAnswer>;
 };
@@ -114,6 +120,8 @@ export type KindFlow = {
   /** a bonded joint: what the load of the joint it left was worked out from, in this message or an earlier one, in words (`fromMessage`); and what that of `before` stood on */
   from?: string[];
   stoodOn?: LoadStands | null;
+  /** what of the message, or of one before it, a bonded joint's answers do not count (ADR-0184 amendment 50) */
+  uncounted?: Uncounted;
   /** the run started for the plan left out the damage the part had (ADR-0237 amendment 1) */
   withoutDamage?: boolean;
   answers: Record<number, PlanAnswer>;
@@ -138,6 +146,9 @@ export type KindFlow = {
   /** what a joint's answers were worked with, kept with them, and the joint before the plan changed it (ADR-0184 amendment 31) */
   worked?: JointWorked | null;
   before?: JointTable | null;
+  /** the joint a joint's plan left and the engine's report on it, as the approval gave them: what a card with no answer beside it lists, whatever
+   * joint the page holds since (ADR-0184 amendment 49) */
+  own?: Pick<JointWorked, "joint" | "report"> | null;
   /** the same of a repair's answers (ADR-0136 amendment 10), with the hand calculation of the repair before, for what a change did */
   repairWorked?: RepairWorked | null;
   repairBefore?: { repair: RepairDescription; report: RepairReport | null } | null;
@@ -201,7 +212,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (p.pliesProblem) { state = "failed"; note = p.pliesProblem; }
       else if (!job) { state = "planned"; note = null; }
       else if (job.state === "queued" || job.state === "running") { state = "running"; note = pliesProgress(job); }
-      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}.${middleBreakWords(job.report).replace(/^(?=.)/, " ")} Not the repair's strength.`; }
+      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = withFactorSaid(`${words.headline}.${loadWarned(job.report).replace(/^(?=.)/, " ")} ${NOT_STRENGTH_SHORT}`, p.factor); }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
     } else if (p.approved && !ENDED.has(step.state) && JOINT_PAGE_RUNS.has(step.tool) && plan.kind === "joint") {
@@ -320,7 +331,7 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   // with a check done, what is left out is what neither works: the core's shear is the check's (ADR-0117 amendment 4)
   const checked = check?.state === "done" && check.report ? { ...report, not_checked: check.report.not_checked ?? report.not_checked } : report;
   const ask = readPlannedAsk(question);
-  const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing);
+  const said = withCheck(wingAnswer(ask, checked, wing), ask, check?.state === "done" ? check.report : null, wing, checked);
   // the check's lowest is read away from the clamped root, the hand calculation's own answer over the whole wing: where goes with it
   const words = check?.state === "done" && check.report ? feWords(check.report) : null;
   const fe = words ? [words.headline, words.where] : [];
@@ -330,8 +341,9 @@ export function wingPlanAnswer(question: string, report: WingReport, wing: WingD
   return { ...answer, more: [...answer.more, ...left], kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }
 
-/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `changed` where a step before it changed the repair. */
-export function repairPlanAnswer(question: string, held: RepairHeld, changed = false): PlanAnswer & { kind: string } {
-  const said = repairAnswer(readPlannedRepairAsk(question, kindOf(held.repair), changed), held);
+/** A repair plan's answer, as the repair's chat answers the question from what the page holds once the plan has run; `message` is
+ * the one the plan was made of, or all the person's messages up to it, whose factor of safety is the question's too. `changed` where a step before it changed the repair. */
+export function repairPlanAnswer(question: string, held: RepairHeld, message: string | readonly string[] = "", changed = false): PlanAnswer & { kind: string } {
+  const said = repairAnswer(askWithin(question, typeof message !== "string" ? message : message ? [message] : [], held, changed ? "changed" : true), held);
   return { ...given(said), kind: said.kind, ...(said.solvedFor ? { solvedFor: said.solvedFor } : {}) };
 }
