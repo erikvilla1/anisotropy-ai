@@ -108,4 +108,4 @@ def test_a_strips_width_goes_with_the_units_and_with_its_force():
 
 def test_soft_cores_and_brazes_are_worked():
     for path, value, unit in (("adherends.load_in.modulus", 40, "MPa"), ("adhesives.1.shear_strength", 200, "MPa"), ("adhesives.1.shear_modulus", 28, "GPa"), ("adhesives.1.shear_modulus", 0.005, "MPa")):
-        assert describe_joint(lap(), [said(path, value, unit)])
+        assert describe_joint(lap(), [said(path, value, unit)], keep=True)

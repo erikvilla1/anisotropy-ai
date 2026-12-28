@@ -6,7 +6,7 @@ import { BUCKLING_LEFT_OUT, isPushed, loadIsOf, NOT_COMPARED, type JointReport, 
 import { jointCasesView, type JointCased } from "../lib/joint-cases";
 import { jointAnswer, jointPlaceAnswer, type JointQuestion, type JointSaid } from "../lib/joint-chat";
 import { jointCompareView, type JointCompared } from "../lib/joint-compare";
-import { bondDesignView, improvedUnder, readBondDesign, readImproved } from "../lib/joint-design";
+import { bondDesignView, improvedUnder, pushOf, readBondDesign, readImproved } from "../lib/joint-design";
 
 // The main sentence of a card that sets values or joints side by side, ranks inputs or chooses a length says itself that the peel of its load is not checked, and
 // every answer of a pushed lap says that its peel and its buckling are not (ADR-0184 amendment 58).
@@ -47,7 +47,7 @@ test("a length or a patch chosen, and the input that helps most, say it in the m
   const step = (of: { plan: { steps: { tool: string; change: unknown }[] } }, tool: string) => of.plan.steps.find((s) => s.tool === tool)!.change;
   const design = readBondDesign(step(DESIGN.design, "design"))!, improved = readImproved(step(DESIGN.improve, "improve"))!, pull = { pushed: false, single: true };
   assert.match(bondDesignView(design).lead, / 150\.8 N\/mm, with peel not checked$/);
-  assert.match(bondDesignView(design, undefined, { pushed: true, single: true }).lead, /, with bending, peel and buckling not checked$/);
+  assert.match(bondDesignView(design, undefined, false, { pushed: true, single: true }).lead, /, with bending, peel and buckling not checked$/);
   const bends = (peel: "checked" | "unstated") => bondDesignView({ ...design, chosen: { ...design.chosen, plies: null }, bends: { load: 90, first: "the adhesive's peel", fails: true, why: null, peel } });
   assert.match(bends("unstated").lead, /, with the bond held flat and peel not checked$/);
   assert.match(bends("checked").lead, /, with the bond held flat$/); // the load right under it has the peel in it
@@ -71,7 +71,7 @@ test("no answer that gives a load of a pushed lap leaves without its peel and it
     for (const a of report.adhesives) { if (a.at_load && typeof a.at_load.load === "number") a.at_load.load = -Math.abs(a.at_load.load); if (a.breaks) a.breaks.direction = "compression"; }
     if (!isPushed(report)) continue;
     const joint = { ...k.joint, applied: { ...k.joint.applied, ...(k.joint.applied?.load ? { load: -Math.abs(k.joint.applied.load) } : {}) } };
-    for (const question of PLAIN) for (const said of [...KINDS.map((asks) => jointAnswer(asks, report, question, joint)), jointPlaceAnswer(report, question)]) {
+    for (const question of PLAIN) for (const said of [...KINDS.map((asks) => jointAnswer(asks, report, question, false, joint)), jointPlaceAnswer(report, question)]) {
       if (!givesLoad(said)) continue;
       const where = `${k.name}, "${question}": ${all(said).join(" | ")}`;
       gave += 1;
@@ -82,4 +82,19 @@ test("no answer that gives a load of a pushed lap leaves without its peel and it
   }
   assert.ok(gave > 500, `${gave} answers gave a load`);
   assert.match(NOT_COMPARED, /peel.*buckling/);
+});
+
+test("a bond laid out or made stronger for a shear in its plane alone says nothing of peel, which only a load along it brings (amendments 58 and 60)", () => {
+  const step = (of: { plan: { steps: { tool: string; change: unknown }[] } }, tool: string) => of.plan.steps.find((s) => s.tool === tool)!.change;
+  const design = readBondDesign(step(DESIGN.design, "design"))!, found = readImproved(step(DESIGN.improve, "improve"))!;
+  assert.match(bondDesignView(design).lead, /peel not checked/);
+  assert.doesNotMatch(bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "shear" } }).lead, /peel|buckling/);
+  // the kind stands beside the load in the main sentence and in the yes under it, not only in the line at the end (amendment 60)
+  const sheared = bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "shear" } });
+  assert.match(sheared.lead, /N\/mm of in-plane shear$/);
+  assert.match(sheared.rest.join(" "), /is above the 100 N\/mm of in-plane shear asked for/);
+  assert.doesNotMatch(JSON.stringify(bondDesignView({ ...design, need: { load: 100, met: true, any: true, kind: "load" } })), /in-plane shear/);
+  assert.doesNotMatch(bondDesignView(design, undefined, false, pushOf({ loading: "shear", adhesives: [] } as never)).lead, /peel|buckling/);
+  assert.match(improveView(found, [], { pushed: false, single: true }).lead, /peel/);
+  assert.doesNotMatch(improveView(found, [], { pushed: false, single: true, sheared: true }).lead, /peel|buckling/);
 });
