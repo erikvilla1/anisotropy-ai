@@ -53,6 +53,7 @@ from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_panel import PanelSlip, panel_slip
 from .repair_range import Beside, decides, range_of, range_words, run_words
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
+from .whole_slice import whole_slice
 
 REPORT = "repair-plies.json"
 # Of the longest element a crack can soften in at all, what the run takes. An element at the bound softens over no strain
@@ -372,7 +373,7 @@ class PliesAnswer:
     # run has them free to part, and `free` with them free to part, where this one, with them whole, sets the load
     whole: PliesAnswer | None = None
     free: PliesAnswer | None = None
-    middle_break: bool = False  # a break had begun on the cut at the repair's middle, at the load held or the one not held (`breaks_middle`, amendment 15)
+    whole_slice: bool = False  # a break across the fibres, or a woven ply's weft, began, and from there on the whole slice was carried (`whole_slice`, amendment 16)
 
     @property
     def beside(self) -> PliesAnswer | None:
@@ -402,41 +403,46 @@ def _state(built: RepairPliesModel, held: Held) -> PliesState:
                       held.damage.plies[6].copy() if bent else None, held.damage.plies[7].copy() if bent else None)
 
 
-def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
+def _forces_along(built: RepairPliesModel, held: Held, plies: PlyDamage | None = None) -> np.ndarray:
     """The force along the load the plies carry across every station (N/m), at a state with its damage: each element's mean
     stress along the load times its height, summed through the thickness. A gripped strip's stiffening by its pull carries none
-    (`bond_solver.turning_stiffness`), so where a station has broken through nothing is left to carry its load."""
-    plies, mesh = built.plies, built.built.mesh
+    (`bond_solver.turning_stiffness`), so where a station has broken through nothing is left to carry its load. With `plies`, those of the whole slice
+    (`whole_slice`), the state is the whole's and so are the stations."""
+    plies = built.plies if plies is None else plies
     whole = (np.ones(len(plies.angle_deg), dtype=bool),) * 2
     ways = held.pulled if held.pulled is not None else whole
     own = plies.own_strain(held.displacement, held.load, held.damage.plies, ways)
     pulled = held.pulled if held.pulled is not None else plies.pulled(own, held.damage.plies, whole)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
-    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
-    return np.bincount(mesh.cell[:, 0], weights=slice_stress * height, minlength=len(mesh.r_lines_m) - 1)
+    return np.bincount(plies.stations, weights=slice_stress * plies.heights)
 
 
 def gauge_chord(built: RepairPliesModel, holder: Holder, solves: int, until: float | None = None) -> dict | None:
     """A gripped strip's gauge as its test reads it, with the plies' own laws (ADR-0196's chord, `GAUGE_CHORD`): the load at
     which the gauge reads each of the two strains, each held from no damage, so a ply's shear that yields or a crack that opens
     below them bends the line as it would in the test; the chord modulus is the change of the load over the laminate's
-    thickness over the change of strain. None without a gauge, when the gauge shortens under the pull, or when the slice
-    does not hold a load the chord needs."""
+    thickness over the change of strain. From a load at which a break begins (`Holder.watched`) the whole slice is held in the
+    half's place (amendment 16), and the gauge reads the mean of its two sides. None without a gauge, when the gauge shortens
+    under the pull, or when the slice does not hold a load the chord needs."""
     gauge, repair = built.built.gauge, built.repair
     if gauge is None:
         return None
     per_unit = float(gauge @ holder.unit) / repair.gauge_length_m
     if not per_unit > 0:
         return None
-    loads = []
+    loads, joined = [], None
     for target in GAUGE_CHORD:
         load = target / per_unit
         for _ in range(LIMIT_SOLVES):
             now = holder.hold(load, holder.begin(), solves, until)
+            if now.why == "break":
+                joined = whole_slice(built.model, built.end)
+                holder, solves = Holder(joined.model, tied=joined.end), max(solves, len(joined.model.weight))
+                now = holder.hold(load, holder.begin(), solves, until)
             if not now.held:
                 return None
-            strain = built.built.gauge_strain(now.displacement)
+            strain = built.built.gauge_strain(now.displacement if joined is None else joined.as_half(now).displacement)
             if abs(strain / target - 1) <= 1e-7:
                 break
             load *= target / strain
@@ -472,7 +478,9 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     stage("build")
     built = build_plies_model(repair, element_size_m=element_size_m, fine_m=fine_m, units=units, most_elements=most_elements, unrepaired=unrepaired)
     try:
-        holder = Holder(built.model, tied=built.end)
+        # from the first break across the fibres on, wherever it begins, the whole slice is carried (amendment 16): the half breaks
+        # alike on both sides, and on the cut twice over. The panel without its repair is let go at once, with no energy to spend
+        holder = Holder(built.model, tied=built.end, watched=None if unrepaired else np.flatnonzero(~built.plies.snaps))
     except BondError as error:
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
@@ -509,7 +517,8 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             event, crack = "delamination_softens", "delamination"
             onset_words = "the patch's plies parting, " + next(one.name for one in built.built.interfaces if pair in one.pairs).lower()
     held, not_held, why, ended = [first], None, "held", "levels"
-    broke = None  # the slice as it stood when it gave under the smallest load it does not hold
+    begun, joined, top, top_plies = [holder], None, first, holder.plies  # the whole slice, from the load at which a break begins (`whole_slice`)
+    state = first.damage  # the last load held's damage, of the slice the holder holds: the half, then the whole
     stage("raise")
     for _ in range(most):
         last = held[-1]
@@ -525,27 +534,35 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
             stage("close")
             not_held, why = most_load, PANEL_SLIPS
             continue
-        now = holder.hold(aim, last.damage, solves, until)
+        now = holder.hold(aim, state, solves, until)
+        if now.why == "break":
+            joined = whole_slice(built.model, built.end)
+            ways, state = joined.ways(*holder.ways), joined.damage(state)
+            holder = Holder(joined.model, tied=joined.end)
+            holder.ways = ways
+            begun.append(holder)
+            solves = max(solves, len(joined.model.weight))  # one turn a pair, as in the half
+            now = holder.hold(aim, state, solves, until)
         if now.why == "time":  # nothing is known of this load: the answer is what was found before it
             ended = "time"
             break
         if now.held:
-            held.append(now)
+            held.append(now if joined is None else joined.as_half(now))
+            state, top, top_plies = now.damage, now, holder.plies
         else:
             if not_held is None:
                 stage("close")
-            not_held, why, broke = now.load, now.why, now
+            not_held, why = now.load, now.why
     if not_held is None and ended != "time":
         raise BondRunError(f"The slice held every load tried, up to {held[-1].load / force:.4g} {label} of width")
-    top = held[-1]
-    error = float(np.max(np.abs(_forces_along(built, top) - top.load))) / abs(top.load)
+    error = float(np.max(np.abs(_forces_along(built, top, top_plies) - top.load))) / abs(top.load)
     if not error < EQUILIBRIUM_TOLERANCE:
         raise BondRunError(f"At the largest load it holds the plies' forces along the load do not add up to the load at every station "
                            f"(off by {error:.2e} of it)")
-    return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
-                       None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired, holder.flips, slip, whole,
-                       middle_break=breaks_middle(built, top) or breaks_middle(built, broke))
+    return PliesAnswer(built, time.perf_counter() - started, begun[0].onset_load, onset_words, _state(built, held[-1]),
+                       None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), sum(one.solves for one in begun), error,
+                       ended, place, crack, event, pair, chord, unrepaired, sum(one.flips for one in begun), slip, whole,
+                       whole_slice=joined is not None)
 
 
 def run_lower(repair: Repair, *, seconds: float | None = None, on_stage=None, **options) -> PliesAnswer:
@@ -723,26 +740,10 @@ LONG_FOR_CRACK_WORDS = ("Some elements are too long for a crack in the bond to r
                         "gives, not a settled value: a finer mesh says how far it moves.")
 
 
-# the slice is cut at the repair's middle, and a break in the elements on that cut is charged its whole energy there, though its mirror
-# image is the same break (ADR-0141 amendment 15): the load reads high. Said wherever such a load is given, until the run is corrected
-MIDDLE_BREAK_WORDS = ("This load may be too high, by about 11 % in the worst case found so far and possibly by more: "
-                      "the repair breaks over the middle of the hole, where this model gives a break more energy than it has.")
-
-
-def breaks_middle(built: RepairPliesModel, held: Held | None) -> bool:
-    """Whether a break, of the fibres or of a woven ply's weft, has begun in the elements on the cut at the repair's middle at this
-    state. Never for the panel without its repair, whose fibres break there at once and spend no energy (`build_plies_model`)."""
-    if held is None:
-        return False
-    fibre_t, fibre_c, _, weft_t, weft_c = built.plies.five(held.damage.plies)
-    on_cut = (built.built.mesh.cell[:, 0] == 0) & ~np.broadcast_to(built.plies.snaps, len(fibre_t))
-    return bool(any((damage[on_cut] > 0).any() for damage in (fibre_t, fibre_c, weft_t, weft_c)))
-
-
-def middle_break(answer: PliesAnswer) -> bool:
-    """Whether the load given may read high for a break over the middle of the hole. Of a repair carried twice (`run_lower`) either run
-    counts: the load is the lower of the two, and the run above it, read high, may be the lower one."""
-    return answer.middle_break or (answer.beside is not None and answer.beside.middle_break)
+# a run made before the whole slice was carried (ADR-0141 amendment 16) charged a break on the cut at the repair's middle its whole energy,
+# though its mirror image is the same break, and its load reads high (amendment 15). Said beside such a run's load, never a new one's
+MIDDLE_BREAK_WORDS = ("This load may be too high, by about 16 % in the worst case found so far and possibly by more: "
+                      "the repair breaks over the middle of the hole, where the model this run used gave a break more energy than it has. Carry the repair again for a corrected load.")
 
 
 def middle_break_words(report: dict) -> str:
@@ -859,7 +860,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack, "known": answer.onset_event not in BREAK_EVENTS,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
-                 "why": answer.why, "end_movement": state.end_movement_m * length, "middle_break": middle_break(answer)}
+                 "why": answer.why, "end_movement": state.end_movement_m * length, "middle_break": False, "whole_slice": answer.whole_slice or (answer.beside is not None and answer.beside.whole_slice)}
                 | ({} if state.gauge_strain is None else {"gauge_strain": state.gauge_strain,
                                                            "nominal_stress": state.load / repair.thickness_m / system["stress"][0]}),
         "ended": answer.ended,
@@ -897,17 +898,36 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
     if study:
         report["study"] = study_of([{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
                                      "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
-                                     "ended": one.ended, "middle_break": middle_break(one)} for one in study])
+                                     "ended": one.ended, "middle_break": False, "whole_slice": one.whole_slice} for one in study])
     return report
 
 
 def study_of(meshes: list[dict]) -> dict:
     """A study of the same repair on several meshes, coarsest first, each its element size, elements and loads in the report's units:
-    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more)."""
-    loads = np.array([mesh["held"] for mesh in meshes], dtype=float)
-    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in meshes if mesh.get("not_held") is not None), default=0.0)
-    return {"meshes": meshes, "spread": float((loads.max() - loads.min()) / loads.mean()),
-            "estimate": study_estimate([float(x) for x in loads], [float(mesh["element_size"]) for mesh in meshes], float(bracket))}
+    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more).
+    A run stopped before its two loads were brought near (`finished`) has not found its mesh's load, only one the mesh holds: that load is
+    never compared with the others'. The spread is then across the meshes whose runs finished, None for fewer than two, and a
+    study with such a run among its last three says so (`unfinished`) and estimates nothing (ADR-0141 amendment 16)."""
+    done = [mesh for mesh in meshes if finished(mesh)]
+    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in done if mesh.get("not_held") is not None), default=0.0)
+    if len(meshes) < 3:
+        estimate = None
+    elif all(finished(mesh) for mesh in meshes[-3:]):
+        estimate = study_estimate([float(mesh["held"]) for mesh in meshes], [float(mesh["element_size"]) for mesh in meshes], float(bracket))
+    else:
+        estimate = dict(UNFINISHED)
+    loads = np.array([mesh["held"] for mesh in done], dtype=float)
+    spread = float((loads.max() - loads.min()) / loads.mean()) if len(done) > 1 or len(done) == len(meshes) else None
+    return {"meshes": meshes, "spread": spread, "estimate": estimate}
+
+
+def finished(mesh: dict) -> bool:
+    """Whether a study's run on one mesh brought the load it holds and the one it does not near each other, and so found its mesh's load."""
+    return (mesh.get("ended") or "closed") == "closed"
+
+
+# the estimate of a study one of whose last three runs was stopped: nothing is known of how far the load may still move
+UNFINISHED = {"left": None, "order": None, "order_used": None, "safety": None, "monotone": False, "oscillating": False, "settled": False, "unfinished": True}
 
 
 def with_earlier(report: dict, earlier: list[dict]) -> dict:
@@ -1008,9 +1028,20 @@ def estimate_words(found: dict | None) -> str:
     that the meshes do not say."""
     if found is None:
         return ""
+    if found.get("unfinished"):
+        return "; a mesh's run did not finish, so its load is not known, nor how far the load may still move"
     if found["left"] is None:
         return "; the meshes do not close one way, so how far the load may still move is not known from them"
     return f"; about {found['left']:.1%} of the load may still move with the mesh"
+
+
+def study_words(study: dict) -> str:
+    """A study in words, beside the load held: the spread across the meshes whose runs finished, and its estimate (`estimate_words`)."""
+    many, done = len(study["meshes"]), sum(finished(mesh) for mesh in study["meshes"])
+    across = f"{many} meshes" if done == many else f"the {done} of {many} meshes whose runs finished"
+    spread = f"{study['spread']:.1%} across {across}" if study["spread"] is not None else f"{done} of {many} meshes' runs finished"
+    left = estimate_words(study.get("estimate"))
+    return spread + (left if left or done == many else "; a mesh's run did not finish, so its load is not known")
 
 
 def slip_words(report: dict) -> str:
@@ -1024,7 +1055,7 @@ def slip_words(report: dict) -> str:
 def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
-    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes{estimate_words(study.get('estimate'))})" if study else ""
+    spread = f" ({study_words(study)})" if study else ""
     first = (f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})" if report["onset"].get("known", True)
              else f"the first softening is {report['onset']['what']}, and {BREAK_BEGINS_WORDS}")
     other = report["onset"].get("beside")
