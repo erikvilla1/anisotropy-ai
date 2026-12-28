@@ -487,6 +487,18 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
+  // the pressure typed since is no pressure solved: an answer is of the plate solved and says so, and one asked of the new pressure gives no number (ADR-0144 amendment 47)
+  const box = page.getByLabel("Message the coupon assistant", { exact: true }), last = page.locator(".chat-assistant").last();
+  const say = async (text: string) => { await box.fill(text); await box.press("Enter"); await expect(page.locator(".chat-user").last()).toContainText(text); };
+  await page.getByLabel("Load 1 pressure", { exact: true }).fill("-0.02");
+  for (const text of ["What is the largest deflection at a pressure of 0.02 MPa?", "What is the largest deflection now?"]) {
+    await say(text);
+    await expect(last.getByTestId("chat-other-case")).toContainText("no number on the page answers that");
+    await expect(last).not.toContainText(/\d mm\b/);
+  }
+  await say("What is the largest deflection?");
+  await expect(last.getByTestId("chat-solved-for")).toBeVisible();
+  await expect(last.getByTestId("chat-not-run")).toContainText("That has not been run.");
   expect(browserErrors).toEqual([]);
 });
 
@@ -832,7 +844,10 @@ async function ownPlyCoupon(page: Page, now: Record<string, string> = {}, versio
     if (list) window.localStorage.setItem("anisotropy.versions.local-own-ply", list);
   }, [JSON.stringify([{ id: "local-own-ply", kind: "fea", name: "Own ply", form: { ...form, ...now }, plate, specimens: [], analysis: "coupon", created: at, updated: at }]),
     versions.length ? JSON.stringify(versions.map((v, n) => ({ n: n + 1, at, by: v.by, why: v.why, changes: ["Setup"], form: { ...form, ...v.form }, plate }))) : ""]);
+  // the page asks the service whether a model reads its messages; one sent before the answer is read by the page's own words, as on a slow machine
+  const told = page.waitForResponse((response) => response.url().endsWith("/v1/workspace/assistant"));
   await page.goto("/workspace/fea?for=coupon");
+  await (await told).finished();
 }
 const ownRow = (page: Page, key: string) => page.locator(`#studio-${key}`);
 const say = async (page: Page, words: string) => {
@@ -1835,12 +1850,43 @@ test.describe("the model tree", () => {
     await expect(note).toHaveText("Open-hole tension, no standard");
     const chat = page.locator(".chat-assistant");
     await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(1);
+    // a run asked with a change to the test waits for it: the change is read and said, and nothing is solved
+    await message.fill("run a tension test");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Test kept: open-hole tension, 6 mm hole." })).toHaveCount(2);
+    await message.fill("run a plain tension test and see which ply fails in compression");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("open-hole tension");
+    await message.press("Enter");
+    await expect.poll(() => sent().hole_diameter).toBe(6);
     // a message that names the plain test changes it, and says that the hole is left out
     await message.fill("use ASTM D3039");
     await message.press("Enter");
     await expect(note).toContainText("Unnotched tension");
-    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(1);
+    await expect(chat.filter({ hasText: "The 6 mm hole is now left out of the run." })).toHaveCount(2);
     await expect.poll(() => sent().hole_diameter).toBeUndefined();
+    // and the setup check and the page's status say it before every run (ADR-0144 amendment 47)
+    await expect(page.getByTestId("chat-left-out").last()).toContainText("Hole diameter, 6 mm: the unnotched tension test takes none. The open-hole tension test does.");
+    await expect(page.getByTestId("project-status")).toContainText("Left out of the run: Hole diameter, 6 mm.");
+    // words the page cannot read are said, and the setup said back is run
+    await message.fill("run it wet");
+    await message.press("Enter");
+    await expect(chat.filter({ hasText: "Not read: “run it wet”. The setup is checked as it stands." })).toHaveCount(1);
+    expect(calls.solves).toHaveLength(0);
+    await message.fill("run it with the current setup");
+    await message.press("Enter");
+    await expect.poll(() => calls.solves.length).toBe(1);
+    // the hole the setup holds and the change it refused are two things, each said once
+    await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+    await message.fill("use an 8 mm hole");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-dropped").last()).toContainText("Hole diameter: a run of this coupon does not use it");
+    await message.fill("What load does it fail at?");
+    await message.press("Enter");
+    await expect(chat.last().getByTestId("chat-refused")).toHaveText("Your message also stated the hole diameter, which was not applied. No answer here is for it.");
+    await expect(chat.last().getByTestId("chat-not-run")).toHaveText("The setup on the page now says a hole of 6 mm. That has not been run.");
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hole-kept.png` });
   });
 

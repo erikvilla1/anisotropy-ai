@@ -6,7 +6,7 @@
  */
 import { ENABLED } from "./enabled-tests";
 import { ofThePly, strengthNames, strengthsLeft, strengthsQuestion } from "./ply-strengths";
-import { fieldByKey, formDefinition, libraryOptions, mergeRows, PLATE_TEST, unitsOf, type StudioForm, type StudioValues } from "./studio-form";
+import { fieldByKey, formDefinition, libraryOptions, mergeRows, PLATE_TEST, unitLabels, unitsOf, type StudioForm, type StudioValues } from "./studio-form";
 import type { PlateLists } from "./studio-plate";
 import { workspaceValues } from "./tension-screen";
 
@@ -96,4 +96,26 @@ export function rowsThatRun(form: StudioForm, read: StudioForm, lists: PlateList
     stopped.push(...out);
     left = Object.fromEntries(Object.entries(left).filter(([key]) => !out.some((s) => s.key === key)));
   }
+}
+
+/** The rows that change an answer and that a test, or a library material, can leave behind: the hole, the supports, the tabs, a ply of one's own. */
+const LEFT_BEHIND = ["hole_diameter", "span", "overhang", "tab_length", ...OWN_STIFFNESS, ...OWN_STRENGTHS];
+export type HeldRow = { keys: string[]; named: string; reason: string };
+/** What the setup still holds and its run leaves out, each with its value and why, however it got there: a test changed after it was given,
+ * the tree, a project from before (ADR-0144 amendment 47). A blank form's own default is no one's input and is not listed. Said at the
+ * setup check and in the page's status, before a run: the numbers that come back are of a model without it. */
+export function heldNotRun(form: StudioForm, values: StudioValues): HeldRow[] {
+  const units = unitsOf(form);
+  const kept = notUsed(form, values, LEFT_BEHIND).filter((key) => text(form[key]) !== text(fieldByKey[key]?.defaults?.[units] ?? fieldByKey[key]?.default) && !(key === "tab_length" && Number(form[key]) === 0));
+  const label = (key: string) => (fieldByKey[key]?.label ?? key).replace(/ \([^)]*\)$/, "").replace(/^Own material: /, "");
+  const own = kept.filter((key) => key.startsWith("own_")), rest = kept.filter((key) => !key.startsWith("own_"));
+  const material = libraryOptions.find((m) => m.id === text(form.library))?.name;
+  const why = (key: string) => {
+    if (form.test === PLATE_TEST) return "a plate takes none";
+    const tests = testsTaking(key, form);
+    return `the ${text(form.test) || UNSAID.test} test takes none${tests.length ? `. The ${tests.join(" and ")} test${tests.length > 1 ? "s do" : " does"}` : ""}`;
+  };
+  return [...rest.map((key) => ({ keys: [key], named: `${label(key)}, ${text(form[key])} ${unitLabels(units).length}`, reason: why(key) })),
+    ...(own.length ? [{ keys: own, named: `Your own ply’s ${own.map((key) => `${label(key)} ${text(form[key])}`).join(", ")}`,
+      reason: material ? `the material is ${material} from the library, with the library’s own values` : "this run does not use it" }] : [])];
 }
