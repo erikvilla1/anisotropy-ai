@@ -5,6 +5,7 @@
  * itself leaves out (a theory limit, what a second solver found). Nothing here computes a number of the result: every number is the
  * package's, and a verdict only compares the study's own estimate with its own mark.
  */
+import { AMOUNT_OF_IT, uncertaintyToBear } from "./asked-level";
 import type { BendStudy, Fields, HoleStudy, PlateStudy } from "./studio-api";
 import { checkShownOf, firstMeshOf, offBy, shareWords, thickShellLine, verificationOf } from "./studio-copy";
 
@@ -64,8 +65,9 @@ const TRUST = new RegExp([
 /** A question of the mesh alone, which the shell theory is no part of the answer to. */
 const OF_THE_MESH = /\b(?:mesh\w*|converge\w*|settled?|elements?\s+(?:fine|small)\b)/i;
 
-/** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. */
-export const asksTrust = (text: string): boolean => TRUST.test(text);
+/** Whether a message asks how far the result can be trusted: its accuracy, its mesh's convergence, the error left. An amount of uncertainty that
+ * the part is asked to bear ("does it hold at twice the load with 1.5x uncertainty?") is a question of the part. */
+export const asksTrust = (text: string): boolean => TRUST.test(uncertaintyToBear(text) === null ? text : text.replace(AMOUNT_OF_IT, " "));
 
 /** A value's sentence, as the part page's `number_words` says it: its series, and settled with the error left, not settling as at a
  * singular point, or not settled. */

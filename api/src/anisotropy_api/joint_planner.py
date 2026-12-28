@@ -38,6 +38,7 @@ from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import joint_words, specialists, tool_list, typical_values
 from .joint_parts import Parts
 from .numbers_read import worded_inches
+from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 from .written_layup import dropped_side_written, layup_written
 
@@ -392,7 +393,7 @@ def _design_held(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], lis
             continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _no_unit(value, converted, sentence) or kept_reason(value, converted, sentence, takes=kind)
         if unit_reason or missing:
             reasons.append(f"{path}: {unit_reason or missing}")
         else:
@@ -650,12 +651,20 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio", "share", "portion") else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio", "share", "portion") else (
+            _no_unit(value, converted, sentence) or kept_reason(value, converted or _other_ends_unit(path, entries), sentence, takes=kind))
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
     return out, reasons
+
+
+def _other_ends_unit(path: str, entries: Any) -> str | None:
+    """The unit the other end of a range is given in, which stands for both ("0.001 to 0.05 in": from 0.001, to 0.05 in); None where the path is no end of one."""
+    head, _, end = path.rpartition(".")
+    other = {"from": "to", "to": "from"}.get(end)
+    return next((str(entry.get("unit")).strip() or None for entry in entries if isinstance(entry, dict) and entry.get("path") == f"{head}.{other}" and entry.get("unit")), None) if other else None
 
 
 # a temperature's scale where a sentence writes one: "°F", "deg C", "degrees Fahrenheit", "300 F", "per K", "177C"
@@ -865,7 +874,7 @@ def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
             continue
         if path == "solid.width":
             converted, unit_reason = _unit(unit, sentence)
-            missing = None if unit_reason else _no_unit(value, converted, sentence)
+            missing = None if unit_reason else _no_unit(value, converted, sentence) or kept_reason(value, converted, sentence, takes="length")
             if unit_reason or missing:
                 reasons.append(unit_reason or missing)
             elif value <= 0:

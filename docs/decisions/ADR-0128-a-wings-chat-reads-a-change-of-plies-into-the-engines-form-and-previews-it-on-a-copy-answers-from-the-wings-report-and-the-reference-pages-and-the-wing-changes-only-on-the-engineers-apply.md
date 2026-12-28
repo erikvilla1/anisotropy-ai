@@ -122,6 +122,28 @@
 
 **Evidence.** Three tests in `tests/wing-chat.test.ts` (34 wordings of another wing, 10 that state this one's values back, and a plan's question), `tests/browser/wing.spec.ts`, four questions in the `wing` bank, and `tests/other-case.test.ts` unchanged.
 
+## Amendment 6, 2026-12-27 (a named part is judged on every margin the page has of it; follows the founder's rule that a serious wrong answer is fixed before anything else)
+
+**Context.** On a wing whose skins buckle, "does the skin fail?" was answered "No: skin strength +0.061" and buckling was not named, while "does the skin hold?" said "No: skin margin −0.200". "Fail" and "break" chose the strength check alone. A finding of the finite element check was left out the same way, and a question of the spar caps was answered with the webs' margin.
+
+**Options.** (1) Add buckling to the answer to "fail" alone. Rejected: "break", a finding of the check and the caps would stay wrong. (2) Chosen: one rule for a part, whatever verb asks.
+
+**Decision.**
+- A question that names a part (the skin, the web, a spar, the spar caps) reads the lowest of all that part's margins: strength and buckling, by hand and by the finite element check of the same wing. "It does not fail" and "it holds" are said only where all of them are zero or more. At a load the question names, each is judged at that load.
+- A spar is its web and, on a wing with caps, its caps.
+- The engine checks the skins and the spar caps together and names the lower of the two. Where that margin falls short, the part named fails; of the other the page says "not known for the skin alone", with no yes and no no. The check's core shear is a part's own only where no other part has a core.
+- A question of one check ("does the skin buckle?", "is its strength enough?") is answered for that check. Where another of the part's margins falls short, the heading names both ("Skin strength +0.061, but skin buckling −0.200") and gives no Yes.
+- Several parts in one question are judged together ("do the skin and the spar hold?" said Yes from the web while the skin buckled). With "and" every part has to hold for a Yes; with "or" one that fails is a Yes to failing. Where the words leave it open ("do both fail?" and one does), each part is named with its lowest margin, the lowest first, with no yes and no no.
+- What goes first ("does the skin fail first?", "will the skin fail before the spar?", "is it weaker than the web?") is read from the lowest margins of the whole wing, or of the two things compared, by hand and by the check together, and of the way named: a strength is no Yes to "buckle first". Yes or No is said only where the margins put the order plainly; where a margin is of one of two parts and the page cannot tell which, or the two are level, the lowest are listed in order instead. So are they for "will the web hold after the skin fails?": what one part does once another has gone is not worked. "Is the skin the only part that fails?", "does the web fail last?", "at the same load?" and "in every case?" get the margins alone too, and so does an order asked in one case or at one place, which can differ from the order over all of them.
+- The spar's caps are asked of only where they are the thing asked for: "the spar caps", "the caps", "the spar's flanges". A rib's cap, a tip cap, "the wing with the flanges as given" and "what is a cap ply" are answered as before.
+- "The web of the spar" and "the spar's shear web" are the web alone. The web and the spar are two things only where a word between them lists or compares them.
+- One wall is told from the other. The engine names only the lower of the upper and the lower skin, and of the front and the rear spar, in each case. Where the margin is the other wall's, a question for a number is answered "Not known for the rear spar alone: front spar +0.238", and every such answer says that the wall asked of is no lower. A stress and a working say whose they are the same way.
+- A wing without caps says so when asked of them, and the caps' own buckling is said not to be checked.
+
+**Limits.** The margin of the wall that is not the lower in a case is not in the report, so it is not given; the engine would have to report it. The rib has no margin by hand, and a rib beside a named part ("do the skin and the ribs hold?") gets no yes and no no.
+
+**Evidence.** `tests/wing-part.test.ts`: fifteen wings, each made to fail in one way by hand or in the check, asked 22 questions of each part under several names. On `main` 468 of 2,528 such answers were a wrong yes or no, and now none is. Of 14,288 questions of two parts, or of which goes first, on 37 wings made by the reviewer, whose margins were read from the reports by a separate script, none is answered against them. These lists were built with, so they are not unseen.
+
 ## Amendment 7, 2026-12-27 (a value asked for a wing changed in words is not answered from the one worked; follows the founder's rule that a serious wrong answer that nobody notices blocks the feature; not yet confirmed by the founder)
 
 **Context.** "What is the smallest margin with cracked caps?" was answered with the margin of the wing worked, and so was the tip deflection with weaker plies: 11 of 11 kinds of change that amendment 5 has no word for.
@@ -132,6 +154,8 @@
 - `wingOtherCase` asks `changeSupposed` last, after every value is compared, of every question but a verdict at a load or a factor, which its own reader takes.
 - A word of neither the answer nor the wing worked is a change beside a part of the wing ("with cracked caps", "for weaker skins"), or where it names a condition or a defect ("with icing"). The answer says which words it could not take, and which wing was worked.
 - A word that is only unknown stops no answer.
+
+**As built beside the ways that are not checked (ADR-0099 amendment 24).** "The effect of voids is not checked for this wing" answers a question of failing. A value asked of the changed wing, "the smallest margin with voids in the skin", is refused by this amendment instead, so no margin of the wing worked stands beside it.
 
 **Limits.** The class stays open, as for the coupon: "with bent caps" is still answered. The wing worked is named under a number once #1073 is in.
 

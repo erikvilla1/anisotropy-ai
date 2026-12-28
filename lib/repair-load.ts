@@ -1,11 +1,39 @@
 /** The unit of a load on a repair is never dropped (ADR-0136 amendment 16): a load per width in a unit the engine has no name for is written in one
- * it has (`loadsSpelled`), and a number with any other unit is no load, so the page asks for one. Pure: it reads words. */
+ * it has (`loadsSpelled`), and a number with any other unit is no load, so the page asks for one. A bare number is a load only where the word load
+ * stands beside it, and never in a sentence that speaks of a factor (amendment 14): "use 1.5 each for heat and for the fitting as a factor of
+ * safety" sets no load of 1.5. Pure: it reads words. */
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 
+/** A sentence that speaks of a factor or a margin, by whatever name: a number in it with no unit is no load and no size. */
+export const SPEAKS_OF_FACTOR = /\bfactor(?:s|ed|ing)?\b|\bsafety\b|\bmargins?\b|\bknock-?downs?\b|\breserves?\b|\ballowances?\b|\bin hand\b|\bf\.?\s?o\.?\s?s\b|\b[fs]\.?\s?[fs]\b/i;
+
+const LOAD_WORD = String.raw`(?:loads?|loading|pull|tension)`;
+const LOAD_BEFORE = new RegExp(String.raw`\b${LOAD_WORD}(?:'s)?(?:\s+(?:per|unit|width|on|in|across|along|the|this|that|its|it|our|my|a|an|plate|panel|repair|laminate|patch|part|slice|is|was|be|should|must|would|will|were|to|at|of|now|up|down|back|about|around|only|just|equals?|value|stated|applied|instead|as))*\s*[=:]?\s*$`);
+const LOAD_AFTER = new RegExp(String.raw`^\s*(?:(?:as|for|is|of)\s+)?(?:(?:the|a|its|my|our|this)\s+)?(?:(?:applied|stated|new)\s+)?${LOAD_WORD}\b`);
 /** A unit that is no load per unit width, right after a number: "2 kN", "50 kg", "120 newtons", "2 kN/ply", "3 poundals per foot". */
 export const OTHER_UNIT = /^\s*-?(?:(?:(?:da|[kmµμ])?n(?:[·.*]?m{1,2})?|(?:kilo|mega|deca)?newtons?|k?lbf?s?|(?:kilo)?pounds?|poundals?|kips?|k|kgf?|kilos?|kilograms?|tons?|tonnes?|tf|g|grams?|dyn|dynes?|ozf?|ounces?|stones?|pa|kpa|bar)(?![\wµμ])|[a-zµμ·.*]+[²³\d]*\s*(?:\/|⁻|\^)|[a-z]+(?:[ -]force)?\s+per\b|(?:°|deg|degrees|[cf]\b))/;
 /** A unit of a load per width with more behind it: a pressure or a stiffness, "kN/m2", "N/mm/mm"; "per ply" is a share (`shareAfter`). */
 export const MORE_BEHIND = /^(?:\d|\s*[²³^/⁻])/;
+
+/** Whether the bare number standing from `at` to `end` in a sentence is said to be a load, by the word beside it. */
+export const saidAsLoad = (sentence: string, at: number, end: number): boolean =>
+  !SPEAKS_OF_FACTOR.test(sentence) && !OTHER_UNIT.test(sentence.slice(end)) && (LOAD_BEFORE.test(sentence.slice(0, at)) || LOAD_AFTER.test(sentence.slice(end)));
+
+/** A question or a sweep whose one bare number is the load it is judged at, "is it still elastic at 200?", and nothing of another kind after it. */
+export const ELASTIC_AT = new RegExp(String.raw`\belastic\b(?:\s+(?:limit|even|in|shear|and|safe))*\s+at\s+${NUMBER_SOURCE}\s*(?=$|[?!,;]|\.(?!\d)|(?:now|then|please|too|instead)\b)`, "i");
+
+const SIZE_BESIDE = /\b(?:steps?|ledges?|overlaps?|bond ?lines?|damage|hole|diameter|thickness|lengths?)\b([^,.;:\d]*)$/;
+/** Whether a bare number is a size's: any in a sentence with no factor in it, else only one right after the size it sets. */
+export function saidAsSize(sentence: string, at: number): boolean {
+  if (!SPEAKS_OF_FACTOR.test(sentence)) return true;
+  const beside = sentence.slice(0, at).match(SIZE_BESIDE);
+  return beside !== null && !SPEAKS_OF_FACTOR.test(beside[1]);
+}
+
+/** A change asked for by a verb on the quantity itself, "raise the load", or by a word of its size, "a longer step". */
+export const CHANGES_IT = new RegExp(String.raw`\b(?:set|make|change|increase|decrease|reduce|raise|lower|bump|double|halve|triple|shorten|lengthen|thicken|thin|widen|grow|shrink|add|remove|drop|move|switch)\s+`
+  + String.raw`(?:(?:the|this|that|its|my|our|each|every|all|both|applied|stated|patch|cover|adhesive|bond|a|an|another|one)(?:'s)?\s+)*(?:${LOAD_WORD}|steps?|ledges?|overlaps?|bond\s?-?lines?|damage|hole|diameter)\b(?!\s+(?:factor|safety|margin))`
+  + String.raw`|\b(?:longer|shorter|thicker|thinner|bigger|smaller|wider|narrower)\b`);
 
 const JOINING = "and|or(?!\\s+(?:so|more|less)\\s+(?:k?n|k?lbf?s?|kips?|kgf?|k|t|tons?|tonnes?)\\b)|but|with|without|then|than|at|for|please|pls|plz|thanks|thx|now|instead|to|from|under|as(?!\\s+(?:k?n|k?lbf?s?|kips?|kgf?|k|t|tons?|tonnes?)\\b)|is|are|was|were|be|has|where|when|while|which|that|if|so|because|before|after|until|vs|versus|only|again|still|also|too|ok|okay|yet|today|along|through|on|by hand|the|an|it|its|this|these|there|we|you|i|my|our|applied|acts?|acting|pulls?|pulling|goes|comes|stated|given|loads?|loading|tension|tensile|elastic|axial|axially|spanwise|remote|static|max|maximum|and/or|do|does|would|will|can|could|should|how|what|give|tell|show|solve|check|keep|make|set|add|use|change|compare|follow|carry|run|find|calculate|compute|work|let|go|any|no|all|once|here|see|ref|about|around|each|every|units?|longitudinal|one|other|same|did|am|right|correct|maybe|tomorrow|re-?run|re-?solve|redo|get|have|need|plot|preview|put|report|start|such|update|want|whatever|who|why|yes|explain|asap|cheers|mate|ta|ty|sir|thickness|temperature|adhesive|laminate|patch|modulus|width|bondline|overlap|damage|hole|skin|design|ultimate|limit|nominal|peak|uniaxial|biaxial|far|away|near|between|due|next|first|just|like|since|unless|except|into|onto|throughout|overall|everywhere|constant|uniform|rather|not|per|taken|given|[a-z]{2,}(?:ing|ly)|(?!hundred)[a-z]{3,}ed";
 /** What may stand after a finished number: the end, a stop, or a joining word. Whatever else stands right after a load's number is a unit or a
@@ -25,7 +53,7 @@ const AFTER_COMMA = /^\s*,\s*(?=t(?=\s*(?:[.,;)|?!]|$))|(?:mt|te|tonf|cwt|kp|psf
 const APART = /^\s*[,(]?\s*(?:(?:measured|given|stated|expressed|written|all|both)\s+)?in\s+/;
 const A_COUNT = /^\s*-?\s*(?:steps?|stepped|ply|plies|layers?|ledges?|rows?|bolts?)\b/, A_NAME = /\b(?:steps?|ledges?|ply|plies|layers?|cases?|factors?(?: of safety)?|ratio)\s*(?:of|is|=)?\s*#?\s*$/;
 /** More than the load stands there: "3 kN/cm x 25 mm", "2 kN/m**2", "150 N/mil". */
-const MORE = /^(?:\s*(?:\*{1,2}|×|·)\s*(?:[\d.(]|(?:mm|cm|m|in|ft)\b)[^\s,;:?!]*|\s*(?:x|times|multiplied by)\s*[\d.]+|[a-zµμ]+)/;
+const MORE = /^(?:\s*(?:\*{1,2}|×|·)\s*(?:[\d.(]|(?:mm|cm|m|in|ft)\b)[^\s,;:?!]*|\s*(?:x|times|multiplied by|divided by|over(?!\s+[\d.]+\s*(?:mm|cm|m|in)\b)|\/)\s*[\d.]+|[a-zµμ]+)/;
 /** Whether the words before a number say it is a share of the load, "the load per ply is". Lower case. */
 export const sharedBefore = (before: string): boolean => SHARED.test(before);
 /** What stands after a load per width and makes it another value than the load, " per ply", " x 25"; null where nothing does. Lower case. */
@@ -129,7 +157,14 @@ const WHICH = "Is the load ";
 /** The question of a load whose unit stands in words of its own: a whole force as it reads after its number, a load per width as one of two. */
 export const askApart = (value: number, unit: string): string => A_FORCE.test(`${value} ${unit}`) || !PER_WIDTH_AT.test(`${value} ${unit}`) ? `${value} ${unit}`
   : `${WHICH}“${value} ${unit}” or “${value} N/mm”? Write the unit right after the number.`;
-/** What the page says of a number whose unit is no load per width; a question of `askApart` stands as it is. */
+/** What the page says of a number it reads as no load: one with no unit may as well be a factor. A question of `askApart` stands as it is. */
 export const notALoad = (said: string): string => said.startsWith(WHICH) ? said : A_FORCE.test(said)
   ? `“${said}” is a whole force, and the load here is a force for each unit of width. Divide it by the width it acts across and write it with its unit, “100 N/mm”.`
-  : `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”.`;
+  : /[a-z%°"/]/i.test(said) ? `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”.`
+  : `“${said}” is not read as a load. Write a load with its unit, “100 N/mm”, or with the word load, “a load of 100”. Write a factor as “a factor of safety of 2”.`;
+
+/** A bare number put on something, "allow 1.5 for heat", "take 1.5 on wear": a factor said without its name, or a value of nothing the page
+ * holds. A question beside it is not answered as though it were not there. */
+export const PUT_ON = /\b(?:use|using|take|allow|put|apply|hold|keep|assume|with|add|include)\s+(\d+(?:\.\d+)?)\s+(?:each\s+|more\s+|extra\s+)?(?:on|for)\s+(?!(?:each|every|all|the)?\s*(?:steps?|ledges?|overlaps?|loads?|bond ?lines?|damage|hole|diameter)\b)/;
+/** Whether a person's message speaks of a factor, by its name or as a bare number put on something: after it a bare number may be one too. */
+export const mayStateFactor = (message: string): boolean => SPEAKS_OF_FACTOR.test(message) || PUT_ON.test(message.toLowerCase());
