@@ -29,6 +29,8 @@ const NEXT = new RegExp(String.raw`^\s*\(?(${MODE})?\)?\s*(?:,|;|&|and|,\s*and|o
 const MODE_BEHIND = new RegExp(String.raw`^\s*\(?${MODE}\b`, "i");
 /** The name behind its figure: "0.3 N/mm of toughness", "a 0.3 N/mm peel fracture energy"; not "a 300 N/mm toughness panel". */
 const NAMED_BEHIND = new RegExp(String.raw`^\s*\(?(?:of\s+|as\s+(?:the\s+|its\s+)?)?(?:(?:the|its|adhesive|bond|glue|critical|strain|total|cohesive|interlaminar|delamination|mode\s+\w+|peel|shear|opening|sliding|fracture)(?:['’]s)?\s+)*${NAME}(?=\s*(?:$|[?!.,;:)])|\s+(?:in|for|of|and|or|is|does|do|will|would|with|it|the|at|to|on|instead|now)\b)`, "i");
+/** A mode is a crack's: "0.4 N/mm in mode I" is its energy, whatever it is called. "In shear" may be a load's. */
+const OF_A_MODE = /^\s*\(?(?:(?:in|for)\s+)?mode\s+(?:i{1,3}|1|2|3|one|two|three)\b/i;
 const LOAD_BEHIND = /^\s*(?:of\s+)?(?:(?:the|applied|design|limit|ultimate|steady)\s+)*(?:loads?|pull|push|tension|compression)\b/i;
 
 export type EnergySpan = { start: number; end: number };
@@ -37,7 +39,6 @@ const namesIn = (text: string): EnergySpan[] => [...text.matchAll(NAMES), ...tex
 /** The figures per width of a text that its words give to a fracture energy, in the order written. */
 export function energyFigures(text: string): EnergySpan[] {
   const names = namesIn(text), found: EnergySpan[] = [];
-  if (!names.length) return found;
   let last: EnergySpan | null = null, several = false;
   for (const m of text.matchAll(PER_WIDTH)) {
     const start = m.index, end = start + m[0].length, after = text.slice(end, end + 200);
@@ -49,7 +50,7 @@ export function energyFigures(text: string): EnergySpan[] {
       const gap = text.slice(last.end, start), next = NEXT.exec(gap);
       own = REPLACED.test(gap) || (next !== null && (several || next[2] !== undefined || (next[1] !== undefined && MODE_BEHIND.test(after))));
     }
-    if (own || NAMED_BEHIND.test(after)) { last = { start, end }; found.push(last); }
+    if (own || NAMED_BEHIND.test(after) || OF_A_MODE.test(after)) { last = { start, end }; found.push(last); }
     else last = null;
   }
   return found;

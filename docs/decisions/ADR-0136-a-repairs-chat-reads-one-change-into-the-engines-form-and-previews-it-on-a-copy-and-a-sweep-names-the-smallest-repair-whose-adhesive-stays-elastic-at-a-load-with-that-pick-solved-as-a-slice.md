@@ -431,6 +431,7 @@ Built as decided, with these additions and differences.
 - *Else the repair's own load.* A load said earlier takes its place in two cases alone: the question points back to it ("at that load", "then", "in that case"), or it is larger than the repair's own. A smaller one is named above the answer as not judged at.
 - *Every Yes and No names its load.* One at another load than the repair's own adds what the repair's own load does: "The repair's own load is 300 N/mm: ...".
 - *Every load said counts, not the last alone.* The largest stands behind a smaller one of another kind ("the ultimate load is 400 N/mm", then "the limit load is 90 N/mm"). One said as a multiple or a change of the load counts the same; a range, or a multiple of another load, is asked about. One put right by a later load of the same kind is named as not judged at.
+- *No load is left out in silence.* The readers know a closed list of forms, and each review found another form they pass over. So every earlier sentence with a figure per width, or with a number or a multiple beside a word of the load, that was not judged at and is not named already is named with the answer: "Also said before, and not judged at here: ...". Listing more forms was rejected: the list never ends.
 - *A search's load* ("the smallest repair that stays elastic at 60 N/mm") is what other repairs are held to, and is not this one's unless the question points back.
 - *A fracture energy is no load.* A figure per width that its words give to a fracture energy, a toughness, an energy release rate or a peel strength is left out wherever a load is read. The forms that give one are a closed list ("GIc = 0.3 N/mm", "a toughness of 0.3 N/mm"); beside any other word, "the high toughness film, 300 N/mm", the figure stays a load, for a load dropped in silence may hide a No. The answer says which figures were taken for an energy. A figure of the question that may be either, and is under the repair's own load, is asked about; so is one under a tenth of that load beside a crack's words ("when mode I gives 0.3 N/mm"). The reader is shared (`quantitiesIn` in `lib/asked-level.ts`), so this holds on the coupon, plate and wing pages too.
 - *The robot of ADR-0138* asks each question of a repair in a chat of its own, since an earlier question is now known to bear on a later one, and no longer reads the page's own caution about a margin or a factor of safety as a claim.
@@ -442,10 +443,12 @@ Built as decided, with these additions and differences.
 - "Is it elastic with a fracture energy of 0.3 N/mm?" is answered from the reference pages, with no Yes and no No.
 - The bolted joint and flush scarf pages read no load from earlier messages. The check of a scarf's plan takes a figure the planner gives as a load even where the message calls it a fracture energy. **Open.**
 
-- "Find the smallest repair for 300 N/mm, because that is my load", then a plain question, is judged at the repair's own load, as before.
+- "Find the smallest repair for 300 N/mm, because that is my load", then a plain question, is judged at the repair's own load, and the sentence is named as not judged at.
 
 **First review.** Held at 639b06b6: 16 of 146 fresh talks gave a wrong Yes. A first reader of energies took any figure behind an energy's word, 14 cases, and only the load said last was compared with the repair's own, 2 cases. Both are mended as above.
 
 **Second review.** Held at b19d8f81 on two faults in 97 fresh talks: a larger load said as a multiple or a range was passed over behind a smaller one, and two wordings of an energy without its name were judged as a load. Both are mended as above.
+
+**Third review.** Held at d9b6228d: "the panel sees between 300 and 400 N/mm" was taken for a search and dropped, and four more forms of a larger load were passed over. The rule above closes the class: such a load is named beside the answer.
 
 **Evidence.** `tests/fracture-energy.test.ts`, `tests/repair-level.test.ts`, `tests/site-check.test.ts`, the question bank `tests/assistant-questions/repair.json`. The 666 pairs give no Yes and no No below 300 N/mm, nor do 2,500 talks of two or three earlier messages drawn from the same lists. Both sets were written by the builder; wordings written by someone else are the review's.

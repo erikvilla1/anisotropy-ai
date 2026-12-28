@@ -19,7 +19,7 @@ import { LOAD_CHANGED } from "./factor-words";
 import { notJudgedAt, saidBefore, statedLevels, type Stated } from "./stated-level";
 
 /** The words a level is read from: the question, and the person's messages before it, oldest first. */
-export type LevelSaid = { question: string; before: readonly string[] };
+export type LevelSaid = { question: string; before: readonly string[]; /** the same with the searches in it, for what is named beside an answer */ all?: readonly string[] };
 /** The level an answer is asked at. */
 export type RepairAt = {
   /** The load asked for with every factor of safety counted, in the repair's own unit; null where the page can't compare it. */
@@ -491,6 +491,35 @@ function mostSaid(before: readonly string[], held: RepairHeld, than: number): { 
   if (!most) return null;
   const later = all.slice(all.indexOf(most) + 1);
   return { plain: most.plain, words: most.words, asks: most.asks, stands: !later.some((one) => one.kind === most.kind || PUTS_RIGHT.test(one.words)) };
+}
+const PER_WIDTH_UNIT = /(?:\b|\d)(?:[kmg]?n|(?:kilo)?newtons?|lbs?|lbf|pounds?|kips?)\s*(?:\/|per\b|\ba\b)\s*(?:mm|cm|m|in|inch|millimet(?:er|re)|met(?:er|re)|centimet(?:er|re))\b(?!\s*(?:²|\^?2))|\bpli\b/i;
+const SCALES_LOAD = /\b(?:twice|thrice|doubl\w*|tripl\w*|quadrupl\w*|times|half|halv\w*|per\s*cent|percent|fold)\b|\d\s*(?:%|x\b|×)/i;
+/** A number beside a word of the load, with no unit or a whole force's, "the ultimate load is 400", "a pull of 60 kN", or in words. */
+const BARE_NUMBER = /(?<![\w./-])\d[\d.,]*(?![\d.,]*\s*-?\s*(?:mm|cm|m\b|in\b|inch|mils?\b|°|deg|steps?|pl(?:y|ies)|[kmg]?pa\b|[km]?psi|[km]si\b|c\b|f\b|hours?|cycles?|days?|years?|repairs?|ledges?))|\b(?:hundred|thousand)\b/i;
+const LOAD_WORD = /\b(?:loads?|loaded|loading|pull\w*|push\w*|tension|compression|gusts?)\b/i;
+const STATES = /\b(?:is|are|was|will|must|needs?|sees?|has|could|can\s+be)\b[^?]*[,;:]|\bif\b/i;
+/** Every sentence of the talk that speaks of a load by a figure per width or a multiple, and that neither the answer names nor was judged at. The
+ * readers know a closed list of forms, and another form is always found: so what they pass over is named here, and no Yes stands beside a load
+ * left out in silence (amendment 18). A question the page answered then, and what was taken back or set since, are not told again. */
+export function loadsLeftOut(ask: RepairAsk, held: RepairHeld, at: RepairAt | null, lines: readonly string[]): string | null {
+  if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level || !held.report) return null;
+  const unit = held.report.units.force, judged = at?.plain ?? held.report.lap.load, told = lines.join(" ");
+  let left: string[] = [];
+  for (const message of ask.level.all ?? ask.level.before) {
+    for (const { written, asks } of sentencesOf(message.replace(LOAD_CHANGED, " "), unit)) {
+      if (takesBack(written)) { left = []; continue; }
+      const text = withoutEnergies(written), figure = PER_WIDTH_UNIT.test(text) || (LOAD_WORD.test(text) && BARE_NUMBER.test(text)), scaled = SCALES_LOAD.test(text) && LOAD_WORD.test(text);
+      if (!(figure || scaled) || (asks && /^\W*(?:and\s+|so\s+|but\s+|ok(?:ay)?\W+)*(?:is|are|does|do|did|will|would|can|could|has|have|what|which|when|where|why|how|at)\b/i.test(written) && !STATES.test(written))) continue;
+      const figures = quantitiesIn(text).filter((q) => q.dimension === "running load").map((q) => loadIn(q.value, q.unit, unit));
+      const same_ = !scaled && figures.length > 0 && figures.length === (text.match(new RegExp(PER_WIDTH_UNIT.source, "gi")) ?? []).length && !/\b(?:between|from|to|and|or|add\w*|more|less|plus|minus)\b|\d\s*[-–]\s*\d/i.test(text) && judged !== undefined && figures.every((n) => n !== null && same(Math.abs(n), Math.abs(judged)));
+      const words = quote(written, 90);
+      if (!same_ && !told.includes(quote(written, 60).replace(/…$/, "")) && !left.includes(words)) left.push(words);
+    }
+    if (message.includes(LOAD_CHANGED)) left = [];
+  }
+  if (!left.length) return null;
+  const named = left.slice(-5), more = left.length - named.length;
+  return `Also said before, and not judged at here: ${named.map((w) => `“${w}”`).join(", ")}${more ? ` and ${more} more` : ""}. To have a load judged, ask again with it as one number, in ${unitText(unit)}.`;
 }
 /** The figures of the talk and the question that were taken for a fracture energy and not for a load, told with the answer so that none is left
  * out in silence. Null where there is none. */

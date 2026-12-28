@@ -20,7 +20,7 @@ import { numbersLeft } from "./numbers-left";
 import { askedAgain, askedBeforeFactor, askedWithoutFactor, bareNumber, factorInFigures, factorLine, NOT_ONE_FACTOR, recordOf, saidFactor, saysFactor, SENTENCES, TYPICAL, WHICH_FACTOR, whichFactor, withFactorLine, withoutFactor, withoutNone, withoutUnread, type FactorSaid } from "./repair-safety";
 import { countedAnswer, type RepairSafety } from "./repair-factor";
 import { TURNED, YES_NO } from "./asked-of";
-import { energiesTold, askedAt, atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, type LevelSaid, type RepairAt } from "./repair-level";
+import { energiesTold, loadsLeftOut, askedAt, atLevel, levelOf, PULL, PUSH, putIn, STAYS_ELASTIC, withoutLoadAsked, type LevelSaid, type RepairAt } from "./repair-level";
 import { energyFigures, isEnergy } from "./fracture-energy";
 import { askApart, CHANGES_IT, ELASTIC_AT, loadIn, loadsSpelled, mayStateFactor, MORE_BEHIND, notALoad, OTHER_UNIT, PUT_ON, saidAsLoad, saidAsSize, shareAfter, sharedBefore, SPEAKS_OF_FACTOR, unfinished, unitApart } from "./repair-load";
 import { askedStep, askedStress, inPlies, pliesWords as pliesNamed, stressWords, type AskedStress } from "./asked-stress";
@@ -1560,7 +1560,8 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
   // a run asked for here is of the steps as they stand, and its numbers are read from the run the page keeps: the page says there what it was solved for
   const read = ask.route === "repair-result" || (ask.route === "repair-reference" && answer.lines.length > 0), solvedFor = read && answer.kind !== "none" && answer.kind !== "ask" ? repairSolvedFor(held.repair) : null;
   const judges = /\b(?:elastic|Yes|No)\b/.test(answer.heading) || at !== null, energies = judges && !(ask.route === "repair-result" && ask.topic === "stated") ? energiesTold(ask) : null; // a figure left out of the load is said, never silent (amendment 18)
-  const lines = [...(solvedFor && held.steps ? [STEPS_NOT_WORKED] : []), ...answer.lines, ...(energies ? [energies] : []), ...(waits.length ? [notMade(waits)] : [])];
+  const passed = judges || /\b(?:lets?\s+go|carr(?:y|ies)|holds?|fails?|breaks?|limit|reached)\b/i.test(answer.heading) ? loadsLeftOut(ask, held, at, answer.lines) : null;
+  const lines = [...(solvedFor && held.steps ? [STEPS_NOT_WORKED] : []), ...answer.lines, ...(passed ? [passed] : []), ...(energies ? [energies] : []), ...(waits.length ? [notMade(waits)] : [])];
   return { ...answer, lines, ...(solvedFor ? { solvedFor } : {}) };
 }
 /** The line on a change a message holds beside its question: it is not made, in the person's words. */
