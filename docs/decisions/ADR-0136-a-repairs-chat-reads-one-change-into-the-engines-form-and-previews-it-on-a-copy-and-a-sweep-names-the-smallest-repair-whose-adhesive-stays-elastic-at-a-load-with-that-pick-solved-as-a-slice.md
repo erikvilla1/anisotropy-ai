@@ -409,11 +409,13 @@ Built as decided, with these additions and differences.
 - *Directions.* "In the width direction", "at right angles" and the like are another way of loading, with no Yes and no No (amendment 15). "Width", "each", "fuel", "air", "hydraulic" and "service" are no longer words of a load's name. "Per unit width" stays one.
 
 **Not in it.**
-- An old talk kept only in its words has lost the mark of a load changed, so a change said and carried out in it may count again; the first line shows it.
+- A talk saved before this amendment, or kept only in its words, holds no mark of a load changed in the form, so a change said and then made there may count again; the first line shows it.
+- A load offered and dismissed on its card still counts as said, as before. A change said between two cards goes with the later one where the first is tapped.
+- "Double it" behind a sentence that is not of the load is often asked back, on the safe side.
 - A plain question behind "what happens at 300 N/mm?" is judged at the load stated or said, which the answer names.
 - Of a multiple and a later load in figures the larger is judged, as in amendment 15, on the safe side.
 - "Take off 60 N/mm" and "take away 80 N/mm" with no "the load" behind them are asked about, as amendment 15 asks.
 - "Undo that" is asked about.
 - The pages of the coupon, the plate and the wing read an earlier load by `lib/stated-level.ts`, which is unchanged. **Open.**
 
-**Evidence.** `tests/load-steps.test.ts`, `tests/repair-level.test.ts`, the question bank `tests/assistant-questions/repair.json`. Six sets of fresh talks, 340 in all, each written before it was run. Five of them each found a fault, which was mended, and the fifth set met its mark. The first solver review found four more, among them a load thrown away by "keep the steps as before"; its talks are run with every change. Of its 6,000 generated talks 3,515 were judged at a wrong load before this amendment and 29 are now. The 7,108 lines of the earlier sets were replayed at 100 and 280 N/mm stated.
+**Evidence.** `tests/load-steps.test.ts`, `tests/repair-level.test.ts`, the question bank `tests/assistant-questions/repair.json`. Six sets of fresh talks, 340 in all, each written before it was run. Five of them each found a fault, which was mended, and the fifth set met its mark. The first solver review found four more, among them a load thrown away by "keep the steps as before"; its talks are run with every change. Four more rounds of the review found nine (a card tapped late, a load changed with the chat hidden, a number typed in another unit, a talk of an older version); the fifth is clear. Of its 6,000 generated talks 3,515 were judged at a wrong load before this amendment and 29 are now. The 7,108 lines of the earlier sets were replayed at 100 and 280 N/mm stated.
