@@ -38,4 +38,4 @@ export function multiplesOfLoad(sentence: string): Span[] {
 /** A load said as an amount put on the load stated, "if the load rises by 200 N/mm", "200 N/mm more", or taken from it, "take 40 N/mm off the load":
  * the amount as written, its sign and what it is measured from, never the load itself (`lib/load-change.ts`, one rule for every page). "Rises to
  * 200 N/mm" is the load; null where no amount is said so. */
-export const amountOnLoad = changesOfLoad(LOAD_FIGURE);
+export const amountOnLoad = changesOfLoad(LOAD_FIGURE, true);

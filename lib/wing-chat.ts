@@ -12,6 +12,7 @@ import {
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { askedLevel, askForNumber, levelWords, namesLevel, unitOf, type AskedLevel } from "./asked-level";
+import { shareOffBy } from "./load-change";
 import { notJudgedAt, saidBefore, statedLevels, type OwnLoads } from "./stated-level";
 import { changeChecked, wingChecked } from "./ways-of-failing";
 import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
@@ -341,7 +342,9 @@ function readOf(message: string): WingRead {
   if (/\ballowables?\b|\b[ab][\s-]?basis\b|\bbasis\b|\bdesign values?\b|\bstrengths? (?:do|did|are|were) (?:you|we) us|\b(?:which|what) strengths?\b|\bmaterial (?:values|data|properties)\b/.test(text)) {
     return { route: "wing-strengths", part: rulePart(text) };
   }
-  const rules = RULE_WORDS.filter(([, pattern]) => pattern.test(text)).map(([rule]) => rule);
+  // "with a 10% tolerance", "10% either way": how far the load may be off, and no rule of the plies
+  const said = shareOffBy(text), off = said && (SPREADS.test(text) || (SAYS_A_LOAD.test(text) && !HAS_TEN.test(text))) ? said : null, ruled = off && !/\brules?\b/.test(text) ? `${text.slice(0, off.start)} ${text.slice(off.end)}` : text;
+  const rules = RULE_WORDS.filter(([rule, pattern]) => pattern.test(ruled) && !(rule === "ten_percent" && SAYS_A_LOAD.test(ruled) && !OF_PLIES.test(ruled) && !HAS_TEN.test(ruled))).map(([rule]) => rule);
   const allRules = /\bdesign rules?\b|\b(?:the|all) rules\b/.test(text);
   if (rules.length || allRules) {
     const limit = /^(?:what|how many|how much|how long|how steep|which)\b|\b(?:max(?:imum)?|min(?:imum)?|limit|should i use|allowed|can i)\b/.test(text)
@@ -415,9 +418,16 @@ const DECIDES = /\b(?:un)?safe(?:ly)?\b|\bairworth|\bcertif|\bstrong enough\b|\b
 const FAILING = String.raw`(?:fail|buckl|break|broke|crack|crush|collaps|snap|ruptur|cripp?l|wrinkl)\w*`;
 const SO_FIRST = /\bfirst\b|\bgovern|\bcritical\b|\bweakest\b|\bworst\b|\blowest\b/;
 const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero|0)\b|\bunsafe\b|\boverload|\btoo (?:thin|weak)\b`);
-const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
+const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?|fail(?:s|ed)?\s+to)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
 const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
+
+const HAS_TEN = /\b(?:has|have|there\s+is|is\s+there|are\s+there|there\s+are|keeps?|kept)\b[^,;?]*\b(?:10|ten)\s*(?:%|per)|\bthe\s+(?:10|ten)\s*(?:%|per)/, SPREADS = /±|\+\s*\/|\b(?:toleranc|error|scatter|spread|uncertain|variation|variability|deviat|band|leeway|inaccura|fluctuat|give or take|plus or minus|by\s+(?:about\s+|up\s+to\s+)?(?:10|ten)\s*(?:%|per))/;
+/** What a question of the 10 % rule speaks of beside it. A 10 % beside a load alone is the load's. */
+const OF_PLIES = /\b(?:rules?|pl(?:y|ies)|directions?|angles?|orientations?|layups?|laminates?|stack\w*|fib(?:re|er)s?|meets?|satisf\w+|compl(?:y|ies))\b|°|\bdeg/, SAYS_A_LOAD = /\b(?:loads?|loading|pull\w*|push\w*|lift|weight|gusts?|pressure|force)\b/;
+
+/** "Does it need twice the load to fail?" asks which load breaks it, not whether that load does. */
+const TAKES_TO_FAIL = /\b(?:needs?|requires?|takes?|took|needed|required)\b/;
 
 /** What a yes-or-no question asks to be so: "will the spar break?" that it fails, "does the skin hold without buckling?" that it holds,
  * "does it pass or fail?" neither. */
@@ -425,7 +435,7 @@ function soAsked(text: string, ofPart: boolean): AskedVerdict["so"] {
   if (!ofPart && SO_FIRST.test(text)) return "first"; // what a question of a part compares is read in `orderAsked`
   const plainly = text.replace(NOT_FAILS, " hold ");
   const holds = SO_HOLDS.test(plainly), fails = SO_FAILS.test(plainly);
-  return holds === fails ? null : holds ? "holds" : "fails";
+  return holds === fails || (fails && TAKES_TO_FAIL.test(plainly)) ? null : holds ? "holds" : "fails";
 }
 
 const DEFINING = /^(?:what's|whats|what is|what are)\s+(?:a |an )?(?:b-basis|a-basis|b-estimates?|allowables?|basis values?|design values?|ply drops?|run-?outs?|margins? of safety|buckling|shear flow|spar caps?|10 ?% rule|balance|symmetry)\b/;

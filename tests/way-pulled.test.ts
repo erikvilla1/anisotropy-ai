@@ -183,7 +183,9 @@ test("a multiple of the load that gives a multiple of something is a question of
 });
 
 test("a word of giving in said of a stress, or an uncertainty of the result, refuses no ordinary question (register VR-979)", () => {
-  for (const words of ["Does the stress scale up to twice the load?", "Is it linear up to twice the load?", "Does twice the load yield twice the stress?", "Does the stress split evenly at twice the load?", "Is scaling allowed at twice the load?", "Does the strength stay the same at twice the load?", "Does twice the load make it bend more?"]) assert.equal(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
+  for (const words of ["Does the stress scale up to twice the load?", "Is it linear up to twice the load?", "Does twice the load yield twice the stress?", "Does twice the load make it bend more?"]) assert.equal(ask(words, "bend-settled").heading, "Yes: the solve is linear", words);
+  // these ask something else, or may, so they are told the solve is linear with no yes
+  for (const words of ["Does the stress split evenly at twice the load?", "Is scaling allowed at twice the load?", "Does the strength stay the same at twice the load?"]) assert.equal(ask(words, "bend-settled").heading, "The solve is linear", words);
   for (const words of ["Will the coupon collapse under the stress of twice the load?", "Does it snap under the strain of twice the load?", "Does it yield at twice the load?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, /^(?:Yes|No)\b/, words);
   for (const words of ["Can I trust it with 5% uncertainty?", "Is it accurate with 5% uncertainty?", "Is it correct to 5% uncertainty?", "Is there a 5% uncertainty?", "Is this right with 95% confidence?"]) assert.match(ask(words, "bend-settled").heading, /^Yes: every value followed has settled/, words);
   for (const words of ["Does it hold at twice the load with 1.5x uncertainty?", "Is it strong enough with 1.5x uncertainty?", "Will it break with 10% uncertainty on the load?"]) assert.doesNotMatch(ask(words, "bend-settled").heading, /^(?:Yes|No)\b/, words);
