@@ -720,8 +720,8 @@ def _of_bolts(sentence: str, kept: Sequence[dict[str, Any]], held: Any) -> Count
 
 
 _A_TIMES = re.compile(r"\s*(?:x|×|\*|times)\s*\d", re.I)  # "2 x 150 N/mm"
-_SO_MANY = re.compile(r"\bthere\s+are\s+#\s*(?:[.,;]|$)|(?<!of)(?<!is)(?<!by)(?<![=:])\s+#\s*(?:in\s+(?:all|total)|altogether)\b", re.I)  # "there are four", "four in all"
-_EACH_OF = re.compile(r"\b(?:each|every|all|any)\s+(?:(?:one\s+)?of\s+)?(?:(?:the|them|these|those|our|its)\s+)?$", re.I)  # "each of the two"
+_SO_MANY = re.compile(r"\bthere\s+are\s+$", re.I)  # "there are four", and not "four in all", which a margin may be too
+_EACH_OF = re.compile(r"\b(?:each|every)\s+(?:one\s+)?of\s+(?:(?:the|them|these|those|our|its)\s+)?$", re.I)  # "each of the two"
 
 
 def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[str, Any]], held: Any = None, factor: float | None = None, tried: str | None = None,
@@ -747,11 +747,15 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         near = _clause(sentence, place)
         return not place.quantity and not _LIST_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
 
+    factors = named_factors(sentence) if counted else []
+
     def of_parts(use: _Use, place: Written) -> bool:
         if use.path == "safety.factor" and _OF_SHEAR.match(after[place.start]) and sentence[place.start:place.stop].lower() in ("double", "twin"):
             return False  # "in double shear" is no factor of 2
+        if use.path in counted and use.worked and not use.quantity and any(place.start < f.stop and f.start < place.stop for f in factors):
+            return False  # a number the message names as a factor is never a count
         return not use.worked or bool(use.quantity) or use.path not in counted or bool(
-            any(pattern.match(after[place.start]) for pattern in (_BOLTS_COUNTED, _COUNTED, _PLATES_COUNTED, _A_TIMES)) or _EACH_OF.search(sentence[:place.start]) or _SO_MANY.search(sentence[:place.start] + "#" + after[place.start]))
+            any(pattern.match(after[place.start]) for pattern in (_BOLTS_COUNTED, _COUNTED, _PLATES_COUNTED, _A_TIMES)) or _EACH_OF.search(sentence[:place.start]) or _SO_MANY.search(sentence[:place.start]) and re.match(r"\s*(?:[.;]|$)", after[place.start]))
 
     def take(match) -> None:
         for place in places:

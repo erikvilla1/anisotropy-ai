@@ -564,7 +564,8 @@ def test_a_load_per_bolt_all_in_is_no_reply_that_it_is_the_whole():
 
 
 # a factor of safety that is also how many parts there are: neither the one for the other nor the one lost in the other
-SAFETY = ["The factor of safety is {f}.", "It must hold {f} times that.", "Keep a margin of {f} on it.", "Use {f} on the load.", "The load factor is {f}.", "It has to survive {f}x.", "Take a factor of {f} altogether."]
+SAFETY = ["The factor of safety is {f}.", "It must hold {f} times that.", "Keep a margin of {f} on it.", "Use {f} on the load.", "The load factor is {f}.", "It has to survive {f}x.", "Take a factor of {f} altogether.",
+          "All {f} of the safety factor are needed.", "Hold every {f} of safety."]
 
 
 
@@ -584,7 +585,7 @@ def test_a_factor_of_safety_equal_to_the_number_of_bolts_or_rows_stands_beside_t
 def test_a_factor_of_safety_of_two_stands_beside_a_load_on_each_strap_or_shear_plane():
     held = {"middle": "load_in", "adherends": {"load_in": {"modulus": 70000.0}, "load_out": {"modulus": 70000.0}}, "adhesives": [{"shear_modulus": 800.0, "thickness": 0.2, "shear_strength": 35.0}],
             "steps": [{"length": 25.0, "load_in_thickness": 3.0, "load_out_thickness": 1.5}], "applied": {"load": 100.0}, "units": "mm-MPa"}
-    for of in SAFETY:
+    for of in [*SAFETY, "Use factor of safety {f} in total.", "Keep {f} in all."]:
         for factor in (2, 3):
             message = f"Now each strap carries 150 N/mm. {of.format(f=factor)}"
             for stated in ((said("safety.factor", str(factor)),), ()):
@@ -605,7 +606,7 @@ def test_a_factor_of_safety_is_still_not_worked_into_a_load():
         assert not bolted(words, said("applied.force", load), two, table=LATER["single"]).ok, (words, load)
 
 
-@pytest.mark.parametrize("words", ["Now each of the six bolts carries 12 kN.", "Now each bolt carries 12 kN, and there are 6 bolts.", "Now each bolt carries 12 kN, and there are six.", "Now each bolt carries 12 kN, six in all.", "Now the 6 bolts carry 12 kN each."])
+@pytest.mark.parametrize("words", ["Now each of the six bolts carries 12 kN.", "Now each bolt carries 12 kN, and there are 6 bolts.", "Now each bolt carries 12 kN, and there are six.", "Now the 6 bolts carry 12 kN each."])
 def test_the_number_of_bolts_written_beside_their_load_is_no_factor(words):
     out = bolted(words, said("applied.force", "= 6 * 12 kN"), table=LATER["single"])
     assert out.ok and not out.unread, (out.reasons, out.unread)
