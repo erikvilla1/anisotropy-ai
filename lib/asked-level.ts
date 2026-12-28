@@ -3,6 +3,7 @@
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
 import { factorPhrases, readable, SHORT_RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
 import { changeOfLoad, loadOffBy, shareOffBy } from "./load-change";
+import { readOnce } from "./message-text";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
 
 /** What a unit measures, as far as a load or a movement is stated in one. */
@@ -520,7 +521,7 @@ const OFF = loadOffBy("¤");
 /** What says so stands beside the amount: only so many characters round it are read, so that a table of loads is not read whole for each of its numbers. */
 const NEAR = 240;
 /** `pageReads` is for a page that reads a change of the load, a second load and a margin by itself, and asks back in its own words (`levelNamed`). */
-export function askedLevel(question: string, pageReads = false): AskedLevel {
+function levelOf(question: string, pageReads: boolean): AskedLevel {
   const factor = factorOf(question), figures = inFigures(factor.rest), rest = figures.text;
   const found = multipleIn(changesInFigures(rest)), times = found && "value" in found ? found.value : null, stated = quantitiesIn(rest);
   // "raise the load by 5 kN" states no load: 5 kN is what is added to one (`lib/load-change.ts`)
@@ -537,6 +538,9 @@ export function askedLevel(question: string, pageReads = false): AskedLevel {
   const also = found && "value" in found && found.also !== undefined ? { also: found.also * (held ?? 1) } : {};
   return { times: (times ?? 1) * (held ?? 1), ...also, of, quantities, safety: held, words: words.length ? words.join(" and ") : null, unread: null };
 }
+
+/** The level a question names. One answer asks it many times. */
+export const askedLevel = readOnce(levelOf, (level) => ({ ...level, quantities: [...level.quantities] }));
 
 /** The level as the repair page takes it. It works a changed load from the load held and names two loads itself (`lib/repair-level.ts`, ADR-0136
  * amendment 15), so neither makes the level unread here. */

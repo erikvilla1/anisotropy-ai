@@ -42,6 +42,7 @@ const OFF_WORDS = String.raw`(?:\b(?:(?:to\s+)?within|${SPREAD}\s+(?:is|of|in\s+
 const OFF_BEHIND = String.raw`\s*,?\s*(?:(?:in\s+|on\s+|to\s+)?(?:either|any)\s+(?:way|direction|side)\b|(?:in\s+)?one\s+way\s+or\s+(?:the\s+other|another)\b|here\s+or\s+there\b|(?:±|\+\s*/\s*[-−–])(?!\s*\d)|give\s+or\s+take\b|(?:up|over|above|higher|plus)\s*(?:or|and|/)\s*(?:down|under|below|lower|minus)\b|(?:down|less|under|below|lower|minus)\s*(?:or|and|/)\s*(?:up|more|over|above|higher|plus)\b|(?:of\s+|for\s+)?(?:(?:the|an?)\s+)?(?:load\s+|possible\s+)?${SPREAD}\b|of\s+(?!(?:the\s+|its\s+)?(?:applied\s+|stated\s+|design\s+)?(?:load|pull|push|tension|force|compression)\b)[a-z]+\s+(?:in|on|of|around|about)\s+(?:the|its)\s+(?:load|pull|push|force)\b(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b))`;
 /** "At the load, 40 N/mm each way": how far off. "With 40 N/mm each way" is a load in two directions. */
 const A_LOAD = String.raw`\b(?:load|pull|push|force)\b(?!\s+of\b)`, BOTH_WAYS = String.raw`\s*,?\s*(?:each\s+way|(?:in\s+)?both\s+(?:ways|directions))\b`;
+const SAYS_BOTH_WAYS = new RegExp(BOTH_WAYS, "i");
 const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out|maybe|perhaps|possibly)\s+`, String.raw`\s+(?:off|out|wrong|different)\b(?!\s+(?:of|the)\b)`];
 
 /** Where a text gives an amount as how far a load may be off; `figure` as in `changesOfLoad`. `sure` where no other reading is left: "back the load
@@ -49,9 +50,11 @@ const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out|
 export function loadOffBy(figure: string): (text: string) => { words: string; start: number; end: number; phrase: string; sure: boolean } | null {
   const AMOUNT = `${BEFORE}(?<amount>${figure})`;
   const forms = [[`${SIGNS}\\s*${AMOUNT}`, true], [`${AMOUNT}${OFF_BEHIND}`, true], [IS_OFF[0] + AMOUNT + IS_OFF[1], true], [`(?:\\bby\\s+|${A_LOAD}[^.;:?!]*?)${AMOUNT}${BOTH_WAYS}`, true], [String.raw`${AMOUNT}\s+(?:more|higher|up|over|above)\s+(?:or|and)\s+${figure}\s+(?:less|lower|down|under|below)\b`, true], [`${OFF_WORDS}\\s*${AMOUNT}`, false]] as const;
-  const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure] as const);
+  const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure, form.endsWith(BOTH_WAYS)] as const);
   return (text) => {
-    for (const [pattern, sure] of read) {
+    const bothWays = SAYS_BOTH_WAYS.test(text);
+    for (const [pattern, sure, ways] of read) {
+      if (ways && !bothWays) continue; // looked for first: the form reads on from each "load" to the end of its clause
       const m = pattern.exec(text);
       if (!m) continue;
       const words = m.groups!.amount.trim(), start = m.index + m[0].lastIndexOf(words);

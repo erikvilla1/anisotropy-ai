@@ -30,9 +30,9 @@ export const RUN = runOf("*");
 const ONE = SMALL.slice(0, 9).join("|");
 const IN_ROW = String.raw`(?:[0-9]{1,3}(?:,[0-9]{3})+(?!,?[0-9])(?:\.[0-9]+)?|[0-9]+,(?:[0-9]{1,2}|[0-9]{4,})(?!,?[0-9])|[0-9]*\.[0-9]+(?![0-9])|[0-9]+(?![0-9])(?:\s?${GLYPH})?|\b(?:(?:${TENS.join("|")})(?:[\s-]+(?:${ONE})|(?![\s-]+(?:${ONE})\b))|${[...SMALL].reverse().join("|")})\b)`;
 const BETWEEN = String.raw`(?:\s*[-–−:/x×*·+^]+\s*|\s+(?![-–−:/x×*·+^])|\s*(?:-\s*)?\b(?:to|times|point)\b\s*(?:-\s*)?)`;
-/** The same inside a longer pattern. "1.5" can be read as "1.5" or as "1" and ".5", so a pattern that fails behind a row of n numbers tries 2^n ways of `RUN`: here a run is a row of six numbers
- * or more, "10/20/30/40/50/60", or five numbers and words of any kind. */
-export const SHORT_RUN = String.raw`(?:${IN_ROW}(?:${BETWEEN}${IN_ROW}){5,}${SHARE}|${runOf("{0,4}")})`;
+/** The same inside a longer pattern. "1.5" can be read as "1.5" or as "1" and ".5", so a pattern that fails behind a row of n numbers tries 2^n ways of `RUN`: here a run is a row of 6 to
+ * 40 numbers, "10/20/30/40/50/60", or five numbers and words of any kind. 40 is so many that a pasted table is not read to its end from each of its numbers. */
+export const SHORT_RUN = String.raw`(?:${IN_ROW}(?:${BETWEEN}${IN_ROW}){5,39}${SHARE}|${runOf("{0,4}")})`;
 
 const digits = (word: string): string => { const at = SMALL.indexOf(word); return at >= 0 && at < 9 ? String(at + 1) : /^[0-9]+$/.test(word) ? word : ""; };
 function plain(text: string): number | null {

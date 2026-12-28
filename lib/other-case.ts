@@ -116,7 +116,8 @@ const SIZED = /^\s*\S*(?:width|length|thickness|span|size|diameter)/i;
 
 // ------------------------------------------------------- the phrases with a number, or a word of change, that name no case of a coupon
 
-const N = String.raw`[-+−±]?(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)*`, LIST = String.raw`${N}(?:\s*(?:(?<=\d),(?=\D|\d{1,3}\s\d{3})|(?<!\d),|and|or|&)\s*(?:and\s+)?${N})*`, LEN = String.raw`(?:mm|cm|m|millimet(?:er|re)s?|in|inch(?:es)?)\b`;
+/** A number; `N` is one that begins there and not inside another, so that a row of them is tried once. */
+const DIGITS = String.raw`(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d+)*`, N = String.raw`[-+−±]?(?:(?<!\d)(?<!\d[.,])|(?=\d{1,3}\s\d{3}))${DIGITS}`, LIST = String.raw`${N}(?:\s*(?:(?<=\d),(?=\D|\d{1,3}\s\d{3})|(?<!\d),|and|or|&)\s*(?:and\s+)?[-+−±]?${DIGITS})*`, LEN = String.raw`(?:mm|cm|m|millimet(?:er|re)s?|in|inch(?:es)?)\b`;
 /** The units an answer is given in: a stress, a strain, a force, a length, a share. */
 const ANSWER_UNIT = String.raw`(?:[kmg]?pa|[km]?si|k?n(?:\/mm(?:²|\^?2)?)?|lbf?s?|kips?|mm|cm|in(?:ch(?:es)?)?|%|percent|per\s+cent|microstrain|µε|με)(?![\w/])`;
 const SIZE_WORD = String.raw`(?:width|length|long|wide|thick(?:ness)?|diameter|span|hole|tabs?|size)`;
