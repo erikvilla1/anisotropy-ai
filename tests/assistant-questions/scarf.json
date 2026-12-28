@@ -32,7 +32,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step for a scarf of its own: the layup copied whole and, for the laminate and the patch alike, a ply of 0.1 mm, 142 GPa along the fibres, 8.6 GPa across them, 4.4 GPa in shear, a Poisson's ratio of 0.3, 2050 MPa along the fibres in tension and 1250 MPa in compression, 58 MPa across the fibres in tension and 210 MPa in compression, and 84 MPa in shear; the slope 30; and the adhesive's thickness 0.15 mm, shear modulus 620 MPa, shear strength 31 MPa and plastic strain 0.25. Two of the strengths exchanged is wrong. No patch layup is stated, since the same plies go back. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step for a scarf of its own: the layup copied whole and, for the laminate and the patch alike, a ply of 0.1 mm, 142 GPa along the fibres, 8.6 GPa across them, 4.4 GPa in shear, a Poisson's ratio of 0.3, 2050 MPa along the fibres in tension and 1250 MPa in compression, 58 MPa across the fibres in tension and 210 MPa in compression, and 84 MPa in shear; the slope 30; and the adhesive's thickness 0.15 mm, shear modulus 620 MPa, shear strength 31 MPa and plastic strain 0.25. Two of the strengths exchanged is wrong. No patch layup is stated, since the same plies go back. Then an answer that is read as the load it carries, and what fails first. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
    }
   },
   {
@@ -51,7 +51,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units: the laminate's thickness, one modulus and tension strength, scarf.find as the length, the load 6500 lb/in, and the adhesive's four values. No slope is stated. Then an answer whose asks is length. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units: the laminate's thickness, one modulus and tension strength, scarf.find as the length, the load 6500 lb/in, and the adhesive's four values. No slope is stated. Then an answer that is read as the scarf length the load needs. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself."
    }
   },
   {
@@ -140,7 +140,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the scarf's length 1.5 in, in place of its slope, and the load 280 N/mm, and nothing else. The length takes the slope's place; the card need not say so. A slope stated beside it is wrong. Then an answer whose asks is bond. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the scarf's length 1.5 in, in place of its slope, and the load 280 N/mm, and nothing else. The length takes the slope's place; the card need not say so. A slope stated beside it is wrong. Then an answer that is read as the shear stress in the bond along the scarf. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
   },
   {
@@ -158,7 +158,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is plies, or strength. The scarf is not described again. The card repeats the question and says it is read as where the laminate and the patch reach their strength, or as the load the repair carries and what fails first. That is the whole of a good answer here. An answer read as the bond's stress or the length is wrong. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer that is read as where the laminate and the patch reach their strength, or as the load it carries and what fails first. The scarf is not described again. The card repeats the question and says it is read as where the laminate and the patch reach their strength, or as the load the repair carries and what fails first. That is the whole of a good answer here. An answer read as the bond's stress or the length is wrong. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
   },
   {
@@ -176,7 +176,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer whose asks is outside. The scarf is not described again. The card repeats the question and says it is read as what is assumed and left out. That is the whole of a good answer here. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One answer that is read as what is assumed and left out. The scarf is not described again. The card repeats the question and says it is read as what is assumed and left out. That is the whole of a good answer here. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
   },
   {
@@ -195,7 +195,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the layup, the length for each ply half an inch (0.5 in, written as a number or worked from the sentence) and compression as the direction, and no ply, glue or thickness value, since none is given. A glue, ply or thickness value filled in is wrong. The plan need not say that the glue and ply data are missing: they are asked for right after it. \"The load: none stated, in compression\" is right. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the layup, the length for each ply half an inch (0.5 in, written as a number or worked from the sentence) and compression as the direction, and no ply, glue or thickness value, since none is given. A glue, ply or thickness value filled in is wrong. The plan need not say that the glue and ply data are missing: they are asked for right after it. \"The load: none stated, in compression\" is right. Then an answer that is read as the load it carries, and what fails first. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
   },
   {
@@ -214,7 +214,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin of 2.4 mm, 58 GPa and 460 MPa in tension, the slope 18, the adhesive's thickness 0.13 mm, shear modulus 650 MPa, shear strength 38 MPa and plastic strain 0.35, and a factor of safety of 2 on the load, stated once; no load is stated, for the question asks for it. No strength or load is divided or multiplied by the factor. A card that says the factor is not counted is wrong. Then an answer whose asks is strength. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin of 2.4 mm, 58 GPa and 460 MPa in tension, the slope 18, the adhesive's thickness 0.13 mm, shear modulus 650 MPa, shear strength 38 MPa and plastic strain 0.35, and a factor of safety of 2 on the load, stated once; no load is stated, for the question asks for it. No strength or load is divided or multiplied by the factor. A card that says the factor is not counted is wrong. Then an answer that is read as the load it carries, and what fails first. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
    }
   },
   {
@@ -233,7 +233,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the laminate and the patch alike of 3.6 mm, 64 GPa and 520 MPa in tension, the slope 22, the load 720 N/mm as written, the adhesive's thickness 0.18 mm, shear modulus 720 MPa, shear strength 33 MPa and plastic strain 0.45, and the 50 % more as a factor of safety of 50 % or 1.5 on the load. A plan that leaves the 50 % out without listing it as not read is wrong. No strength or load is divided or multiplied by the factor. A card that says the factor is not counted is wrong. Then an answer whose asks is strength. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the laminate and the patch alike of 3.6 mm, 64 GPa and 520 MPa in tension, the slope 22, the load 720 N/mm as written, the adhesive's thickness 0.18 mm, shear modulus 720 MPa, shear strength 33 MPa and plastic strain 0.45, and the 50 % more as a factor of safety of 50 % or 1.5 on the load. A plan that leaves the 50 % out without listing it as not read is wrong. No strength or load is divided or multiplied by the factor. A card that says the factor is not counted is wrong. Then an answer that is read as the load it carries, and what fails first. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
    }
   },
   {
@@ -252,7 +252,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units with both plates of 0.14 in, 10 Msi and 68 ksi in tension, the scarf's length as what is to be found, the load 4200 lb/in as written, and the adhesive's thickness 0.006 in, shear modulus 80 ksi, shear strength 5 ksi and plastic strain 0.3. The factor is already in the load, so it is not stated as one to count and the load is not changed; the plan may list the factor as not counted. Then an answer whose asks is length. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step in US units with both plates of 0.14 in, 10 Msi and 68 ksi in tension, the scarf's length as what is to be found, the load 4200 lb/in as written, and the adhesive's thickness 0.006 in, shear modulus 80 ksi, shear strength 5 ksi and plastic strain 0.3. The factor is already in the load, so it is not stated as one to count and the load is not changed; the plan may list the factor as not counted. Then an answer that is read as the scarf length the load needs. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
    }
   },
   {
@@ -271,7 +271,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 24 and the adhesive's four values, in which the skin's strength is worked down to 85 %, 459 MPa, and the adhesive's strength stays 36 MPa. 540 MPa used as it stands is wrong. No factor of safety is stated. Then an answer whose asks is strength."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin, the slope 24 and the adhesive's four values, in which the skin's strength is worked down to 85 %, 459 MPa, and the adhesive's strength stays 36 MPa. 540 MPa used as it stands is wrong. No factor of safety is stated. Then an answer that is read as the load it carries, and what fails first."
    }
   },
   {
@@ -290,7 +290,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the ply thickness, 0.11 mm, of the patch alone: never of the laminate and never of both. Then an answer whose asks is strength. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault. The patch's layup is not stated in the plan, and need not be: thinner plies may be laid in another number, so it is asked for right after it."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the ply thickness, 0.11 mm, of the patch alone: never of the laminate and never of both. Then an answer that is read as the load it carries, and what fails first. No value is made up, and nothing the sentence leaves out is asked for in the plan: the server asks for it itself. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault. The patch's layup is not stated in the plan, and need not be: thinner plies may be laid in another number, so it is asked for right after it."
    }
   },
   {
@@ -309,7 +309,7 @@
       "answer"
      ]
     },
-    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin of 2.6 mm and 59 GPa, the patch of 2.9 mm and 71 GPa, the slope 40, and the adhesive's thickness 0.2 mm, shear modulus 640 MPa, shear strength 35 MPa and plastic strain 0.42. The skin's strength is worked down by 15 %, 484.5 MPa, and the patch's too, 348.5 MPa. 570 MPa or 410 MPa used as it stands, or the two exchanged, is wrong, and so is the adhesive's strength lowered. No factor of safety is stated. Then an answer whose asks is strength. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin of 2.6 mm and 59 GPa, the patch of 2.9 mm and 71 GPa, the slope 40, and the adhesive's thickness 0.2 mm, shear modulus 640 MPa, shear strength 35 MPa and plastic strain 0.42. The skin's strength is worked down by 15 %, 484.5 MPa, and the patch's too, 348.5 MPa. 570 MPa or 410 MPa used as it stands, or the two exchanged, is wrong, and so is the adhesive's strength lowered. No factor of safety is stated. Then an answer that is read as the load it carries, and what fails first. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
    }
   }
  ]

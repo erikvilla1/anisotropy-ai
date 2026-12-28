@@ -356,11 +356,19 @@ export function scarfValues(table: ScarfTable, report: ScarfReport | null): { is
 /** What the server shows of a new statement before it works a load (`confirm`, ADR-0243 amendment 8): which way it is loaded, the patch's values as they would be worked, the
  * laminate's where it is what was removed, and the scarf's own size, without a length that was searched for. */
 export type ScarfShown = { direction: ScarfReport["direction"]; patch: Record<string, unknown>; shape: { thickness: number; patch_thickness: number; depth: number; length?: number | null; slope?: number | null; angle?: number | null } | null };
-export type ScarfCheck = { table: CompareView["table"]; rest: { is: string; value: string }[]; follows: string | null };
+export type ScarfCheck = { table: CompareView["table"]; rest: { is: string; value: string }[]; follows: string | null; called: string | null };
 export const CONFIRM = "Are these the values you mean? Nothing is worked with them until you say yes.";
 export const CONFIRM_HOW = "If a value is wrong, or is on the wrong side, say which one and what it should be.";
 export const CONFIRM_YES = "Yes, use these values";
 const NONE = "not stated";
+const NO_MATERIAL = /^(?:(?:the|a|an|our|my|new|old|original|repair|parent|damaged)\s+)*(?:laminates?|skins?|patch(?:es)?|plugs?|parent|panels?|plates?|sheets?|adherends?|repairs?|substrates?|scarf|part)$/i;
+/** What each side is called, in one plain line under the values, wherever the two are not called the same: a message that gives its values by material, "Ti: 2.5 mm", can have the names on the wrong
+ * sides with every value beside its own name, and no reading of the message tells for sure (VR-1119). Nothing is asked back for it: the engineer's one yes covers it. */
+function sidesCalled(table: ScarfTable): string | null {
+  const called = (["laminate", "patch"] as const).map((side) => ({ side, name: String(row(table, side).name ?? "").trim() })).filter((s) => s.name && !NO_MATERIAL.test(s.name));
+  if (!called.length || called.length === 2 && called[0].name.toLowerCase() === called[1].name.toLowerCase()) return null;
+  return `The ${called.map((s) => `${s.side} is “${s.name}”`).join(" and the ")}. Check that ${called.length === 2 ? "these are not the other way round" : "this is the right side"}.`;
+}
 /** Every value a new statement would be worked with, the laminate's beside the patch's, for the engineer's one yes. Written from the plan's own table and never from the message, so an
  * exchanged value stands here whatever the words were. `compared`: the inputs the plan goes through values of. `stated`: the plan's own values, for the working a value came from,
  * "400 MPa, from 500 MPa × 80%": a lowering counted twice, or on the wrong strength, is seen there and not in the result alone. */
@@ -384,7 +392,7 @@ export function scarfCheck(table: ScarfTable, seen: ScarfShown, compared: readon
   if (seen.shape?.length && seen.shape.slope && seen.shape.angle) rest.push({ is: "Scarf as worked", value: `${shown(seen.shape.length)} ${unit.length} over ${shown(seen.shape.depth)} ${unit.length}, ${slopeWords(seen.shape.slope)}, ${degrees(seen.shape.angle)}` });
   for (const { path, values } of compared) rest.push({ is: `Compared: ${comparedName(path, table)}`, value: listed(values.map((v) => write(v.value, v.unit ? unitText(v.unit) : ""))) });
   return { table: { caption: "The values of the laminate and of the patch", head: ["", cap(sideName(table, "laminate")), cap(sideName(table, "patch"))], rows }, rest,
-    follows: follows ? "The patch is what was removed, put back, so it has the laminate's values." : null };
+    follows: follows ? "The patch is what was removed, put back, so it has the laminate's values." : null, called: sidesCalled(table) };
 }
 const AGREED = /^\s*(?:(?:yes|ok(?:ay)?)[\s,]+)?(?:(?:(?:that|this|it|all)\s+)?looks? (?:good|right|correct)(?: to me)?|go ahead|(?:i )?confirm(?:ed)?|all (?:good|right|correct))[\s.,!]*$/i;
 /** What the engineer's next message is to the values shown: the yes, a bare no, or words that say what is wrong. */

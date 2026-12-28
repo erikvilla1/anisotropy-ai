@@ -281,6 +281,7 @@ test("a new statement's values are shown with their sides before any load, words
   await expect(check).toContainText("Are these the values you mean? Nothing is worked with them until you say yes.");
   await expect(check.getByRole("columnheader").nth(1)).toHaveText("The laminate (aluminium)");
   await expect(check.getByRole("columnheader").nth(2)).toHaveText("The patch (titanium)");
+  await expect(check.getByTestId("scarf-confirm-called")).toHaveText("The laminate is “aluminium” and the patch is “titanium”. Check that these are not the other way round.");
   await expect(check.getByRole("row", { name: /^Modulus/ })).toHaveText(/^Modulus10\.3\sMsi16\sMsi$/);
   await expect(cards(page)).toHaveCount(0);
   await expect(page.getByTestId("scarf-assistant")).not.toContainText(/carries|peaks|fails? (?:at|first)|lb\/in in/);
