@@ -12,7 +12,7 @@ import { customerText } from "@/lib/studio-copy";
 import type { PrivateTopic } from "@/lib/chat-private";
 import { asChat } from "@/lib/work-view";
 import { carriedTo, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
-import { BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, WING_CAD_HREF, WORKSPACES, type FeaKindId } from "@/lib/workspaces";
+import { BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, SCARF_HREF, WING_CAD_HREF, WORKSPACES, type FeaKindId } from "@/lib/workspaces";
 import { hrefOf } from "./earlier";
 import { goTo } from "./go-to";
 import { ReadingCard } from "./reading-card";
@@ -217,7 +217,7 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
   function setUp(kind: FeaKindId, text: string, all = false) {
     const go = (href: string) => openWork(asChat(href), all);
     if (kind === "repair" || kind === "joint") { putHandoff(tabStorage(), carriedTo(kind, text)); go(kind === "repair" ? REPAIR_HREF : JOINT_HREF); return; }
-    if (kind === "bolted") { putHandoff(tabStorage(), carriedTo(kind, text)); openWork(BOLTED_HREF, all); return; } // a conversation in every view (ADR-0236)
+    if (kind === "bolted" || kind === "scarf") { putHandoff(tabStorage(), carriedTo(kind, text)); openWork(kind === "bolted" ? BOLTED_HREF : SCARF_HREF, all); return; } // a conversation in every view (ADR-0236, ADR-0243)
     goTo(kind, carriedTo(kind, text, kind === "coupon" ? couponReads : undefined), go);
   }
   /** The way a statement takes that no reading is shown for. */

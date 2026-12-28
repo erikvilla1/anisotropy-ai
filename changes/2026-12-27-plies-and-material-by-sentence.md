@@ -1,0 +1,2 @@
+Added: a part's layup is changed by what differs, "add two more 45 degree plies, one on each face, and change the material to AS4/8552", with the new stack shown before it is approved and anything left open asked (ADR-0171 amendment 37, proposed).
+Fixed: a part given a new material keeps none of the old one's typed strengths, fracture energies or Tsai-Wu interaction term (ADR-0171 amendment 37, proposed).

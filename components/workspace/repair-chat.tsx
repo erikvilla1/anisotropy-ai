@@ -18,7 +18,7 @@ import {
 } from "@/lib/repair-chat";
 import { askUnsure, factorReply, factorUnsure, recordOf, saidFactor, saysNotFactor, settledAsk, statedFactors, withFactorSaid, type FactorSaid } from "@/lib/repair-safety";
 import { readable } from "@/lib/factor-words";
-import { factorAsked, messagesOf, planAsksFactor, repliedTo } from "@/lib/repair-factor";
+import { factorAsked, loadKept, messagesOf, planAsksFactor, repliedTo } from "@/lib/repair-factor";
 import { RunNote, withFactorWorked } from "./repair-run-factor";
 import { notAtAsked } from "@/lib/repair-level";
 import { beforeSaid, isCard, NO_REPAIR, questionAnswered, REPAIR_ASKS, REPAIR_BEGIN, repairWorked, SLICE_ASK, sliceNeeds, STATE_REPAIR, whyThere, withStated, type RepairCardAnswer, type RepairForm, type RepairWorked } from "@/lib/repair-card";
@@ -29,7 +29,7 @@ import { answersGiven, newKindFlow, repairRuns, saidOnce, type KindFlow, type Pl
 import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
-  type RepairDescription, type RepairReport } from "@/lib/repair";
+  unitsOf, valueAt, type RepairDescription, type RepairReport } from "@/lib/repair";
 import { repairSolvedFor } from "@/lib/repair-other-case";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
@@ -57,7 +57,7 @@ const PANEL_TITLES: Record<string, string> = {
 };
 
 type Entry =
-  | { id: number; role: "user"; text: string }
+  | { id: number; role: "user"; text: string; loadSet?: boolean; loadAt?: { load: string; unit: string } }
   | {
     id: number; role: "assistant"; message: string; said: RepairSaid;
     /** a change or a sweep: the repair it was worked on, the API's answer, and what the engineer did with it */
@@ -175,6 +175,9 @@ export function RepairChat() {
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, repair, held: heldOf(repairContext), answer });
   live.current = { entries, repair, held: heldOf(repairContext), answer };
+  // the load the repair has is kept with the message sent last, so that one changed by any hand, also with the chat hidden, is known (ADR-0136 amendment 17)
+  const loadNow = JSON.stringify(valueAt(repair, "applied.load") ?? null), unitNow = unitsOf(repair);
+  useEffect(() => { if (opened) setEntries((list) => loadKept(list, loadNow, unitNow)); }, [entries, loadNow, unitNow, opened]);
   const stopped = lastStopped(entries);
   useEffect(() => { setUnchanged(stopped === null ? null : live.current.repair); }, [stopped, setUnchanged]);
   useEffect(() => { if (opened) setStated(statedFactors("", messagesOf(entries))); }, [entries, opened, setStated]); // the results beside the talk say it too (amendment 14)
