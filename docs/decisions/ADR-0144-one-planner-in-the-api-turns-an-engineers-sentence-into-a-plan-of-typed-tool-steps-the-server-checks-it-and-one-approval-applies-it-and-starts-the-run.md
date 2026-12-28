@@ -772,3 +772,20 @@ The warnings leave with the faults. Several materials compared by their stiffnes
 **Limits.** A word the check does not know after a length or a stress reads as no unit, unless it has a unit's form. A load per ply or per bolt is read as the joint's. "1 m 20" on a wing is 1 m. Values written one after another with only a space between them, and no colon or stop, may be asked for. "2 kN each in", with nothing after it, reads as per inch. The page's own readers in `lib/` are not covered.
 
 **Evidence.** `api/tests/test_units_kept.py` (the check alone) and `api/tests/test_units_in_plans.py` (through the five planners).
+
+## Amendment 47, 2026-12-27 (a load keeps the coupon's test, and what the setup holds and its run leaves out is said before the run; follows the founder's decision of amendment 43)
+
+**Context.** Amendments 43 and 44 stop a value that its run would not take when it is said. Two ways were left. On an open-hole coupon the page's own patterns read "tensile load 12 kN" or "change the tension to 12 kN" as the unnotched tension test, so the hole left the run under "Ready to run". And a row that was already held, by a test changed later or in a project from before, was left out with no word.
+
+**Options.** (1) Clear the hole, the supports or the tabs when the test changes. Left out: an engineer who tries the other test and comes back would have to give them again. (2) Chosen: keep them, and say before the run that it leaves them out.
+
+**Decision.**
+- Beside a hole, a message changes the test to unnotched tension only by "unnotched", "no hole", D3039, a plain, ordinary or standard tension test, a change to a tension test, or a coupon stated anew (a coupon or a strip, a layup, or a length and a width). On a bending coupon a tensile stress, strain or face is not a test asked for; a tensile load still is.
+- No list holds every wording, so the answer always says which way it was read: "Test kept: open-hole tension, 6 mm hole", or "The 6 mm hole is now left out of the run", each with the words that turn it round.
+- A run is started at once only as the setup stands. "Run a plain tension test" on an open-hole coupon ran the hole and dropped the test named without a word, on a page with no planner. A change named with a run is now read into the setup and said, and the run waits to be asked for. The words that say the setup back ("with the current setup", "under this load") are known, and any other ("wet", "with the grips free", "a fatigue test") gets the setup checked and "Not read: “run it wet”". What is asked of the answer, after "and see" or "and show", changes no setup. After "I want" it is read which of the two is wanted: "I want the largest stress" is of the answer, "I want it without the hole" and "I want a plain tension test" are of the setup, and the run waits. Where the planner reads, a test kept counts beside a run as a change named, so its card comes first.
+- `heldNotRun` (`lib/run-rows.ts`) lists the hole, the supports, the tabs and the constants of an own ply that the setup holds and its run does not send, each with its value and why. The setup check shows them above Run analysis, and the page's status names them. A blank form's defaults and tabs of zero length are not listed.
+- What a run is sent does not change, apart from the test kept.
+
+**Limits.** The planner needed no change: it refuses a hole on a coupon whose test takes none, and sets the open-hole test where the sentence allows it. The rows the full form alone shows are not listed.
+
+**Evidence.** `tests/keeps-the-hole.test.ts`: loads and sizes that keep the hole, messages that name the plain test, and what is said of each. `tests/run-rows.test.ts`: every row left out, on three tests. `tests/browser/studio.spec.ts`: "tensile load 12 kN" sends the hole; "use ASTM D3039" says it is left out.

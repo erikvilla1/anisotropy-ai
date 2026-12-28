@@ -28,7 +28,7 @@ import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { notSent, notSentWarning, rowsSet } from "@/lib/old-values";
-import { rowsThatRun, type Stopped } from "@/lib/run-rows";
+import { heldNotRun, rowsThatRun, type Stopped } from "@/lib/run-rows";
 import { StandingWarning } from "@/components/workspace/talk-parts";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
@@ -1124,7 +1124,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "general": void answerMeaning(text); return;
       case "model": void readWithModel(text, answering, ply); return;
       case "unread": unread(text); return;
-      case "patterns": readWithPatterns(text); return;
+      case "patterns": if (routed.reads) add({ role: "user", text }); readWithPatterns(routed.reads ?? text, !!routed.reads); return;
     }
   }
 
@@ -1770,6 +1770,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const passed = items.filter((i) => i.state === "pass").length;
     // a value the message stated that its card did not apply: the check passes, and a run would use the setup's own (ADR-0088 amendment 12)
     const unset = latest && result.state === "ready" ? stillUnset(runner.unset, form) : [];
+    // what the setup still holds that its run leaves out, said before the run (ADR-0144 amendment 47)
+    const left = latest && !ran && result.state === "ready" ? heldNotRun(form, valuesOf(form)) : [];
     const named = (key: string) => unsetName(key, (k) => labelOf(k, unitsOf(form)));
     const stepsFor = (rows: string[]) => [...new Set(rows.map((label) => stepOfKey(fieldByLabel[label]?.key ?? "")))];
     const fixLink = (item: CheckAnswer["checklist"]["items"][number], word = "Fix under") => {
@@ -1788,6 +1790,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           <div data-testid="chat-unset">
             <ul className="chat-issues">{unset.map((u) => <li key={u.key}><CircleAlert size={14} /> <span><strong>{named(u.key)}:</strong> {u.reason.replace(/\.$/, "")}.</span></li>)}</ul>
             <p className="chat-note">A run now uses the setup&rsquo;s own {unset.length === 1 ? "value" : "values"} there, not your message&rsquo;s. Set {unset.length === 1 ? "it" : "them"} on the left or say {unset.length === 1 ? "it" : "them"} again.</p>
+          </div>
+        ) : null}
+        {left.length ? (
+          <div data-testid="chat-left-out">
+            <p className="chat-note">This run leaves out what the setup still holds:</p>
+            <ul className="chat-issues">{left.map((row) => <li key={row.named}><CircleAlert size={14} /> <span><strong>{row.named}:</strong> {row.reason}.</span></li>)}</ul>
           </div>
         ) : null}
         {blocking.length ? (

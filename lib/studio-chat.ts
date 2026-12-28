@@ -398,12 +398,21 @@ function namesPlainTension(text: string, held: string, rows: StudioForm): boolea
 function keepsItsTest(form: StudioForm, text: string, read: { rows: StudioForm; understood: string[] }): { rows: StudioForm; understood: string[]; said: string | null } {
   const held = (form.test ?? "").trim();
   if (read.rows.test !== "unnotched tension" || (held !== OPEN_HOLE_TEST && held !== "three-point bending")) return { ...read, said: null };
-  const { test, ...rows } = read.rows, had = (form.hole_diameter ?? "").trim(), hole = had ? `${had} ${unitLabels(unitsOf(form)).length} hole` : "";
-  if (namesPlainTension(text.toLowerCase(), held, read.rows)) return { ...read, said: held === OPEN_HOLE_TEST ? `The ${hole || "hole"} is now left out of the run. Say “open-hole tension” to put it back.` : null };
+  // the hole the setup holds after the message: a size given with a test that takes no hole is not kept (amendment 44), and a change of units clears the one held
+  const { test, ...rows } = read.rows, plain = namesPlainTension(text.toLowerCase(), held, read.rows), had = ((plain ? undefined : read.rows.hole_diameter) ?? form.hole_diameter ?? "").trim(), hole = had ? `${had} ${unitLabels(unitsOf(form)).length} hole` : "";
+  if (plain) return { ...read, said: held === OPEN_HOLE_TEST ? `The ${hole || "hole"} is now left out of the run. Say “open-hole tension” to put it back.` : null };
   return { rows, understood: read.understood.filter((line) => line !== `test: ${test}`), said: held === OPEN_HOLE_TEST
     ? `Test kept: open-hole tension${hole ? `, ${hole}` : ""}. Say “unnotched tension” for the coupon without the hole.`
     : "Test kept: three-point bending. Say “unnotched tension” for a coupon that is pulled." };
 }
+
+/** Whether a message changes the setup, or names a test the setup keeps instead: neither is a run of the setup as it stands. */
+export function changesSetup(form: StudioForm, text: string): boolean {
+  const { rows, understood } = applyMessage(form, text);
+  return Object.entries(rows).some(([key, value]) => (form[key] ?? "") !== value) || (!understood.length && namesATest(form, text));
+}
+/** Whether a message names a test that is said back, kept or taken (`keepsItsTest`). */
+export const namesATest = (form: StudioForm, text: string): boolean => keepsItsTest(form, text, readMessage(text, unitsOf(form), form.test === PLATE_TEST)).said !== null;
 
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given); `onPlate` is whether the setup it is said to is a plate, unless it names a test. Unknown words are left
@@ -637,7 +646,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
       + `to restate it (its ${stated.length} dimensioned row${stated.length === 1 ? "" : "s"} would be cleared), or type the values in ${unitWords(current)}.` };
   }
   const switched = switchUnits(form, named);
-  const read = keepsItsTest(form, text, readMessage(text, named, form.test === PLATE_TEST));
+  const read = keepsItsTest(switched.form, text, readMessage(text, named, form.test === PLATE_TEST));
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
   const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;

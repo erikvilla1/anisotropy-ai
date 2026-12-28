@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { otherCase, otherCaseLines, solvedCase } from "../lib/other-case";
 import { couponOffer } from "../lib/proposals";
-import { notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
+import { heldNotRun, notUsed, rowsThatRun, whyNotUsed } from "../lib/run-rows";
+import { applyMessage } from "../lib/studio-chat";
 import { bannedIn } from "../lib/studio-copy";
 import { blankForm, mergeRows, type StudioForm } from "../lib/studio-form";
 import { workspaceValues } from "../lib/tension-screen";
@@ -62,6 +63,28 @@ test("a row another test takes names that test, and goes in with it; a row no ru
 test("a standard said before a test is picked brings the tension test with it, as the screen's two choices do", () => {
   const { rows, stopped } = read({ ...COUPON, test: "", standard: "" }, { standard: "none" });
   assert.deepEqual([stopped, run(mergeRows({ ...COUPON, test: "", standard: "" }, rows)).standard], [[], "none"]);
+});
+
+const HOLED: StudioForm = { ...COUPON, test: "open-hole tension", standard: "none", hole_diameter: "6", width: "36" };
+const BENT: StudioForm = { ...COUPON, test: "three-point bending", standard: "none", span: "160", tab_length: "" };
+const after = (form: StudioForm, text: string) => mergeRows(form, read(form, applyMessage(form, text).rows).rows);
+
+test("what the setup still holds and its run leaves out is listed, with its value and why, and nothing else is", () => {
+  const left = (form: StudioForm) => heldNotRun(form, run(form)).map((row) => row.named);
+  for (const form of [COUPON, HOLED, BENT, blankForm(), { ...COUPON, library: "", ...OWN, own_F1t: "2400" }, { ...COUPON, tab_length: "0" }, { ...BENT, tab_length: "0" }]) assert.deepEqual(left(form), []);
+  assert.deepEqual(heldNotRun({ ...COUPON, hole_diameter: "6" }, run({ ...COUPON, hole_diameter: "6" })),
+    [{ keys: ["hole_diameter"], named: "Hole diameter, 6 mm", reason: "the unnotched tension test takes none. The open-hole tension test does" }]);
+  assert.deepEqual(left(after(HOLED, "ASTM D3039")), ["Hole diameter, 6 mm"]);
+  assert.deepEqual(left(after({ ...HOLED, tab_length: "50" }, "three-point bending, 80 mm span")).sort(), ["Hole diameter, 6 mm", "Tab length, 50 mm"]);
+  assert.deepEqual(left(after(HOLED, "need a strip 15 mm wide under 1 kN tension")), ["Hole diameter, 6 mm"]);
+  assert.deepEqual(left(after(BENT, "make it a tension test")), ["Support span, 160 mm"]);
+  assert.deepEqual(left({ ...COUPON, own_E1: "150000", own_F1t: "1800" }), ["Your own ply’s E1 150000, F1t 1800"]);
+  // whatever a test leaves behind is on the list: every row of the four that no run of the setup sends
+  for (const form of [COUPON, HOLED, BENT]) for (const key of ["hole_diameter", "span", "tab_length", "own_E1", "own_F6"]) {
+    const next = { ...form, [key]: "7" };
+    assert.equal(heldNotRun(next, run(next)).some((row) => row.keys.includes(key)), !(key in run(next)), `${form.test} ${key}`);
+  }
+  assert.deepEqual(bannedIn(JSON.stringify(heldNotRun({ ...COUPON, hole_diameter: "6", span: "80", own_E1: "150000" }, run(COUPON)))), []);
 });
 
 test("a ply of your own made another waits for its strengths, and the rest of the message goes in (ADR-0144 amendment 45)", () => {
