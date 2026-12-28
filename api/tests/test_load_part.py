@@ -561,3 +561,51 @@ def test_the_two_outer_plates_loads_named_one_at_a_time_are_asked_about(words):
 
 def test_a_load_per_bolt_all_in_is_no_reply_that_it_is_the_whole():
     assert answered("Three rows of 2 bolts. 12 kN/bolt, all in.") is None
+
+
+# a factor of safety that is also how many parts there are: neither the one for the other nor the one lost in the other
+SAFETY = ["The factor of safety is {f}.", "It must hold {f} times that.", "Keep a margin of {f} on it.", "Use {f} on the load.", "The load factor is {f}.", "It has to survive {f}x.", "Take a factor of {f} altogether."]
+
+
+
+@pytest.mark.parametrize(("words", "number", "whole"), [("Now each bolt carries 12 kN.", 6, 72000), ("Now each row carries 12 kN.", 3, 36000)])
+def test_a_factor_of_safety_equal_to_the_number_of_bolts_or_rows_stands_beside_their_load(words, number, whole):
+    for of in SAFETY:
+        for factor in (number, number + 1):  # the working takes the message's own numbers, so it is written only where the factor is as many; else the server works it
+            entry = said("applied.force", f"= {number} * 12 kN") if factor == number else said("applied.force", "12", "kN")
+            message = f"{words} {of.format(f=factor)}"
+            out = bolted(message, entry, said("safety.factor", str(factor)), table=LATER["single"])
+            assert out.ok and not out.unread, (message, out.reasons, out.unread)
+            assert bp.worked(LATER["single"], out.steps)["table"]["applied"]["force"] == whole
+            left = bolted(message, entry, table=LATER["single"])  # the plan does not state the factor: it is said, and no answer calls the load carried
+            assert left.ok and [part["reason"] for part in left.unread] == ["no_factor"], (message, left.reasons, left.unread)
+
+
+def test_a_factor_of_safety_of_two_stands_beside_a_load_on_each_strap_or_shear_plane():
+    held = {"middle": "load_in", "adherends": {"load_in": {"modulus": 70000.0}, "load_out": {"modulus": 70000.0}}, "adhesives": [{"shear_modulus": 800.0, "thickness": 0.2, "shear_strength": 35.0}],
+            "steps": [{"length": 25.0, "load_in_thickness": 3.0, "load_out_thickness": 1.5}], "applied": {"load": 100.0}, "units": "mm-MPa"}
+    for of in SAFETY:
+        for factor in (2, 3):
+            message = f"Now each strap carries 150 N/mm. {of.format(f=factor)}"
+            for stated in ((said("safety.factor", str(factor)),), ()):
+                out = jp.check_joint_plan(plan(step("describe", message, [said("applied.load", "= 2 * 150 N/mm"), *stated], False), step("answer", HOLD, question=HOLD, asks="limit")), f"{message} {HOLD}", held)
+                assert out.ok and "2 straps, 150 N/mm on each: 2 × 150 N/mm = 300 N/mm" in out.steps[0]["line"], (message, out.reasons)
+                assert [part["reason"] for part in out.unread] == ([] if stated else ["no_factor"]), (message, out.unread)
+    double = [said("shear", "double"), *(entry for entry in JOINT if entry["path"] not in ("shear", "stiffness.method")), said("rows.all.bolt_load", "= 2 * 12 kN")]
+    for stated in ((said("safety.factor", "2"),), ()):
+        out = bp.check_bolted_plan(plan(step("describe", "Three rows of 2 bolts of 10 mm lap two 5 mm plates in double shear, 60 mm wide", [*double, *stated], True), step("answer", HOLD, question=HOLD, asks="failure")),
+                                   SIX.replace("single", "double") + f"Each bolt carries 12 kN per shear plane. The factor of safety is 2. {HOLD}", {})
+        assert out.ok and ("no_factor" in [part["reason"] for part in out.unread]) is not bool(stated), (out.reasons, out.unread)
+
+
+def test_a_factor_of_safety_is_still_not_worked_into_a_load():
+    two = said("safety.factor", "2")
+    for words, load in (("Now the joint carries 12 kN. The factor of safety is 2.", "= 2 * 12 kN"), ("Now each row carries 12 kN. The factor of safety is 2.", "= 6 * 12 kN"), ("Now each row carries 12 kN. The factor of safety is 2.", "= 2 * 12 kN"),
+                        ("Now each row carries 12 kN. The factor of safety is 2.", "= 2 * 3 * 12 kN")):
+        assert not bolted(words, said("applied.force", load), two, table=LATER["single"]).ok, (words, load)
+
+
+@pytest.mark.parametrize("words", ["Now each of the six bolts carries 12 kN.", "Now each bolt carries 12 kN, and there are 6 bolts.", "Now each bolt carries 12 kN, and there are six.", "Now each bolt carries 12 kN, six in all.", "Now the 6 bolts carry 12 kN each."])
+def test_the_number_of_bolts_written_beside_their_load_is_no_factor(words):
+    out = bolted(words, said("applied.force", "= 6 * 12 kN"), table=LATER["single"])
+    assert out.ok and not out.unread, (out.reasons, out.unread)

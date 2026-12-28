@@ -449,6 +449,7 @@ class Loads:
     reasons: list[str] = field(default_factory=list)
     asking: str | None = None  # for a plan that is refused twice
     open: bool = False  # the words do not settle it: `asking` is asked with no more try
+    counted: set[str] = field(default_factory=set)  # the paths whose working multiplies one part's load by the number of parts the words give, and by nothing else: that number is no factor of safety
 
 
 def _bolts_of(entries: list[dict[str, Any]], held: dict[str, Any], sentence: str) -> tuple[int, int, int | None]:
@@ -616,6 +617,8 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
             elif (by or 1) != (times := 1 if says == "bolt_both" else 2):
                 out.reasons.append(f"{_shown(entry)} is the load of each bolt at each shear plane, and a bolt in double shear has two: state {path} as a working, = 2 * {_shown(entry)}" if times == 2
                                    else f"{_shown(entry)} is the load of each bolt through both its shear planes: state {path} as that, with no working")
+            elif by:
+                out.counted.add(path)
             continue
         found, row, one_named, row_and_bolts = set(), False, False, False
         for place in places:
@@ -687,8 +690,11 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
         if by is not None and (not times or by == times):  # the model's own working, by the number the words give
             if times and says not in stated["worked"]:
                 stated["worked"] = f"{says}: {stated['worked']}"
+            if times:
+                out.counted.add(path)
             continue
         if by is None and alone and times and times > 1 and found != {"strap"} and _times(entry, times, sentence, says):
+            out.counted.add(path)
             continue
         if times == 1:
             continue

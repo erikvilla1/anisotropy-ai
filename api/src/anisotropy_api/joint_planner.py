@@ -1250,6 +1250,8 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
     planned: list[tuple[int, str, Any, str]] = []  # (step, tool, its description or its question, its quote)
     over = False  # whether the description's patch is built up from its tip, and so no doubler
     unsettled: str | None = None  # the question on what a load is on, where its words leave that open (amendment 53)
+    counted: set[str] = set()  # the loads whose working is held to be one strap's times two, of the entries read last; and of any
+    parts_counted: set[str] = set()
     published: list[str] = []  # what the library filled in, said on the description's line (ADR-0240)
     stand: list[Any] = []  # what the description states of the values given before: the sentence does not write them
     carried = joint_materials.carried(steps, sentence, joint) if joint else ""  # the materials of a comparison, of joints side by side and of a design's options (amendment 49)
@@ -1266,9 +1268,10 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
 
         def one_parts(path: str | None, entries: list[dict[str, Any]], beside: list[dict[str, Any]] | None = None, held: dict[str, Any] | None = None) -> list[str]:
             """Why a load among the entries is not the whole joint's by its own words, where it has two bonds; what its words leave open is asked at the end. `path`: the one a comparison varies."""
-            nonlocal unsettled
+            nonlocal unsettled, counted, parts_counted
             told = next((typed["stated"] for _, tool, typed, _ in planned if tool == "describe"), [])
             found = loads([entry | {"path": path} for entry in entries] if path else entries, sentence, joint if held is None else held, bonded=True, beside=[*told, *(beside or [])])
+            counted, parts_counted = found.counted, parts_counted | found.counted
             out.asking = found.asking or out.asking
             unsettled = unsettled or (found.asking if found.open else None)
             return found.reasons
@@ -1414,7 +1417,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
         if not reasons:
             reasons = [*one_parts(None, entries, held={} if whole else joint), *(_doubler_unsaid(entries, sentence) if whole else [])]
         if not reasons:  # what the sentence's own words say of each value (amendment 48)
-            against = [(reason, None) for reason in factored_values(entries, sentence)] or joint_words.misread(entries, sentence, whole, joint, sense) or [
+            against = [(reason, None) for reason in factored_values(entries, sentence, counted)] or joint_words.misread(entries, sentence, whole, joint, sense) or [
                 doubt for doubt in (joint_words.rare_values(entries, sentence, whole, joint),) if doubt]
             reasons, out.asking = [reason for reason, _ in against], against[0][1] if against else out.asking
             if any(ask == joint_words.SENSE_ASKED for _, ask in against) and (sense != "push" and not joint_words.sense_told() or joint_words.sense_told() == "unread"):  # a plan that says push and writes its size alone only owes the sign
@@ -1662,16 +1665,16 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
             out.asking, out.ask_now = doubt.question, doubt.at_once
             out.steps = []
     if any(step["tool"] != "derive" for step in kept):  # a formula in letters judges no load
-        _factor_left(out, raw, sentence, joint, stands, [typed for _, _, typed, _ in planned], tried)
+        _factor_left(out, raw, sentence, joint, stands, [typed for _, _, typed, _ in planned], tried, parts_counted)
     return out
 
 
-def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[str, Any], stands: dict[str, Any], planned: list[Any], tried: str | None) -> None:
+def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[str, Any], stands: dict[str, Any], planned: list[Any], tried: str | None, counted: set[str]) -> None:
     """What of the message may be a factor of safety and is not counted, listed as that alone: no answer then says that a load is carried (amendment 50)."""
     quoted = {step["quote"] for step in out.steps}
     written = _entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
     kept = [entry for typed in planned if isinstance(typed, dict) and typed.get("action") == "describe" for entry in typed["stated"]]
-    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried, _numbers_of([step.get("change") for step in out.steps]))
+    left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried, _numbers_of([step.get("change") for step in out.steps]), counted)
     left = joint_factor.settled_by_answer(sentence, left, factor, (joint.get("safety") or {}).get("factor"))
     out.unread = [part for part in out.unread if (at := sentence.find(part["quote"])) < 0 or not any(at <= place.start < at + len(part["quote"]) for place, _ in left)]
     out.unread += said_left(sentence, left, [])

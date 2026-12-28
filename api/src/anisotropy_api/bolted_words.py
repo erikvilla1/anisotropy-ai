@@ -16,7 +16,7 @@ It adds no value to a plan and changes none."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -491,8 +491,9 @@ def named_factors(sentence: str) -> list[Written]:
     return out
 
 
-def factored_values(entries: list[dict[str, Any]], sentence: str) -> list[str]:
-    """A factor of safety worked into a load or a strength: the value is then not the one stated, and the factor may be counted twice."""
+def factored_values(entries: list[dict[str, Any]], sentence: str, counted: Collection[str] = ()) -> list[str]:
+    """A factor of safety worked into a load or a strength: the value is then not the one stated, and the factor may be counted twice. `counted` are the paths whose working is
+    already held to the words as one part's load times the number of parts (`load_part.loads`): a factor of 2 is not what doubles the load of each of two straps."""
     stated = [float(entry["value"]) for entry in entries if entry["path"] == "safety.factor"]
     said = _numbers_said(sentence)
     near = [f for w in (said if stated else named_factors(sentence)) for f in _as_factors(w, sentence) if not stated or any(_alike(f, n) for n in stated)]
@@ -500,15 +501,15 @@ def factored_values(entries: list[dict[str, Any]], sentence: str) -> list[str]:
     words = [number for number, name in ((2, r"\b(?:both|pair|half|halves)\b"), (3, r"\bthirds?\b"), (4, r"\bquarters?\b")) if re.search(name, sentence, re.I)]
     factors = [f for f in near if sum(_alike(f, n) for n in [*(w.bare for w in said), *words]) <= 1]
     return [f"{entry['path']}: {entry['worked']} works the factor of safety into the value: state the value as the sentence writes it, and the factor once, as safety.factor" for entry in entries
-            if entry["path"] != "safety.factor" and any(not w.quantity and any(_alike(w.bare, f) for f in factors) for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
+            if entry["path"] != "safety.factor" and entry["path"] not in counted and any(not w.quantity and any(_alike(w.bare, f) for f in factors) for w in written_in(str(entry.get("worked") or "").split("=")[0]))]
 
 
-def misread(entries: list[dict[str, Any]], sentence: str) -> list[str]:
+def misread(entries: list[dict[str, Any]], sentence: str, counted: Collection[str] = ()) -> list[str]:
     """Why the values of a description are not what the sentence says they are, each in words for the model's one more try; empty where nothing speaks
-    against them."""
+    against them. `counted`: as in `factored_values`."""
     written = written_in(sentence)
     clear = _clear_as_spacing(entries, sentence, written)
-    return [*factored_values(entries, sentence), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
+    return [*factored_values(entries, sentence, counted), *_whole_or_each(entries, sentence, written), *_hole_as_bolt(entries, sentence, written), *clear,
             *([] if clear else _exchanged(entries, sentence, written) or _side_or_end(entries, sentence, written)), *_wrong_owner(entries, sentence, written), *_shape_said(entries, sentence, written)]
 
 
@@ -718,13 +719,20 @@ def _of_bolts(sentence: str, kept: Sequence[dict[str, Any]], held: Any) -> Count
                     lambda path, p: path not in ("rows.count", "rows.all.bolts") or not p.quantity and _is_count(sentence, p))
 
 
+_A_TIMES = re.compile(r"\s*(?:x|×|\*|times)\s*\d", re.I)  # "2 x 150 N/mm"
+_SO_MANY = re.compile(r"\bthere\s+are\s+#\s*(?:[.,;]|$)|(?<!of)(?<!is)(?<!by)(?<![=:])\s+#\s*(?:in\s+(?:all|total)|altogether)\b", re.I)  # "there are four", "four in all"
+_EACH_OF = re.compile(r"\b(?:each|every|all|any)\s+(?:(?:one\s+)?of\s+)?(?:(?:the|them|these|those|our|its)\s+)?$", re.I)  # "each of the two"
+
+
 def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[str, Any]], held: Any = None, factor: float | None = None, tried: str | None = None,
-              counting: Counting | None = None) -> list[tuple[Written, str]]:
+              counting: Counting | None = None, counted: Collection[str] = ()) -> list[tuple[Written, str]]:
     """What of a message no step uses, each with the server's reason (ADR-0236 amendment 7): no answer says that a load is carried beside any of it. Every number has to be used up,
     by its place, by one value the plan states from it. What the number may mean is not asked, so no list of names is behind it: `NO_FACTOR` is a number that may be
     a factor, `NOT_USED` a value with a unit, `HELD_ALREADY` one the joint holds, which accounts for nothing: the message may give it anew. A factor of safety
     named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them; `kept`: as they stand;
-    `tried`: a factor of safety the model stated on its first try and not on this one. `counting`: what the joint counts, a bolted one's where none is given."""
+    `tried`: a factor of safety the model stated on its first try and not on this one. `counting`: what the joint counts, a bolted one's where none is given.
+    `counted`: as in `factored_values`; the number of parts such a working multiplies by is the joint's, so it uses up no number of the message that does not count parts:
+    "each strap carries 150 N/mm, and I need a reserve of 2" leaves the 2."""
     places, uses = _numbers_said(sentence), _uses(raw, kept)
     bolted, counting = counting is None, counting or _of_bolts(sentence, kept, held)
     places = [p for p in places if not counting.counted(p)]
@@ -739,9 +747,15 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         near = _clause(sentence, place)
         return not place.quantity and not _LIST_ON.match(after[place.start]) or bool(place.quantity) and (key == "hole_diameter" and not re.search(r"\bholes?\b", near.text or words, re.I) or key == "thickness" and not (_PLATE_NAMED.search(near.text) or re.search(r"\bthick", near.text, re.I)))
 
+    def of_parts(use: _Use, place: Written) -> bool:
+        if use.path == "safety.factor" and _OF_SHEAR.match(after[place.start]) and sentence[place.start:place.stop].lower() in ("double", "twin"):
+            return False  # "in double shear" is no factor of 2
+        return not use.worked or bool(use.quantity) or use.path not in counted or bool(
+            any(pattern.match(after[place.start]) for pattern in (_BOLTS_COUNTED, _COUNTED, _PLATES_COUNTED, _A_TIMES)) or _EACH_OF.search(sentence[:place.start]) or _SO_MANY.search(sentence[:place.start] + "#" + after[place.start]))
+
     def take(match) -> None:
         for place in places:
-            if place.start not in placed and (use := next((u for u in uses if not u.places and (u.worked or counting.takes(u.path, place)) and match(u, place) and not shares(u, place)), None)):
+            if place.start not in placed and (use := next((u for u in uses if not u.places and (u.worked or counting.takes(u.path, place)) and of_parts(u, place) and match(u, place) and not shares(u, place)), None)):
                 use.places.append(place)
                 placed[place.start] = use
 
