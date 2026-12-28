@@ -39,7 +39,7 @@ class Read:
     plies: dict[int, list[tuple[float, float, str]]] = field(default_factory=dict)
     first: dict[int, np.ndarray] = field(default_factory=dict)
     nodes_off: dict[int, float] = field(default_factory=dict)
-    links: list[tuple[int, int]] = field(default_factory=list)  # shell node, added node
+    links: list[tuple[int, int]] = field(default_factory=list)  # the node it hangs on, added node
     springs: list[tuple[int, int, int, float]] = field(default_factory=list)  # ends, freedom 1 to 3, N/mm
     spring_axes: np.ndarray | None = None
     axes: dict[int, np.ndarray] = field(default_factory=dict)
@@ -205,11 +205,23 @@ def read_ansys(text: str) -> Read:
     return out
 
 
-def solved_again(read: Read) -> np.ndarray:
-    """Every shell node's displacement (mm), from what the file says alone: a linear solve on our shell, the adhesive its own springs."""
-    links = {added: node for node, added in read.links}
-    count = max(max(nodes) for nodes in read.elements.values())
-    assert set(range(1, count + 1)) == {n for nodes in read.elements.values() for n in nodes} and not set(links) & set(range(1, count + 1))
+def solved_again(read: Read, drawn: int) -> np.ndarray:
+    """Nodes 1 to `drawn`'s displacement (mm), from what the file says alone: a linear solve on our shell, the adhesive its own springs.
+    Nodes joined by rigid links move as one body: one of them that a shell stands on carries it, and the rest follow it by their levers."""
+    of_shells = sorted({n for nodes in read.elements.values() for n in nodes})
+    row = {n: k for k, n in enumerate(of_shells)}
+    hangs = {added: node for node, added in read.links}
+    assert len(hangs) == len(read.links) and not set(hangs) & set(hangs.values())  # one link a node, never a chain
+    bodies: dict[int, list[int]] = {}
+    for added, node in hangs.items():
+        bodies.setdefault(node, [node]).append(added)
+    on: dict[int, int] = {n: n for n in of_shells}
+    for body in bodies.values():
+        carrier = next(n for n in body if n in row)
+        on |= dict.fromkeys(body, carrier)
+    assert set(range(1, drawn + 1)) <= set(on)
+    lever = lambda n: (read.nodes[n] - read.nodes[on[n]]) * MM  # noqa: E731
+    count = len(of_shells)
     laminates, which, seen = [], [], {}
     for e in sorted(read.elements):
         key = (tuple(read.plies[e]), round(read.nodes_off[e], 9))
@@ -223,7 +235,8 @@ def solved_again(read: Read) -> np.ndarray:
             laminates.append(section_of(stack, moduli, -read.nodes_off[e] * MM))
         which.append(seen[key])
     order = sorted(read.elements)
-    shell = FacetShell(nodes=np.array([read.nodes[n] for n in range(1, count + 1)]) * MM, elements=np.array([read.elements[e] for e in order]) - 1,
+    shell = FacetShell(nodes=np.array([read.nodes[n] for n in of_shells]) * MM,
+                       elements=np.array([[row[n] for n in read.elements[e]] for e in order]),
                        section_of=np.array(which), sections=tuple(laminates), reference=np.array([read.first[e] for e in order]))
     rows, cols, values = [], [], []
     for a, b, freedom, stiffness in read.springs:
@@ -231,22 +244,37 @@ def solved_again(read: Read) -> np.ndarray:
         way, put = read.spring_axes[freedom - 1], np.zeros(12)
         dofs = []
         for k, (end, sign) in enumerate(((a, 1.0), (b, -1.0))):
-            node = links.get(end, end)
-            lever = (read.nodes[end] - read.nodes[node]) * MM
-            put[6 * k: 6 * k + 3], put[6 * k + 3: 6 * k + 6] = sign * way, sign * np.cross(lever, way)  # way . (u + theta x lever)
-            dofs += [6 * (node - 1) + d for d in range(6)]
+            put[6 * k: 6 * k + 3], put[6 * k + 3: 6 * k + 6] = sign * way, sign * np.cross(lever(end), way)  # way . (u + theta x lever)
+            dofs += [6 * row[on[end]] + d for d in range(6)]
         K = stiffness / MM * np.outer(put, put)
         rows += np.repeat(dofs, 12).tolist()
         cols += dofs * 12
         values += K.ravel().tolist()
     added = coo_matrix((values, (rows, cols)), shape=(6 * count, 6 * count)).tocsr()
-    held = {(n - 1, d - 1): v * (MM if d <= 3 else 1.0) for (n, d), v in read.held.items()}
+    assert all(on[n] == n for n, _ in read.held) and all(on[n] == n for n in read.axes)
+    held = {(row[n], d - 1): v * (MM if d <= 3 else 1.0) for (n, d), v in read.held.items()}
     forces = np.zeros((count, 6))
     for (n, d), v in read.loads.items():
-        way = read.axes[n][(d - 1) % 3] if n in read.axes else np.eye(3)[(d - 1) % 3]
-        forces[n - 1, 3 * ((d - 1) // 3): 3 * ((d - 1) // 3) + 3] += way * v * (1.0 if d <= 3 else MM)
-    ties: list[Tie] = []
-    return solve_facet(shell, held, forces, ties=ties, axes={n - 1: np.asarray(a) for n, a in read.axes.items()}, added=added).displacement[:, :3] / MM
+        way = (read.axes[n][(d - 1) % 3] if n in read.axes else np.eye(3)[(d - 1) % 3]) * v * (1.0 if d <= 3 else MM)
+        forces[row[on[n]], 3 * ((d - 1) // 3): 3 * ((d - 1) // 3) + 3] += way
+        if d <= 3:
+            forces[row[on[n]], 3:] += np.cross(lever(n), way)
+    ties = [Tie(row[n], (row[on[n]],) * 4, (1.0, 0.0, 0.0, 0.0), tuple(lever(n))) for n in of_shells if on[n] != n]
+    moves = solve_facet(shell, held, forces, ties=ties, axes={row[n]: np.asarray(a) for n, a in read.axes.items()}, added=added).displacement
+    return np.array([moves[row[on[n]], :3] + np.cross(moves[row[on[n]], 3:], lever(n)) for n in range(1, drawn + 1)]) / MM
+
+
+def read_words(folder: Path, program: str) -> list[str]:
+    """The words of the comments at the head of a state's file, as one run of them."""
+    text = next(folder.glob(f"*{'abaqus.inp' if program == 'abaqus' else 'ansys.cdb'}")).read_text(encoding="ascii")
+    return [word for line in text.splitlines() if line.startswith(("**", "!")) for word in line.lstrip("*!").split()]
+
+
+def longest(read: Read) -> float:
+    """The most an element of the file is longer than wide: its longest edge over its shortest."""
+    corners = np.array([[read.nodes[n] for n in nodes] for nodes in read.elements.values()])
+    edges = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2)
+    return float((edges.max(axis=1) / edges.min(axis=1)).max())
 
 
 def ours_linear(state) -> np.ndarray:
@@ -258,21 +286,31 @@ def ours_linear(state) -> np.ndarray:
 
 def holds_the_state(state, folder: Path, load_N: float | None = None) -> dict[str, Read]:
     """Both files of a state, read back, say what was solved."""
-    model, out = state.site.model, {}
+    model, out, regions = state.site.model, {}, state.site.setup.regions
     for program, path in write_model_files(state, folder).items():
         text = path.read_text(encoding="ascii")
         read = out[program] = (read_abaqus if program == "abaqus" else read_ansys)(text)
         corners = state.ours.corners
-        assert np.abs(np.array([read.nodes[n] for n in range(1, corners + 1)]) - model.mesh.nodes[:corners] / MM).max() < 1e-6
-        assert [read.elements[e] for e in sorted(read.elements)] == (model.mesh.elements[:, :4] + 1).tolist()
-        regions = state.site.setup.regions
+        rings, shells = np.asarray(state.site.ring_of), model.mesh.elements[:, :4]
+        moved = np.linalg.norm(np.array([read.nodes[n] for n in range(1, corners + 1)]) - model.mesh.nodes[:corners] / MM, axis=1) > 1e-6
+        ends = [n for n in np.unique(shells) if len(set(rings[(shells == n).any(axis=1)].tolist())) > 1]  # where one step meets the next
+        assert not moved[np.unique(shells[rings < 0])].any() and not moved[ends].any()
+        assert longest(read) < 900
+        assert ("wider here than Anisotropy solved" in " ".join(re.sub(r"\n(\*\*|!)", " ", text).split())) == moved.any()
+        corner_of = {added: node for node, added in read.links}
+        drawn_on = [[corner_of.get(n, n) for n in read.elements[e]] for e in sorted(read.elements)]
+        assert drawn_on == (shells + 1).tolist()
+        far = any(abs(regions[k].offset_m) > regions[k].thickness_m / 2 * (1 + 1e-9) for k in set(model.region_of[rings >= 0].tolist()))
         for e in range(0, len(model.region_of), 7):
             region = regions[model.region_of[e]]
             assert [(p[0], p[1]) for p in read.plies[e + 1]] == [(pytest.approx(p.thickness_m / MM), pytest.approx(p.angle_deg)) for p in reversed(region.plies)]
-            assert read.nodes_off[e + 1] == pytest.approx(-region.offset_m / MM, abs=1e-7)
+            stand = [(read.nodes[n] - read.nodes[at]) @ model.normals[e] for n, at in zip(read.elements[e + 1], drawn_on[e], strict=True)]
+            assert np.allclose(stand, region.offset_m / MM if far and rings[e] >= 0 else 0.0, atol=1e-6)
+            assert np.allclose(stand - np.array(read.nodes_off[e + 1]), region.offset_m / MM, atol=1e-6)
         assert len(read.springs) == 3 * len(model.glued)
-        ours, theirs = ours_linear(state), solved_again(read)
-        assert np.linalg.norm(theirs - ours, axis=1).max() < 1e-3 * np.linalg.norm(ours, axis=1).max()
+        ours, theirs = ours_linear(state), solved_again(read, corners)
+        near = 2e-3 if far else 1e-3  # our drilling tie (facet_shell) reads a turn at the shell's own nodes: moved ones turn a little otherwise
+        assert np.linalg.norm(theirs - ours, axis=1).max() < near * np.linalg.norm(ours, axis=1).max()
         assert f"{state.carries['factor']:.6g} times the loads" in re.sub(r"\n(\*\*|!)\s*", " ", text)
         assert read.large == (state.buckles is None)
         if load_N is not None:
@@ -359,7 +397,7 @@ def test_a_wrong_file_is_told_from_a_right_one(worked, tmp_path):
     state = worked[2]["repaired"]
     read = read_abaqus(write_model_files(state, tmp_path)["abaqus"].read_text(encoding="ascii"))
     ours = ours_linear(state)
-    gap = lambda: np.linalg.norm(solved_again(read) - ours, axis=1).max() / np.linalg.norm(ours, axis=1).max()  # noqa: E731
+    gap = lambda: np.linalg.norm(solved_again(read, len(ours)) - ours, axis=1).max() / np.linalg.norm(ours, axis=1).max()  # noqa: E731
     assert gap() < 1e-6
     read.nodes_off = {e: -v for e, v in read.nodes_off.items()}
     assert gap() > 1e-3
@@ -371,6 +409,26 @@ def test_a_wrong_file_is_told_from_a_right_one(worked, tmp_path):
     read.plies = {e: [(t, -a, m) for t, a, m in p] for e, p in plies.items()}
     read.plies = {e: [*p[:-1], (p[-1][0], p[-1][1] + 45, p[-1][2])] for e, p in plies.items()}
     assert gap() > 1e-3
+
+
+def test_a_patch_over_a_thin_rest_of_the_wall_stands_its_shells_at_their_own_middles(tmp_path):
+    """A hole through sixteen plies, patched: beside the hole the wall is one ply thick, seven of its thicknesses or more from the drawn
+    surface. No shell there states an offset, no row is too thin to be read, and a node put on the wrong side is found."""
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not installed: uv sync --extra mesh")
+    path, part_map = plate(tmp_path, 300, 300)
+    setup = pulled(part_map, 300, 300, QUASI + QUASI[::-1], 40e3, ply_mm=0.18, held=("bottom", "top"))
+    _, states = work_damage(path, part_map, setup, damage((150, 150), 30), {})
+    state = states["repaired"]
+    found = holds_the_state(state, tmp_path, 40e3)
+    read, corners = found["abaqus"], state.ours.corners
+    assert "wider here than Anisotropy solved" in " ".join(read_words(tmp_path, "abaqus")) and "wider here than Anisotropy solved" in " ".join(read_words(tmp_path, "ansys"))
+    own = {n for nodes in read.elements.values() for n in nodes if n > corners}
+    assert own and own <= {added for _, added in read.links} and set(found["ansys"].nodes) == set(read.nodes)
+    ours = ours_linear(state)
+    at = dict((added, node) for node, added in read.links)
+    read.nodes |= {n: 2 * read.nodes[at[n]] - read.nodes[n] for n in own}
+    assert np.linalg.norm(solved_again(read, corners) - ours, axis=1).max() > 1e-2 * np.linalg.norm(ours, axis=1).max()
 
 
 def test_the_patchs_step_file_measures_as_the_answer_states(worked, tmp_path):

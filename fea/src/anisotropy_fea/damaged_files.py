@@ -11,9 +11,14 @@ so these do not claim one.
   at one point, one held by a rigid link to the patch's node and one to the wall's under it; three springs join them, two along the wall
   (the adhesive's G / t times the node's share of the area) and one across it (E / t times it). Abaqus: `*MPC` BEAM and SPRING2;
   Ansys: MPC184 rigid beams and COMBIN14. A lever of no length needs no link, and the spring joins the shell's node itself.
+- Where a shell's plies lie further from the drawn surface than half its own thickness, as in the thin rest of the wall under a patch, its
+  nodes are put at its plies' middle, each on a rigid link to the drawn surface's node, and it states no offset. An offset says the same to
+  a linear step; with large displacement on, one of many thicknesses can stop the step part of the way.
+- A row of elements beside the end of a step can be thousands of times longer than it is wide, which the programs refuse. Such a row is drawn
+  as wide as `LONGEST` lets it be and the widest row of the same step gives up as much, so no step's end moves; the head says it.
 - The load is the one the state carries, stated in the file's head, applied in one static step with large displacement on, because the
   walls straighten or bend as they are pulled (`damaged_part`, the solve). Our solve holds that pull to the walls' own w alone and takes
-  the rest linearly, so the program's answer is not to be the same number; how far apart they lie has not been measured. Where the walls buckle at that load the step is linear, and the head says so: a static
+  the rest linearly, so the program's answer is not to be the same number. Where the walls buckle at that load the step is linear, and the head says so: a static
   step would not pass it.
 
 A part with walls bonded face to face is given no model file: the bond there is stated for our shell alone.
@@ -46,6 +51,7 @@ from .write_ansys import _block, _comment, _real, ascii_text
 
 ENDINGS = {"abaqus": "abaqus.inp", "ansys": "ansys.cdb"}
 PATCH_FILE = "patch.step"
+LONGEST = 800  # an element's length over its width at most: the programs refuse one past 1,000
 NO_LEVER_M = 1e-9  # a lever shorter than this is none: a rigid link of no length has no direction
 SAYS = {"undamaged": "the undamaged part", "damaged": "the damaged part with nothing done about it", "repaired": "the part with its patch"}
 
@@ -78,11 +84,15 @@ class _Glue:
 
 @dataclass(frozen=True)
 class Stated:
-    """One state ready to be written: the shell's corner nodes, elements, setup with plain region names, orientation groups, adhesive,
-    held groups, nodal forces at the load carried, that load and whether the step takes large displacement."""
+    """One state ready to be written: the drawn surface's nodes, the nodes at shells' own middles numbered on from them with their rigid
+    links (drawn node, own node), elements, setup with plain region names, orientation groups, adhesive, held groups, nodal forces at the
+    load carried, that load, whether the step takes large displacement, and the rows drawn wider: how many, the narrowest as solved and
+    as drawn (mm)."""
 
     name: str
     nodes: np.ndarray
+    middles: np.ndarray
+    links: list[tuple[int, int]]
     elements: np.ndarray
     region_of: np.ndarray
     group_of: np.ndarray
@@ -96,6 +106,78 @@ class Stated:
     factor: float
     buckles: bool
     largest_mm: float
+    widened: tuple[int, float, float] | None
+
+
+def _wide_enough(site, nodes: np.ndarray, elements: np.ndarray) -> tuple[np.ndarray, tuple[int, float, float] | None]:
+    """The nodes (m) with each row of the place no narrower than its length over `LONGEST`, the widest row of its ring giving up what a
+    narrow one takes, so each ring's ends stay; and how many rows that is, the narrowest as solved and as drawn (mm). None where none is."""
+    rings = np.asarray(site.ring_of)
+    if not (rings >= 0).any():
+        return nodes, None
+    on_place = np.unique(elements[rings >= 0])
+    outer = elements[rings == rings.max()]
+    centre = nodes[np.unique(outer)].mean(axis=0)  # whole circles, evenly divided
+    normal = np.asarray(site.model.normals)[np.flatnonzero(rings >= 0)[0]]
+    arm = nodes[on_place] - centre
+    arm -= (arm @ normal)[:, None] * normal
+    radius = np.zeros(len(nodes))
+    radius[on_place] = np.linalg.norm(arm, axis=1)
+    same = lambda r: np.round(r / 1e-8).astype(np.int64)  # noqa: E731
+    moved, rows, narrowest, drawn = {}, 0, math.inf, math.inf
+    for k in range(int(rings.max()) + 1):
+        a, b, c, d = same(radius[elements[rings == k]]).T
+        cells = np.column_stack([a, b])[(a == d) & (b == c) & (a < b)]
+        found, times = np.unique(cells, axis=0, return_counts=True)
+        found = found[times >= site.around]  # whole rows round the place, not the core's cells
+        if not len(found):
+            continue
+        ends = np.unique(found)
+        width = np.diff(ends) * 1e-8
+        least = 2 * ends[1:] * 1e-8 * math.sin(math.pi / site.around) / LONGEST
+        solved = width.copy()
+        for j in np.flatnonzero(width < least):
+            widest = int(np.argmax(width))
+            if width[widest] - (least[j] - width[j]) <= least[widest]:
+                break  # a ring with no row to spare is left as it is
+            width[widest] -= least[j] - width[j]
+            width[j] = least[j]
+        raised = width > solved * (1 + 1e-9)
+        if raised.any():
+            rows += int(raised.sum())
+            narrowest, drawn = min(narrowest, solved[raised].min()), min(drawn, width[raised].min())
+            moved |= dict(zip(ends[1:-1].tolist(), (ends[0] * 1e-8 + np.cumsum(width))[:-1].tolist(), strict=True))
+    if not rows:
+        return nodes, None
+    nodes = nodes.copy()
+    for node, way in zip(on_place.tolist(), arm, strict=True):
+        new = moved.get(int(same(radius[node])))
+        if new is not None:
+            nodes[node] += (new / radius[node] - 1) * way
+    return nodes, (rows, narrowest / MM, drawn / MM)
+
+
+def _own_middles(site, nodes: np.ndarray, elements: np.ndarray, regions: tuple) -> tuple[np.ndarray, np.ndarray, list[tuple[int, int]], tuple]:
+    """Where a shell of the place has its plies further from its nodes than half its thickness, every shell of the place that states an
+    offset gets nodes of its own at its plies' middle: the elements, those nodes (m), their links and the regions without the offset."""
+    region_of, normals = np.asarray(site.model.region_of), np.asarray(site.model.normals)
+    placed = np.flatnonzero(np.asarray(site.ring_of) >= 0)
+    of_place = set(region_of[placed].tolist())
+    if not any(abs(regions[k].offset_m) > regions[k].thickness_m / 2 * (1 + 1e-9) for k in of_place):
+        return elements, np.zeros((0, 3)), [], regions
+    elements, middles, own = elements.copy(), [], {}
+    for e in placed.tolist():
+        offset = regions[region_of[e]].offset_m
+        if not offset:
+            continue
+        for corner, node in enumerate(elements[e].tolist()):
+            key = (node, round(offset / 1e-9))
+            if key not in own:
+                own[key] = len(nodes) + len(middles)
+                middles.append(nodes[node] + offset * normals[e])
+            elements[e, corner] = own[key]
+    plain = tuple(replace(region, offset_m=0.0) if k in of_place else region for k, region in enumerate(regions))
+    return elements, np.array(middles).reshape(-1, 3), [(node, number) for (node, _), number in own.items()], plain
 
 
 def _glue_of(glued: Sequence, nodes: np.ndarray) -> _Glue | None:
@@ -141,9 +223,10 @@ def stated(state) -> Stated:
     if model.ties:
         raise DamagedFilesError("The part's walls are bonded face to face, which a damaged part's model files do not state yet")
     corners = state.ours.corners
-    nodes = np.asarray(model.mesh.nodes[:corners], dtype=float)
     regions = state.site.setup.regions
-    setup = replace(state.site.setup, regions=tuple(replace(region, id=f"R{k}") for k, region in enumerate(regions, start=1)))
+    nodes, widened = _wide_enough(state.site, np.asarray(model.mesh.nodes[:corners], dtype=float), np.asarray(model.mesh.elements[:, :4]))
+    elements, middles, links, plain = _own_middles(state.site, nodes, np.asarray(model.mesh.elements[:, :4]), regions)
+    setup = replace(state.site.setup, regions=tuple(replace(region, id=f"R{k}") for k, region in enumerate(plain, start=1)))
     groups, group_of = orientation_groups(model.normals, model.region_of, model.wall_of, setup.regions)
     carried = state.carries.get("factor")
     known = carried is not None and math.isfinite(carried) and carried > 0
@@ -152,16 +235,26 @@ def stated(state) -> Stated:
     for node, own in posed.axes.items():  # both programs read a load at a node with its own axes along those axes
         forces[node] = np.concatenate([own @ forces[node, :3], own @ forces[node, 3:]])
     moved = np.linalg.norm(np.asarray(state.solution.displacement)[:corners, :3], axis=1).max()
-    return Stated(state.name, nodes, np.asarray(model.mesh.elements[:, :4]), np.asarray(model.region_of), group_of, groups, setup,
-                  tuple(region.id for region in regions), _glue_of(model.glued, nodes), posed.supports, _held_groups(posed, factor), forces,
-                  factor, state.buckles is not None, factor * float(moved) / MM)
+    return Stated(state.name, nodes, middles, links, elements, np.asarray(model.region_of), group_of, groups, setup,
+                  tuple(region.id for region in regions), _glue_of(model.glued, np.vstack([nodes, middles])), posed.supports, _held_groups(posed, factor), forces,
+                  factor, state.buckles is not None, factor * float(moved) / MM, widened)
 
 
 def _head(this: Stated) -> list[str]:
     step = ("The part's walls buckle at this load, so the step is linear: it does not show the buckling, which needs a step of its own." if this.buckles
             else "One static step with large displacement on.")
-    return [f"{SAYS[this.name][0].upper()}{SAYS[this.name][1:]}, at {this.factor:.6g} times the loads of its setup, the load Anisotropy finds it carries. {step}",
-            f"At this load Anisotropy's own solve moves its furthest node {this.largest_mm:.4g} mm."]
+    out = [f"{SAYS[this.name][0].upper()}{SAYS[this.name][1:]}, at {this.factor:.6g} times the loads of its setup, the load Anisotropy finds it carries. {step}",
+           f"At this load Anisotropy's own solve moves its furthest node {this.largest_mm:.4g} mm."]
+    if this.widened is not None:
+        rows, solved, drawn = this.widened
+        out.append(f"{rows} {'row' if rows == 1 else 'rows'} of elements beside the ends of steps {'is' if rows == 1 else 'are'} wider here than Anisotropy solved "
+                   f"{'it' if rows == 1 else 'them'}, the narrowest {drawn:.3g} mm in place of {solved:.3g} mm: an element over 1,000 times longer than wide is refused. "
+                   "The stresses right at those ends can differ for it.")
+    return out
+
+
+MIDDLES = ("The nodes of the shells round the damage at their own plies' middle, each on a rigid {} to the drawn surface's node it stands off, so "
+           "no shell there states an offset. Loads, supports and the adhesive stay on the drawn surface's nodes.")
 
 
 def _springs_by_size(glue: _Glue) -> list[tuple[float, float, float, list[tuple[int, int]]]]:
@@ -184,6 +277,10 @@ def abaqus_file(this: Stated, title: str) -> str:
                            "from side B up, each with its angle about that normal.")
     out.append("*Node, nset=NALL")
     out += [f"{k}, " + ", ".join(number(float(v) / MM) for v in xyz) for k, xyz in enumerate(this.nodes, start=1)]
+    if this.links:
+        out += _abaqus_comment(MIDDLES.format("link"))
+        out.append("*Node, nset=OWN-MIDDLES")
+        out += [f"{k}, " + ", ".join(number(float(v) / MM) for v in xyz) for k, xyz in enumerate(this.middles, start=len(this.nodes) + 1)]
     out.append("*Element, type=S4, elset=EALL")
     out += [f"{k}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(this.elements.tolist(), start=1)]
     for region, place in zip(this.setup.regions, this.places, strict=True):
@@ -194,7 +291,7 @@ def abaqus_file(this: Stated, title: str) -> str:
                                "one to the wall's, joined by springs, 1 and 2 along the wall and 3 across it. A spring's force over its area "
                                "is the adhesive's stress there.")
         out.append("*Node, nset=ADHESIVE-NODES")
-        out += [f"{k}, " + ", ".join(number(float(v) / MM) for v in xyz) for k, xyz in enumerate(this.glue.nodes, start=len(this.nodes) + 1)]
+        out += [f"{k}, " + ", ".join(number(float(v) / MM) for v in xyz) for k, xyz in enumerate(this.glue.nodes, start=len(this.nodes) + len(this.middles) + 1)]
         out += ["*Orientation, name=ORI-ADHESIVE", ", ".join(number(float(v)) for v in this.glue.axes[:2].ravel()), "3, 0."]
         element = len(this.elements)
         for k, (area, along, over, pairs) in enumerate(_springs_by_size(this.glue), start=1):
@@ -206,8 +303,8 @@ def abaqus_file(this: Stated, title: str) -> str:
                     element += 1
                     out.append(f"{element}, {a + 1}, {b + 1}")
                 out += [f"*Spring, elset={name}, orientation=ORI-ADHESIVE", f"{freedom}, {freedom}", number(stiffness * MM)]
-        if this.glue.links:
-            out += ["*MPC", *(f"BEAM, {added + 1}, {node + 1}" for node, added in this.glue.links)]
+    if links := [*this.links, *(this.glue.links if this.glue is not None else [])]:
+        out += ["*MPC", *(f"BEAM, {added + 1}, {node + 1}" for node, added in links)]
     for k, (support, nodes) in enumerate(this.supports.items(), start=1):
         out += _abaqus_comment(f"SUPPORT{k}: support {support}") + [f"*Nset, nset=SUPPORT{k}", *_labels(nodes + 1)]
     for k, (_, _, axes, nodes) in enumerate(this.held, start=1):
@@ -216,7 +313,8 @@ def abaqus_file(this: Stated, title: str) -> str:
             out += [f"*Transform, nset=HELD{k}, type=R", ", ".join(number(float(v)) for v in np.asarray(axes)[:2].ravel())]
     out.append("*Boundary")
     out += [f"HELD{k}, {first}, {last}" for k, (freedoms, _, _, _) in enumerate(this.held, start=1) for first, last in runs(freedoms)]
-    out += ["*Step, name=Load, nlgeom=NO", "*Static"] if this.buckles else ["*Step, name=Load, nlgeom=YES, inc=100", "*Static", "0.25, 1., 1e-05, 1."]
+    out += ["*Step, name=Load, nlgeom=NO", "*Static"] if this.buckles else ["*Step, name=Load, nlgeom=YES, inc=100", "*Static",
+                                                                                   "0.0625, 1., 1e-05, 0.25" if this.links else "0.25, 1., 1e-05, 1."]
     moved = [f"HELD{k}, {f}, {f}, {number(value / (MM if f <= 3 else 1.0))}" for k, (freedoms, values, _, _) in enumerate(this.held, start=1)
              for f, value in zip(freedoms, values, strict=True) if value]
     if moved:
@@ -241,11 +339,11 @@ def ansys_file(this: Stated, title: str) -> str:
     for line in _head(this):
         out += _comment(line)
     glue = this.glue
-    count = len(this.nodes) + (0 if glue is None else len(glue.nodes))
+    placed = np.vstack([this.nodes, this.middles, *([] if glue is None else [glue.nodes.reshape(-1, 3)])])
+    count = len(placed)
     out += ["/PREP7", "/TITLE,Damaged part from Anisotropy: " + this.name, "/UNITS,MPA"]
     out += _comment("SHELL181, the four-node layered shell, with full integration and incompatible modes, results kept through every layer.")
     out += ["ET,1,181", "KEYOPT,1,3,2", "KEYOPT,1,8,2", f"NBLOCK,6,SOLID,{count:10d},{count:10d}", "(3i9,6e21.13e3)"]
-    placed = this.nodes if glue is None or not len(glue.nodes) else np.vstack([this.nodes, glue.nodes])
     out += [f"{k:9d}{0:9d}{0:9d}" + "".join(_real(float(v) / MM) for v in xyz) for k, xyz in enumerate(placed, start=1)]
     out.append("N,R5.3,LOC,       -1,")
     out += _comment("One coordinate system for each orientation group: x its 0 degree direction, z the normal out of side A. Each element takes its "
@@ -262,6 +360,10 @@ def ansys_file(this: Stated, title: str) -> str:
         out.append("".join(f"{value:10d}" for value in fields))
     out.append("-1")
     system = FIRST_SYSTEM + len(this.groups)
+    if this.links or (glue is not None and glue.links):
+        out += ["ET,2,184", "KEYOPT,2,1,1"]
+    if this.links:
+        out += _comment(MIDDLES.format("beam (MPC184)")) + ["TYPE,2", *(f"E,{node + 1},{own + 1}" for node, own in this.links)]
     if glue is not None:
         out += _comment("The adhesive: at its middle over each glued node two nodes at one point, one on a rigid beam (MPC184) to the patch's node and "
                         "one to the wall's, joined by springs (COMBIN14) along their nodal axes, x and y along the wall and z across it. A "
@@ -270,7 +372,7 @@ def ansys_file(this: Stated, title: str) -> str:
         ends = sorted({end for a_, b_, *_ in glue.springs for end in (a_, b_)})
         out += [f"LOCAL,{system},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}", f"CMBLOCK,N_ADHESIVE,NODE,{len(ends):10d}", "(8i10)",
                 *_block([n + 1 for n in ends]), "CMSEL,S,N_ADHESIVE", "NROTAT,ALL", "ALLSEL,ALL", "CSYS,0",
-                "ET,2,184", "KEYOPT,2,1,1", *(f"ET,{2 + f},14\nKEYOPT,{2 + f},2,{f}" for f in (1, 2, 3))]
+                *(f"ET,{2 + f},14\nKEYOPT,{2 + f},2,{f}" for f in (1, 2, 3))]
         system += 1
         if glue.links:
             out += ["TYPE,2", *(f"E,{node + 1},{added + 1}" for node, added in glue.links)]
