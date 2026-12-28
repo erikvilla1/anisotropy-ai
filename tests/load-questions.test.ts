@@ -52,6 +52,8 @@ test("the words may stand behind the amount, and the amount may be a share of th
     for (const words of [`Is the adhesive still elastic ${off}?`, `Does the repair hold ${off}?`]) assert.doesNotMatch(heading(words, "repair-plies") ?? "", /^(?:Yes|No)\b|repair carries/, words);
     if (amount === "10%") assert.doesNotMatch(heading(`Does the wing hold ${off}?`, "wing") ?? "", /^(?:Yes|No)\b|miss/, off);
   }
+  for (const beside of ["at the load with 40 N/mm precision", "with a 40 N/mm change in the load", "in a 40 N/mm window around the load", "with the load measured to 40 N/mm", "with 40 N/mm of slop in the load", "if the load is 40 N/mm different"]) assert.doesNotMatch(heading(`Is it still elastic ${beside}?`, "repair-plies") ?? "", YES_NO, beside);
+  for (const said of ["if the load is 40 N/mm", "if the load is backed off to 40 N/mm", "with the load at 40 N/mm", "at a load of 40 N/mm", "at 40 N/mm instead of the load stated"]) assert.match(heading(`Is it still elastic ${said}?`, "repair-plies")!, /^Yes, by hand: still elastic at 40 N/, said);
   for (const words of ["Does the skin meet the 10% rule?", "Does every part have 10% in each direction?", "Does the spar have 10%?"]) assert.match(heading(words, "wing")!, YES_NO, words);
   for (const words of ["Is it still elastic at 40 N/mm on each side?", "Is it still elastic at 40 N/mm more or less?"]) assert.match(heading(words, "repair-plies")!, /^Yes, by hand/, words);
 });
