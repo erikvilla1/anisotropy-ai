@@ -31,7 +31,7 @@ process.on("exit", () => {
     text.replace(pattern, "_");
     if (size > sizes[0] && now() - from < quick) break;
   }`);
-  let tried = 0;
+  let tried = 0, most = 0;
   for (const { flags, source, at } of kept.values()) {
     if (!at) continue; // a library's own
     if (process.env.PATTERNS_SEEN) { // one that another test file has tried is not tried again
@@ -39,9 +39,15 @@ process.on("exit", () => {
     }
     tried += 1;
     box.pattern = new RegExp(source, `${flags}g`);
-    try { search.runInContext(box, { timeout: Number(process.env.PATTERNS_MS) }); } catch { slow.push({ at, text: box.at, source: source.slice(0, 300) }); }
+    const limit = Number(process.env.PATTERNS_MS), from = process.cpuUsage().user; // the processor's time, so that other tests beside this one add none
+    let ended = true;
+    try { search.runInContext(box, { timeout: 5 * limit }); } catch { ended = false; }
+    const took = (process.cpuUsage().user - from) / 1000;
+    most = Math.max(most, took);
+    if (process.env.PATTERNS_SAY && took > 500) console.error("PATTERN", at, Math.round(took));
+    if (!ended || took > limit) slow.push({ at, text: ended ? `all, ${Math.round(took)} ms` : box.at, source: source.slice(0, 300) });
   }
-  fs.writeFileSync(path.join(process.env.PATTERNS_OUT, `${process.pid}.json`), JSON.stringify({ tried, slow }));
+  fs.writeFileSync(path.join(process.env.PATTERNS_OUT, `${process.pid}.json`), JSON.stringify({ tried, most, slow }));
 });
 
 function hash(text) { // two numbers of 32 bits, enough to tell a few thousand patterns apart

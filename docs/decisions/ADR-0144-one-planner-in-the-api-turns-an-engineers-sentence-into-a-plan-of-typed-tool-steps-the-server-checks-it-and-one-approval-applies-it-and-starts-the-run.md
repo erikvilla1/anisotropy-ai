@@ -806,6 +806,6 @@ The warnings leave with the faults. Several materials compared by their stiffnes
 
 **What reads differently.** Only texts no engineer is expected to write: a list of more than 60 numbers, or more than 40 to 150 different ones, on the scarf page; more than five numbers in a row inside one said level on the page; a run of more than 12 words such as "the both all"; and words that belong together but stand more than 240 characters apart.
 
-**Limits.** The tests allow 3 seconds of the processor on the server, as a test machine may be slower; about 1 second was the most measured. The time of the model's own answer is not covered.
+**Limits.** The tests allow a reader 3 seconds of the processor, on the server and for the page, as a test machine may be slower; about 1 second was the most measured. The time of the model's own answer is not covered.
 
-**Evidence.** The API's whole test suite was run before and after with every reading kept: 28,580 readings of about 13,000 messages, none different. For the page, 376,455 results of 316 functions, none different. The new tests found four slow readers that the search by hand had missed. `api/tests/test_message_text.py` holds the helpers to the plain searches they stand for, on random texts.
+**Evidence.** The API's whole test suite was run before and after with every reading kept: 28,580 readings of about 13,000 messages, none different. The scarf's were compared again on the main that changed it the same day: 6,863, none different. For the page, 376,455 results of 316 functions, none different. The new tests found four slow readers that the search by hand had missed. `api/tests/test_message_text.py` holds the helpers to the plain searches they stand for, on random texts.

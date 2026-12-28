@@ -10,8 +10,9 @@ import { pathToFileURL } from "node:url";
 import { QUICK, SIZES, TEXTS as LONG } from "./support/long-texts.mjs";
 
 const TEXTS = LONG as Record<string, string>;
-const TIME = 1000; // ms, for the longest message; most take under 50
-const PATTERN_TIME = 4000; // ms, for one pattern on all the long texts together
+// Both are the processor's time, with room for a slower machine. A pattern that tries every split never ends, and one whose time grows with the cube of the length takes minutes.
+const TIME = 3000; // ms, for the longest message; most take under 50, and the most measured was about 1000
+const PATTERN_TIME = 10000; // ms, for one pattern on all the long texts together; the most measured was 3100
 
 /** The tests that send the page's readers their messages. A reader with a test of its own is added here. */
 const READERS = ["asked-factor", "asked-factor-plate", "asked-level", "asked-stress", "bolted-other-case", "cad-repair", "cad-shape", "cad-wing", "carried-words", "imported-model", "joint-chat", "joint-factor",
@@ -35,7 +36,7 @@ test("no pattern a reader uses is slow on a long repeated text", async () => {
 /** The names a reader's text has. */
 const A_TEXT = /^export function (\w+)\((?:message|sentence|text|question|said|words|ask|asked|typed|input|statement)\w*: string(?:, \w+(?:\?:|: \w+ =| = )[^)]*)?\)/gm;
 
-test("every reader of one text reads the longest message within a second", async () => {
+test("every reader of one text reads the longest message at once", async () => {
   const slow: string[] = [];
   let read = 0;
   for (const file of readdirSync("lib").filter((name) => name.endsWith(".ts"))) {
@@ -45,9 +46,9 @@ test("every reader of one text reads the longest message within a second", async
     for (const name of names) {
       read += 1;
       for (const [what, long] of Object.entries(TEXTS)) for (const size of SIZES) {
-        const text = `The bond carries 140 N/mm of shear. What is ${long.slice(0, size)} the load here?`, from = performance.now();
+        const text = `The bond carries 140 N/mm of shear. What is ${long.slice(0, size)} the load here?`, from = process.cpuUsage().user;
         module[name](text);
-        const took = performance.now() - from;
+        const took = (process.cpuUsage().user - from) / 1000;
         if (took > TIME) { slow.push(`${file} ${name}: ${Math.round(took)} ms for ${size} characters of ${what}`); break; }
         if (size > SIZES[0] && took < QUICK) break;
       }
