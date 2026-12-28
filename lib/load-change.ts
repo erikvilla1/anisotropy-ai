@@ -38,15 +38,17 @@ const OF_IT = new RegExp(String.raw`^\s+(?:to|from|off|of|on|onto|than|above|bel
  * It stands before the amount or behind it ("5 kN either way", "with a 5 kN tolerance"). "10 % in each direction" is a rule of the plies. */
 const SPREAD = String.raw`(?:toleranc\w*|errors?|scatter|spread|uncertaint\w*|variations?|variability|deviations?|swings?|band|leeway|inaccurac\w*|fluctuations?)`;
 const SIGNS = String.raw`(?:±|\+\s*/?\s*[-−–]|\+\s*or\s*[-−–]?|[-−–]\s*(?:/|or)\s*\+|\bplus\s*(?:or|and|/|-)?\s*minus\b|\bminus\s*(?:or|and|/|-)?\s*plus\b|\bgive\s+or\s+take\b|\b(?:up|more|over|above|higher|either|any|both)\s+(?:or|and|way|ways|directions?|sides?)(?:\s+(?:down|less|under|below|lower))?\s+by\b)`;
-const OFF_WORDS = String.raw`(?:\b(?:(?:to\s+)?within|${SPREAD}\s+(?:is|of|in\s+it\s+of)(?:\s+up\s+to)?|(?:off|out|wrong|chang\w*|drift\w*|differ\w*|deviat\w*|var(?:y|ies|ied|ying)|fluctuat\w*|swing\w*|wander\w*|alter\w*|uncertain|unsure|unknown|inexact|inaccurate)\s+by(?:\s+up\s+to)?|(?:known|good|accurate|exact|right|correct|true|measured|read)\s+to|(?:var(?:y|ies|ied|ying)|fluctuat\w*)(?=\s+(?:[a-z]+\s+)?\d))|(?<=\b(?:load|pull|push|force)\s+(?:[a-z]+\s+)?)(?:mov(?:es?|ed|ing)|shift\w*)(?:\s+by)?)`;
-const OFF_BEHIND = String.raw`\s*,?\s*(?:(?:in\s+|on\s+|to\s+)?(?:either|any)\s+(?:way|direction|side)\b|each\s+way\b|(?:in\s+)?both\s+(?:ways|directions)\b|give\s+or\s+take\b|(?:up|over|above|higher|plus)\s*(?:or|and|/)\s*(?:down|under|below|lower|minus)\b|(?:down|less|under|below|lower|minus)\s*(?:or|and|/)\s*(?:up|more|over|above|higher|plus)\b|(?:of\s+|for\s+)?(?:(?:the|an?)\s+)?(?:load\s+|possible\s+)?${SPREAD}\b|of\s+(?!(?:the\s+|its\s+)?(?:applied\s+|stated\s+|design\s+)?(?:load|pull|push|tension|force|compression)\b)[a-z]+\s+(?:in|on|of|around|about)\s+(?:the|its)\s+(?:load|pull|push|force)\b)`;
-const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out)\s+`, String.raw`\s+(?:off|out|wrong|different)\b(?!\s+(?:of|the)\b)`];
+const OFF_WORDS = String.raw`(?:\b(?:(?:to\s+)?within|${SPREAD}\s+(?:is|of|in\s+it\s+of)(?:\s+up\s+to)?|(?:off|out|wrong|chang\w*|drift\w*|differ\w*|deviat\w*|var(?:y|ies|ied|ying)|fluctuat\w*|swing\w*|wander\w*|alter\w*|uncertain|unsure|unknown|inexact|inaccurate)\s+by(?:\s+up\s+to)?|(?:known|accurate|measured)\s+to|(?<=\b(?:load|pull|push|force)\b[^.;:?!]{0,24}\b)(?<!\bholds?\s+)(?:good|exact|right|correct|true|read|sure|certain)\s+to|(?:var(?:y|ies|ied|ying)|fluctuat\w*)(?=\s+(?:[a-z]+\s+)?\d))|(?<=\b(?:load|pull|push|force)\s+(?:[a-z]+\s+)?)(?:mov(?:es?|ed|ing)|shift\w*)(?:\s+by)?)`;
+const OFF_BEHIND = String.raw`\s*,?\s*(?:(?:in\s+|on\s+|to\s+)?(?:either|any)\s+(?:way|direction|side)\b|(?:in\s+)?one\s+way\s+or\s+(?:the\s+other|another)\b|here\s+or\s+there\b|(?:±|\+\s*/\s*[-−–])(?!\s*\d)|give\s+or\s+take\b|(?:up|over|above|higher|plus)\s*(?:or|and|/)\s*(?:down|under|below|lower|minus)\b|(?:down|less|under|below|lower|minus)\s*(?:or|and|/)\s*(?:up|more|over|above|higher|plus)\b|(?:of\s+|for\s+)?(?:(?:the|an?)\s+)?(?:load\s+|possible\s+)?${SPREAD}\b|of\s+(?!(?:the\s+|its\s+)?(?:applied\s+|stated\s+|design\s+)?(?:load|pull|push|tension|force|compression)\b)[a-z]+\s+(?:in|on|of|around|about)\s+(?:the|its)\s+(?:load|pull|push|force)\b(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b))`;
+/** "At the load, 40 N/mm each way": how far off. "With 40 N/mm each way" is a load in two directions. */
+const A_LOAD = String.raw`\b(?:load|pull|push|force)\b(?!\s+of\b)`, BOTH_WAYS = String.raw`\s*,?\s*(?:each\s+way|(?:in\s+)?both\s+(?:ways|directions))\b`;
+const IS_OFF = [String.raw`\b(?:is|are|was|were|be|been|being|gets?|turns\s+out|maybe|perhaps|possibly)\s+`, String.raw`\s+(?:off|out|wrong|different)\b(?!\s+(?:of|the)\b)`];
 
 /** Where a text gives an amount as how far a load may be off; `figure` as in `changesOfLoad`. `sure` where no other reading is left: "back the load
  * off by 5 kN" is a load made less. */
 export function loadOffBy(figure: string): (text: string) => { words: string; start: number; end: number; phrase: string; sure: boolean } | null {
   const AMOUNT = `${BEFORE}(?<amount>${figure})`;
-  const forms = [[`${SIGNS}\\s*${AMOUNT}`, true], [`${AMOUNT}${OFF_BEHIND}`, true], [IS_OFF[0] + AMOUNT + IS_OFF[1], true], [`${OFF_WORDS}\\s*${AMOUNT}`, false]] as const;
+  const forms = [[`${SIGNS}\\s*${AMOUNT}`, true], [`${AMOUNT}${OFF_BEHIND}`, true], [IS_OFF[0] + AMOUNT + IS_OFF[1], true], [`(?:\\bby\\s+|${A_LOAD}[^.;:?!]*?)${AMOUNT}${BOTH_WAYS}`, true], [String.raw`${AMOUNT}\s+(?:more|higher|up|over|above)\s+(?:or|and)\s+${figure}\s+(?:less|lower|down|under|below)\b`, true], [`${OFF_WORDS}\\s*${AMOUNT}`, false]] as const;
   const read = forms.map(([form, sure]) => [new RegExp(form, "i"), sure] as const);
   return (text) => {
     for (const [pattern, sure] of read) {
@@ -58,16 +60,14 @@ export function loadOffBy(figure: string): (text: string) => { words: string; st
     return null;
   };
 }
-/** "At the load with 40 N/mm precision", "a 40 N/mm window around the load": the load is named, and the amount beside it is tied to it by none of the
- * words that say what a load is ("the load is", "raised to", "a load of"). No list of the words for an error holds them all, so here the ties are
- * listed, and any other leaves open what the amount is. */
+/** "At the load with 40 N/mm precision", "a 40 N/mm window around the load": the load is named, and the amount beside it is something more about it. No
+ * list of the words for an error holds them all, so what ties the amount is read. "The load we expect, 200 N/mm" and "the load reaches 200 N/mm" say
+ * what the load is. */
 const THE_LOAD = String.raw`\b(?:the|its|this|that|my|our)\s+(?:(?:applied|stated|present|design|total|real|actual|whole)\s+)?(?:load|pull|push|tension|force)\b`;
-const TIED = String.raw`(?:of|is|was|were|are|be|been|being|has|have|had|gets?|got|at|to|as|equals?|=|becomes?|became|comes?|came|goes|went|go|reach(?:es|ed)?|hits?|up|down|back|now|then|again|still|only|just|about|around|roughly|nearly|almost|exactly|even|really|actually|instead|not|high|low|small|large|a|an|the|new|full|whole|value|level|higher|lower|bigger|smaller|raised|lowered|increased|decreased|reduced|dropped|set|cut|brought|taken|put|held|kept|doubled|halved|changed|turned|scaled|limited|stays?|rises?|rose|falls?|fell|drops?|grows?|grew|climbs?|sits?|stands?|runs?|turns?|out|over|under|above|below|past|beyond|exceeds?|from|can|could|may|might|must|will|would|should|does|do|if|when|were|it|and|or|but|so|that|which|per|each|side|end|by|than|more|less|another|extra|further|carries|takes?|in|on)`;
 function apartFromTheLoad(figure: string): (text: string) => { start: number; end: number; words: string; phrase: string } | null {
-  const before = new RegExp(String.raw`${THE_LOAD}(?<between>[^.;:?!]*?)(?<said>${BEFORE}(?<amount>${figure}))`, "i"), behind = new RegExp(String.raw`(?<amount>${figure})(?:\s+(?!(?:on|in|of|at|to|by|and|or|instead|under)\b)[a-z]+){1,3}\s+(?:in|of|on|around|about)\s+${THE_LOAD}`, "i");
-  const tied = new RegExp(String.raw`^[\s,]*(?:${TIED}[\s,]+)*$|\b(?:is|was|were|at|of|to|equals?|becomes?)\s+$`, "i");
+  const before = new RegExp(String.raw`${THE_LOAD}(?<between>[^.;:?!]*?)(?<said>${BEFORE}(?<amount>${figure}))`, "i"), behind = new RegExp(String.raw`(?<amount>${figure})(?:\s+(?!(?:on|in|of|at|to|by|and|or|instead|under)\b)[a-z]+){1,3}\s+(?:in|of|around|about)\s+${THE_LOAD}(?!\s+(?:cells?|path|line|case|step|frame|pins?|introduction|direction)\b)`, "i");
   return (text) => {
-    const m = before.exec(text), between = m?.groups?.between ?? "", named = m !== null && !tied.test(`${between} `), at = named ? m : behind.exec(text);
+    const m = before.exec(text), between = m?.groups?.between ?? "", named = /\b(?:with(?:\s+up\s+to)?|allowing(?:\s+for)?|including)\s*$/i.test(between), at = named ? m : behind.exec(text);
     if (!at?.groups) return null;
     const words = at.groups.amount.trim(), start = at.index + at[0].lastIndexOf(words);
     return { words, start, end: start + words.length, phrase: (named ? `${/[a-z]+\s*$/i.exec(between)?.[0] ?? ""}${at.groups.said}` : at[0]).trim() };

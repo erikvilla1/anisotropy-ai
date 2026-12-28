@@ -343,8 +343,8 @@ function readOf(message: string): WingRead {
     return { route: "wing-strengths", part: rulePart(text) };
   }
   // "with a 10% tolerance", "10% either way": how far the load may be off, and no rule of the plies
-  const off = shareOffBy(text), ruled = off && !/\brules?\b/.test(text) ? `${text.slice(0, off.start)} ${text.slice(off.end)}` : text;
-  const rules = RULE_WORDS.filter(([rule, pattern]) => pattern.test(ruled) && !(rule === "ten_percent" && SAYS_A_LOAD.test(ruled) && !OF_PLIES.test(ruled))).map(([rule]) => rule);
+  const said = shareOffBy(text), off = said && (SPREADS.test(text) || (SAYS_A_LOAD.test(text) && !HAS_TEN.test(text))) ? said : null, ruled = off && !/\brules?\b/.test(text) ? `${text.slice(0, off.start)} ${text.slice(off.end)}` : text;
+  const rules = RULE_WORDS.filter(([rule, pattern]) => pattern.test(ruled) && !(rule === "ten_percent" && SAYS_A_LOAD.test(ruled) && !OF_PLIES.test(ruled) && !HAS_TEN.test(ruled))).map(([rule]) => rule);
   const allRules = /\bdesign rules?\b|\b(?:the|all) rules\b/.test(text);
   if (rules.length || allRules) {
     const limit = /^(?:what|how many|how much|how long|how steep|which)\b|\b(?:max(?:imum)?|min(?:imum)?|limit|should i use|allowed|can i)\b/.test(text)
@@ -422,6 +422,7 @@ const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|bef
 const CORE = /\b(?:core|honeycomb|foam)\b/; // a part of the wing only its finite element check works (ADR-0117 amendment 4)
 const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
 
+const HAS_TEN = /\b(?:has|have|there\s+is|is\s+there|are\s+there|there\s+are|keeps?|kept)\b[^,;?]*\b(?:10|ten)\s*(?:%|per)|\bthe\s+(?:10|ten)\s*(?:%|per)/, SPREADS = /±|\+\s*\/|\b(?:toleranc|error|scatter|spread|uncertain|variation|variability|deviat|band|leeway|inaccura|fluctuat|give or take|plus or minus|by\s+(?:about\s+|up\s+to\s+)?(?:10|ten)\s*(?:%|per))/;
 /** What a question of the 10 % rule speaks of beside it. A 10 % beside a load alone is the load's. */
 const OF_PLIES = /\b(?:rules?|pl(?:y|ies)|directions?|angles?|orientations?|layups?|laminates?|stack\w*|fib(?:re|er)s?|meets?|satisf\w+|compl(?:y|ies))\b|°|\bdeg/, SAYS_A_LOAD = /\b(?:loads?|loading|pull\w*|push\w*|lift|weight|gusts?|pressure|force)\b/;
 
