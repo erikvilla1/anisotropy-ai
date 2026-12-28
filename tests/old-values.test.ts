@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comparedWarning, keptAfter, keptWarning, lastKept, notSent, notSentWarning, rowsSet } from "../lib/old-values";
+import { comparedWarning, keptAfter, keptWarning, lastKept, leftBehind, notSent, notSentWarning, rowsSet } from "../lib/old-values";
 import { blankForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import { tensionValues, workspaceValues } from "../lib/tension-screen";
@@ -85,6 +85,11 @@ test("a second joint told in the same message is said to use the first one's sti
   const joint = { units: "mm-MPa", adherends: { load_in: { name: "steel plate", modulus: 205000, tension_strength: 620 }, load_out: { name: "steel strap", modulus: 205000, tension_strength: 620 } }, adhesives: [{ shear_modulus: 800, thickness: 0.2, shear_strength: 33 }] };
   assert.deepEqual(comparedWarning(joint, [["adherends.load_out.tension_strength"]], true).map((line) => /uses the stiffness \(205000 MPa\) already in the joint/.test(line)), [true]);
   assert.deepEqual(comparedWarning(joint, [["applied.load"], ["adherends.load_out.modulus", "adherends.load_out.tension_strength"]], true), []);
+  // a joint of another material that left the old strengths behind uses none of them; one that has them still is warned of (ADR-0184 amendment 49)
+  const other = { ...joint, adherends: { ...joint.adherends, load_out: { modulus: 45000 } } }, paths = leftBehind(joint, other);
+  assert.deepEqual(comparedWarning(joint, [["adherends.load_out.modulus", ...paths]], true), []);
+  assert.equal(comparedWarning(joint, [["adherends.load_out.modulus", ...leftBehind(joint, joint)]], true).length, 1);
+  assert.deepEqual(leftBehind(joint, null), []);
   const told = [...says([["members.inner.modulus", 71]], true), { change: { action: "design", held: [], options: [{ name: "bronze covers", stated: [{ path: "members.outer.tension_strength", value: 310, unit: "MPa" }] }] } }];
   assert.ok(keptWarning(keptAfter({}, bolted, told), bolted).some((line) => /^The outer or second plate still uses the stiffness \(71 MPa\)/.test(line)));
 });

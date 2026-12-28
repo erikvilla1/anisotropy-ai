@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-SAYS = ("the break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by up to 43 % on "
-        "the plates checked, so it is not settled")
-FIRST_PERCENT, PERCENT = 29, 43  # the most measured when the warning was first given, and since (amendment 10, as raised)
+SAYS = ("the break starts at one place, as at a hole, a notch, a corner or a grip, where the largest load may read high, by about 70 % on "
+        "one plate checked and maybe more on others, so it is not settled")
+EARLIER_PERCENTS, PERCENT = (29, 43), 70  # the figures the warning gave before, and today's (amendment 10, as raised twice)
+EARLIER_SAID = "by up to {} % on the plates checked"  # the words those figures stood in
+SAID = f"by about {PERCENT} % on one plate checked and maybe more on others"  # `part_damage.ONE_PLACE_BY`
 ULTIMATE_CHECK, HOLE_CHECK = "ultimate load", "stress at holes"  # `part_settle.PULL_CHECK` and `part_solve.HOLE_CHECK`
 
 
@@ -29,12 +31,14 @@ def unwarned(result: Any) -> bool:
 
 
 def with_todays_figure(result: Any) -> Any:
-    """A result that was kept with the warning's first figure, saying the figure measured since; any other result as it is."""
+    """A result that was kept with an earlier figure of the warning, saying today's; any other result as it is."""
     found = result.get("progressive") if isinstance(result, dict) else None
-    if not isinstance(found, dict) or not found.get("break_starts_at_one_place") or found.get("may_read_high_measured_percent") != FIRST_PERCENT:
+    if not isinstance(found, dict) or not found.get("break_starts_at_one_place") or found.get("may_read_high_measured_percent") not in EARLIER_PERCENTS:
         return result
-    said = "by up to {} % on the plates checked"
-    raised = json.loads(json.dumps(result).replace(said.format(FIRST_PERCENT), said.format(PERCENT)))
+    said = json.dumps(result)
+    for percent in EARLIER_PERCENTS:
+        said = said.replace(EARLIER_SAID.format(percent), SAID)
+    raised = json.loads(said)
     raised["progressive"]["may_read_high_measured_percent"] = PERCENT
     return raised
 
