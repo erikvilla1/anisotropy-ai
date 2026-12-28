@@ -314,3 +314,12 @@ def test_a_plate_pressed_along_and_loaded_in_another_way_too_is_not_said_to_read
                  {"supports": [held, {"id": "S2", "on": side, "holds": "held", "freedoms": ["z"]}]}):
         rows = model_of(path, found, {**setup, **more}).along
         assert rows and not any(one.checked for one in rows.values()), more
+
+
+def test_a_stack_of_two_materials_that_bends_as_it_is_pressed_is_not_said_to_read_so_close(tmp_path):
+    path, found, setup = plate(tmp_path, hole(5.0))
+    setup["materials"] = [PLY, {**PLY, "id": "M2", "name": "another"}]
+    setup["fracture_energies"] = [ENERGIES, {**ENERGIES, "material": "M2"}]
+    for of, checked in ((("M1", "M1", "M1", "M2"), False), (("M1", "M2", "M2", "M1"), True)):
+        setup["regions"][0]["plies"] = [{**ply, "material": m} for ply, m in zip(setup["regions"][0]["plies"], of, strict=True)]
+        assert next(iter(model_of(path, found, setup).along.values())).checked is checked

@@ -179,6 +179,21 @@ def test_a_pressed_laminate_breaks_at_the_load_its_plies_split_along_the_fibres_
     assert {e["mode"] for e in found["events"]} == {"fibre compression", "matrix compression"}  # and no mode that never began is listed
 
 
+def test_a_plate_read_at_the_load_its_first_ply_breaks_at_is_not_said_to_have_settled(tmp_path):
+    """Brittle fibres beside a hole: the load falls from the first break on, so the part is read at the curve's first point, before which no
+    mode began. The break starts beside the hole all the same, and the answer says so."""
+    path, mapped, made = plate_cut(tmp_path, "hole", False, radius=8.0)
+    made["materials"][0].update(E1_MPa=140000, E2_MPa=9000, G12_MPa=5000, strengths_MPa={"F1t": 2000, "F1c": 1200, "F2t": 9000, "F2c": 9000, "F6": 9000})
+    made["fracture_energies"][0].update(fibre_tension_kj_m2=5, fibre_compression_kj_m2=5, matrix_mode_one_kj_m2=100, matrix_mode_two_kj_m2=100)
+    made["regions"][0]["plies"] = [{"material": "M1", "angle_degrees": a, "thickness_mm": 0.15} for a in (0, 90, 90, 0)]
+    made["loads"][0]["force_N"] = [-2400.0, 0.0, 0.0]
+    answer = part_solve.solve(path, mapped, made, element_size_mm=2.0).answer
+    found, check = answer["progressive"], next(c for c in answer["checks"] if c["name"] == "ultimate load")
+    assert found["curve"][0]["factor"] == pytest.approx(found["ultimate_factor"], rel=1e-6)
+    assert found["break_starts_at_one_place"] and found["may_read_high_measured_percent"] == 70
+    assert not found["ultimate_settled"] and not check["settled"] and "does not hang on the mesh" not in found["says"] + check["says"]
+
+
 def test_three_meshes_that_agree_settle_nothing_where_the_break_starts_at_one_place():
     three = [{"size_mm": s, "largest_force_n": f, "at_move_mm": 0.5, "softens": True, "rows": 1, "elements": 1, "seconds": 1.0, "first_fibre_force_n": None}
              for s, f in ((2.0, 3055.7), (1.35, 3069.1), (0.9, 3069.3))]

@@ -154,6 +154,7 @@ class Softening:
     at_ultimate: np.ndarray | None = None  # (ne, plies, 4) each mode's damage just before the step of the ultimate load
     damage: np.ndarray | None = None  # (ne, plies, 4) each mode's damage at the ultimate load (or the last converged factor)
     onset: np.ndarray | None = None  # (ne, plies, 4) the factor each mode was first reached at, inf where it was not
+    beginning: np.ndarray | None = None  # (ne, plies, 4) under loads, the modes that begin at the ultimate load itself
     too_long: np.ndarray | None = None  # (ne, plies, 4) modes whose element was too long to soften, failed at once
     longest: np.ndarray | None = None  # (ne, plies, 4) the longest element each reached mode would soften in, m
     solves: int = 0
@@ -828,7 +829,10 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if not loads_moves:
             damage, later = out.at_ultimate, (step >= out.top) | (step < 0)  # begun after that load, or never
             onset = np.where(later, np.inf, np.minimum(onset, out.curve[out.top][0] * out.of_top))
-            too_long, longest = too_long & ~later, np.where(later, np.inf, longest)
+            # what begins at that load itself is not yet in the state the part carries it in, but says how far the load is to be trusted
+            out.beginning = step == out.top
+            after = later & ~out.beginning
+            too_long, longest = too_long & ~after, np.where(after, np.inf, longest)
     out.damage = damage
     out.onset, out.too_long, out.longest, out.step = onset, too_long, longest, step
     return out

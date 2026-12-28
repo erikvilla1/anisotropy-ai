@@ -320,7 +320,13 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
     # an element longer than its ply can soften in fails at once, as a ply discount: that hangs on the mesh only where the failure
     # stops short of its whole wall section (as F7a's settled rule): one state all over a section is the same on any mesh
     too_long = found.too_long if found.too_long is not None else np.zeros_like(reached)
-    short = too_long & reached
+    # a part can be read at the load its first mode begins at, and then none is reached before it: what begins there counts for where the
+    # break starts, and, where that is one place, for whether the elements there are short enough
+    at_it = found.beginning if found.beginning is not None and pulls is None and ultimate is not None else np.zeros_like(reached)
+    # a file's walls are only its sections' names, and the file's model is one flat plate
+    walls = np.zeros(len(base), dtype=int) if from_bottom else np.asarray(model.wall_of)
+    one_place = starts_at_one_place((reached | at_it).any(axis=(1, 2)), walls, shell, before)
+    short = too_long & (reached | at_it if one_place else reached)
     for s in range(len(stated.regions)):
         members = np.flatnonzero(base == s)
         whole = reached[members].all(axis=0)  # (ply, mode) reached in every element of the section
@@ -334,9 +340,6 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         partial = matrix.any(axis=0) & ~matrix.all(axis=0)
         gathered[members] = (matrix & partial[None, :, :]).any(axis=(1, 2))
     coarse = ultimate is not None and bool(gathered.any())
-    # a file's walls are only its sections' names, and the file's model is one flat plate
-    walls = np.zeros(len(base), dtype=int) if from_bottom else np.asarray(model.wall_of)
-    one_place = starts_at_one_place(reached.any(axis=(1, 2)), walls, shell, before)
     mesh_settled = ultimate is not None and not short.any() and not one_place
     settled = mesh_settled and not coarse
     # pressed along its fibres by loads until fibres are crushed, and of a kind checked (`part_along.Rows.checked`): a plate that is pulled, or

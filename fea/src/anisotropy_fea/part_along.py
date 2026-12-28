@@ -352,7 +352,7 @@ def of_a_checked_kind(rows: Rows, wall: dict, plies) -> bool:
     turn = [float(ply.angle_deg) - float(plies[0].angle_deg) for ply in plies]
     thick = [float(ply.thickness_m) for ply in plies]
     square = [int(round(t / 90.0)) % 2 for t in turn]
-    same = all(square[k] == square[-1 - k] and abs(thick[k] - thick[-1 - k]) <= 1e-6 * thick[k] for k in range(len(plies)))
+    same = all(plies[k].material == plies[-1 - k].material and square[k] == square[-1 - k] and abs(thick[k] - thick[-1 - k]) <= 1e-6 * thick[k] for k in range(len(plies)))
     odd = sum(t for t, way in zip(thick, square, strict=True) if way)
     crossed = abs(2 * odd - sum(thick)) <= 1e-6 * sum(thick)
     return same and (crossed or odd == 0.0) and float(np.ptp(ends @ rows.along)) <= LONGEST_CHECKED[0 if crossed else 1] + 1e-6

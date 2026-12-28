@@ -595,8 +595,8 @@ def answering_shell(part_map: dict) -> str:
 
 # A break followed on elements laid along the fibres is stopped once the job's solve has run this long (s): the queue stops a job after
 # 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS) and its answer is then lost, and the mesh in rings needs its own time after this:
-# 232 s at most on the parts timed (two holes, 200 by 100 mm, beside other programs), and the rest of the job took up to 60 s
-ALONG_STOP_S = 360.0
+# held to two processors, as the hosted solver has, the slowest part timed (two holes, 200 by 100 mm) took 321 s in rings and 37 s else
+ALONG_STOP_S = 300.0
 IN_TURN = "a job that solves the part several times over does not have the time for it"  # why such a job's elements are laid in rings
 
 
