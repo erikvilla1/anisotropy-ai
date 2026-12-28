@@ -1,0 +1,1 @@
+Added: every answer about a bonded joint says which strengths and which load its numbers stand on, which factor of safety is counted, and that no other lowering of a strength or raising of a load is. A number of the message that nothing used is named, and a second factor never takes the place of the first without a question (ADR-0184).
