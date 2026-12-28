@@ -844,7 +844,10 @@ async function ownPlyCoupon(page: Page, now: Record<string, string> = {}, versio
     if (list) window.localStorage.setItem("anisotropy.versions.local-own-ply", list);
   }, [JSON.stringify([{ id: "local-own-ply", kind: "fea", name: "Own ply", form: { ...form, ...now }, plate, specimens: [], analysis: "coupon", created: at, updated: at }]),
     versions.length ? JSON.stringify(versions.map((v, n) => ({ n: n + 1, at, by: v.by, why: v.why, changes: ["Setup"], form: { ...form, ...v.form }, plate }))) : ""]);
+  // the page asks the service whether a model reads its messages; one sent before the answer is read by the page's own words, as on a slow machine
+  const told = page.waitForResponse((response) => response.url().endsWith("/v1/workspace/assistant"));
   await page.goto("/workspace/fea?for=coupon");
+  await (await told).finished();
 }
 const ownRow = (page: Page, key: string) => page.locator(`#studio-${key}`);
 const say = async (page: Page, words: string) => {
