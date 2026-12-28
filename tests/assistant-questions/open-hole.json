@@ -50,6 +50,9 @@
     {"ask": "make the hole 2 mm bigger", "kind": "change", "style": "loose", "page": "cad-sized", "route": "cad-refused",
      "answer": {"heading": "The coupon has no hole yet", "says": ["add a 6 mm hole"]}},
     {"ask": "tensile load 12 kN", "kind": "change", "style": "terse", "page": "hole-results", "route": "model", "answer": {"kind": "rows", "rows": {"value": "12000", "control": "force"}, "says": ["Test kept: open-hole tension, 6 mm hole"]}, "source": "our own check of the page, 2026-12-27"},
-    {"ask": "change the test to tension", "kind": "change", "style": "plain", "page": "hole-results", "route": "model", "answer": {"kind": "rows", "rows": {"test": "unnotched tension"}, "says": ["The 6 mm hole is now left out of the run"]}, "source": "our own check of the page, 2026-12-27"}
+    {"ask": "change the test to tension", "kind": "change", "style": "plain", "page": "hole-results", "route": "model", "answer": {"kind": "rows", "rows": {"test": "unnotched tension"}, "says": ["The 6 mm hole is now left out of the run"]}, "source": "our own check of the page, 2026-12-27"},
+    {"ask": "Does it fail at the hole?", "kind": "yes-no", "style": "plain", "page": "hole-results", "route": "failure", "answer": {"heading": "Yes, it fails in tension at 1 mm, 21250 N"}, "source": "the solver reviewer's question, 2026-12-27"},
+    {"ask": "Is it strong enough around the hole?", "kind": "yes-no", "style": "plain", "page": "hole-results", "route": "failure", "answer": {"heading": "It fails in tension at 1 mm, 21250 N"}, "source": "the solver reviewer's question, 2026-12-27"},
+    {"ask": "does it hold at three times half the load?", "kind": "yes-no", "style": "terse", "page": "hole-results", "route": "other-case", "answer": {"heading": "This result is for the setup as it was solved", "never": ["Yes, the", "No, it"]}, "source": "the solver reviewer's question, 2026-12-27"}
   ]
 }

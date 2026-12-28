@@ -1,0 +1,1 @@
+Fixed: a force or a moment on a simply supported edge that runs along no axis of the drawing acts in the direction the setup states, in the part's answer and in its Abaqus and Ansys files; the answer could read far too strong or too weak before (ADR-0169 amendment 24).

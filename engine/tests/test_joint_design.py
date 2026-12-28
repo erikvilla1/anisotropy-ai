@@ -60,6 +60,27 @@ def test_the_load_is_what_fails_first_and_the_peak_is_lowered_by_the_same_inputs
         improve_joint({key: value for key, value in PUSHED.items() if key != "applied"}, "peak")
 
 
+def test_with_a_factor_of_safety_a_stress_is_the_one_at_the_load_times_it_and_a_load_is_given_without_it():
+    """The stress by Volkersen's closed form, at the load stated and at the factor times it (ADR-0184 amendment 50)."""
+    double = {"units": "mm-MPa", "middle": "load_in", "adherends": {side: {"modulus": 71700} for side in ("load_in", "load_out")}, "steps": [{"length": 25, "load_in_thickness": 3, "load_out_thickness": 3}],
+              "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35}], "applied": {"load": 200}}
+    by_hand = 100 * 35 / limit(25, 71700 * 1.5, 71700 * 3, 800, 0.2, 35)  # half of the joint: half the middle plate and half the load
+    plain, factored = improve_joint(double, "peak"), improve_joint(double | {"safety": {"factor": 1.5}}, "peak")
+    assert plain["present"] == pytest.approx(by_hand) == pytest.approx(15.789, abs=1e-3) and "factor" not in plain
+    assert factored["present"] == pytest.approx(1.5 * by_hand) == pytest.approx(23.684, abs=1e-3) and factored["factor"] == 1.5 and factored["at"] == 300
+    for row, own in zip(factored["rows"], plain["rows"], strict=True):
+        assert [option["result"] for option in row["options"]] == pytest.approx([1.5 * option["result"] for option in own["options"]])
+    # a pull that bends the lap, and a load given as a shear, are the same joint with 1.5 times the load
+    for load in ({"load": 100}, {"shear": 100}, {"load": 60, "width": 30}):
+        table = {**LAP, "adherends": {side: {**row, "shear_modulus": 26000} for side, row in LAP["adherends"].items()}, "applied": load}
+        more = {**table, "applied": load | {key: 1.5 * load[key] for key in ("load", "shear") if key in load}}
+        assert improve_joint(table | {"safety": {"factor": 1.5}}, "peak") == improve_joint(more, "peak") | {"factor": 1.5}
+    # what raises a load gives the loads themselves
+    assert improve_joint(double | {"safety": {"factor": 1.5}}) == improve_joint(double) | {"factor": 1.5}
+    with pytest.raises(ValueError, match="before the load stated times the factor of safety of 1.5"):
+        improve_joint(double | {"applied": {"load": 400}, "safety": {"factor": 1.5}, "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 35, "plastic_strain": 0.0001}]}, "peak")
+
+
 def test_a_joint_of_several_steps_has_every_thickness_of_a_part_tried_together():
     stepped = {**PUSHED, "steps": [{"length": 15, "load_in_thickness": 2, "load_out_thickness": 1.5}, {"length": 15, "load_in_thickness": 1, "load_out_thickness": 3}]}
     row = next(row for row in improve_joint(stepped)["rows"] if row["path"] == "load_out.thickness")
@@ -165,9 +186,19 @@ def test_a_patch_keeps_its_rules_and_is_the_least_material_near_the_strongest():
         design_joint(None, PANEL, GLASS, [*RULES[:3], state("design.longest", 60, "mm")])
 
 
+def test_a_choice_among_materials_keeps_the_whole_table_of_each_ones_best():
+    found = design_joint(None, PANEL, GLASS, RULES)
+    assert [one["name"] for one in found["each"]] == ["all 0", "half at 45"] and found["each"][0]["joint"] == found["table"]
+    own, other = (one["joint"]["adherends"]["load_out"] for one in found["each"])
+    assert (own["modulus"], own["tension_strength"], other["modulus"], other["tension_strength"]) == (24000, 380, 19000, 260)
+    best = next(row for row in found["options"] if row["name"] == "half at 45")
+    assert joint_report(joint_from_dict(found["each"][1]["joint"]))["adhesives"][0]["elastic_limit_load"] == pytest.approx(best["load"])
+    assert "each" not in design_joint(None, [*PANEL, *GLASS[0]["stated"]], None, RULES)
+
+
 def test_the_lightest_that_carries_a_load_and_one_nothing_carries():
     light = design_joint(None, PANEL, GLASS, [*RULES, state("design.load", 100, "N/mm"), state("design.aim", "lightest")])
-    assert light["need"] == {"load": 100, "met": True, "any": True} and light["chosen"]["load"] >= 100 and light["chosen"]["plies"] < 11
+    assert light["need"] == {"load": 100, "kind": "load", "met": True, "any": True} and light["chosen"]["load"] >= 100 and light["chosen"]["plies"] < 11
     out = design_joint(None, PANEL, GLASS, [*RULES, state("design.load", 900, "N/mm")])
     assert out["need"]["met"] is False and out["chosen"]["plies"] == 11
 
@@ -260,3 +291,112 @@ def test_the_rule_takes_the_load_asked_for_and_refuses_what_it_cannot_size():
         design_joint(None, PANEL, GLASS, [state("design.transfer_lengths", 3)])
     with pytest.raises(MissingValues, match="plastic shear strain"):
         design_joint(None, [entry for entry in DOUBLED if not entry["path"].endswith("plastic_ratio")], None, [state("design.transfer_lengths", 3)])
+
+
+# a yielding doubler that a temperature change strains by itself: round values of its own
+HOT = {"units": "mm-MPa", "doubler": "load_out", "adherends": {"load_in": {"modulus": 200000, "tension_strength": 600, "thermal_expansion": 2.3e-05}, "load_out": {"modulus": 110000, "tension_strength": 400, "thermal_expansion": 2e-06}},
+       "steps": [{"length": 60, "load_in_thickness": 1.4, "load_out_thickness": 1.1}], "adhesives": [{"shear_modulus": 1400, "thickness": 0.2, "shear_strength": 30, "plastic_strain": 0.15}], "temperature": {"change": 50}, "applied": {"load": 300}}
+
+
+def hot(change: float = 50, **glue) -> dict:
+    return {**HOT, "adhesives": [HOT["adhesives"][0] | glue], "temperature": {"change": change}}
+
+
+def heat_stress(strength_free: dict) -> float:
+    """The largest shear stress a temperature change alone brings in a doubler's bond, by hand: G / eta x the free slip per length / lambda, times tanh of half the bond."""
+    glue, step = strength_free["adhesives"][0], strength_free["steps"][0]
+    sides = [strength_free["adherends"][side] for side in ("load_in", "load_out")]
+    lam = math.sqrt(glue["shear_modulus"] / glue["thickness"] * (1 / (sides[0]["modulus"] * step["load_in_thickness"]) + 1 / (sides[1]["modulus"] * step["load_out_thickness"])))
+    slip = abs(sides[0]["thermal_expansion"] - sides[1]["thermal_expansion"]) * abs(strength_free["temperature"]["change"])
+    return glue["shear_modulus"] / glue["thickness"] * slip / lam * math.tanh(lam * step["length"] / 2)
+
+
+@pytest.mark.parametrize("goal", ["failure", "peak"])
+def test_a_trial_that_the_temperature_alone_takes_past_its_limit_has_no_load(goal):
+    assert heat_stress(HOT) < 30 < heat_stress(hot(shear_modulus=2100))
+    rows = tried_in(improve_joint(HOT, goal))
+    assert rows["adhesives.1.shear_modulus"][1] == {"value": 2100.0, "no_load": "temperature"} and "result" in rows["adhesives.1.shear_modulus"][0]
+    for path, options in rows.items():
+        if path == "adhesives.1.shear_strength":
+            assert options[0] == {"value": 20.0, "no_load": "temperature"} and options[1]["result"] > of(HOT)["breaks"]["load"] * 0.999
+        for option in options:  # each has a number or a reason
+            assert ("result" in option) != ("no_load" in option or "refused" in option)
+
+
+@pytest.mark.parametrize("goal", ["failure", "peak"])
+def test_a_joint_that_the_temperature_alone_takes_past_its_limit_is_not_asked_for_a_strength_it_states(goal):
+    assert heat_stress(hot(80)) > 30
+    for joint in (hot(80), {**hot(80), "adhesives": [{key: value for key, value in HOT["adhesives"][0].items() if key != "plastic_strain"}]}):
+        with pytest.raises(ValueError, match="temperature change alone takes the adhesive past its elastic limit") as refused:
+            improve_joint(joint, goal)
+        assert not isinstance(refused.value, MissingValues)
+
+
+OPEN = [state("adherends.load_in.modulus", 70000), state("adherends.load_out.modulus", 70000), state("adherends.load_in.shear_modulus", 27000), state("adherends.load_out.shear_modulus", 27000),
+        state("adherends.load_in.tension_strength", 400), state("adherends.load_out.tension_strength", 400), state("steps.1.load_in_thickness", 2), state("steps.1.load_out_thickness", 2),
+        state("adhesives.1.shear_modulus", 900), state("adhesives.1.thickness", 0.2), state("adhesives.1.shear_strength", 30)]
+
+
+@pytest.mark.parametrize("limits", [[], [state("design.ledge", 25)], [state("design.load", 100)], [state("design.transfer_lengths", 6)]])
+def test_a_bond_is_not_laid_out_under_a_pull_and_a_shear_at_once(limits):
+    both = [state("applied.load", 60), state("applied.shear", 50)]
+    with pytest.raises(ValueError, match="State the overlap, and the joint is worked under both"):
+        design_joint(None, [*OPEN, state("adhesives.1.plastic_strain", 0.3), *both], None, limits)
+    assert design_joint(None, [*OPEN, both[0]])["need"]["met"] and design_joint(None, [*OPEN, both[1]])["chosen"]["load"] > 50
+    worked = of({**LAP, "adherends": {side: {"modulus": 70000, "shear_modulus": 27000} for side in ("load_in", "load_out")}, "applied": {"load": 60, "shear": 50}})
+    assert worked["elastic_limit_load"] and worked["elastic_limit_shear"], "with the overlap stated it is worked under both"
+
+
+def test_a_bond_that_the_temperature_alone_breaks_down_is_not_asked_for_a_strength_it_states():
+    heat = [state("adherends.load_in.thermal_expansion", 2.3e-05), state("adherends.load_out.thermal_expansion", 2e-06), state("temperature.change", 200)]
+    with pytest.raises(ValueError, match="temperature change alone takes the adhesive past its elastic limit") as refused:
+        design_joint(None, [*OPEN, *heat, state("applied.load", 60)])
+    assert not isinstance(refused.value, MissingValues)
+
+
+# A bond is held against a limit of the kind of the load asked of it (ADR-0184 amendment 60).
+def _kind_lap(*more):
+    one = lambda path, value, unit: {"path": path, "value": value, "unit": unit}  # noqa: E731
+    sides = [one(f"adherends.{side}.{key}", value, unit) for side in ("load_in", "load_out") for key, value, unit in (("modulus", 70, "GPa"), ("shear_modulus", 26, "GPa"), ("tension_strength", 310, "MPa"))]
+    return [*sides, one("steps.1.load_in_thickness", 3, "mm"), one("steps.1.load_out_thickness", 3, "mm"), one("adhesives.1.shear_modulus", 1200, "MPa"), one("adhesives.1.thickness", 0.2, "mm"),
+            one("adhesives.1.shear_strength", 35, "MPa"), *(one(path, value, "N/mm") for path, value in more)]
+
+
+@pytest.mark.parametrize("own, asked", [("applied.shear", "design.load"), ("applied.load", "design.shear"), ("held.1.shear", "design.load"), ("held.1.load", "design.shear")])
+@pytest.mark.parametrize("first, second", [(130, 130), (200, 200), (80, 200), (200, 80)])
+def test_a_load_asked_of_a_bond_under_one_of_the_other_kind_is_refused(own, asked, first, second):
+    with pytest.raises(ValueError, match="not laid out under a load along the joint and a shear load in its plane at once"):
+        design_joint(None, _kind_lap((own, first)), [], [{"path": asked, "value": second, "unit": "N/mm"}])
+
+
+def test_two_kinds_asked_at_once_are_refused():
+    with pytest.raises(ValueError, match="at once"):
+        design_joint(None, _kind_lap(), [], [{"path": path, "value": 100, "unit": "N/mm"} for path in ("design.load", "design.shear")])
+
+
+@pytest.mark.parametrize("asked, modulus", [("load", 70000), ("shear", 26000)])
+def test_a_load_asked_is_held_against_the_limit_of_its_own_kind(asked, modulus):
+    found = design_joint(None, _kind_lap(), [], [{"path": f"design.{asked}", "value": 120, "unit": "N/mm"}])
+    lam, length = (1200 / 0.2 * 2 / (modulus * 3)) ** 0.5, found["chosen"]["overlap"]
+    by_hand = 35 * 2 * math.tanh(lam * length / 2) / lam
+    assert found["need"]["kind"] == asked and found["chosen"]["load"] == pytest.approx(by_hand, rel=1e-6) and found["need"]["met"] == (by_hand >= 120)
+    assert found["table"].get("applied") == ({"shear": 120} if asked == "shear" else None)
+
+
+@pytest.mark.parametrize("kind, modulus", [("load", 70000), ("shear", 26000)])
+@pytest.mark.parametrize("load, factor", [(60, None), (60, 2), (120, 2), (900, None), (-60, 2), (-900, None)])
+def test_the_joints_own_load_is_held_against_the_bond_laid_out_whichever_kind_it_is(kind, modulus, load, factor):
+    """A shear stated with the joint and not asked of the bond was compared with nothing: 100 N/mm with a factor of 2 passed beside a bond of 142."""
+    found = design_joint(None, _kind_lap((f"applied.{kind}", load)) + ([] if factor is None else [{"path": "safety.factor", "value": factor, "unit": None}]) + [state(f"adherends.{side}.compression_strength", 310) for side in ("load_in", "load_out")])
+    lam = (1200 / 0.2 * 2 / (modulus * 3)) ** 0.5
+    by_hand, needed = 35 * 2 * math.tanh(lam * found["chosen"]["overlap"] / 2) / lam, abs(load) * (factor or 1)
+    assert found["chosen"]["load"] == pytest.approx(by_hand, rel=1e-6)
+    need = found["need"]
+    assert (need["kind"], need["load"], need["stated"], need.get("needs", abs(load))) == (kind, abs(load), True, needed)
+    assert need["met"] == need["any"] == (by_hand >= needed) and found["aim"] == "strongest"
+
+
+def test_a_pull_asked_of_adherends_with_their_shear_modulus_alone_needs_the_other():
+    stated = [entry for entry in _kind_lap() if not entry["path"].endswith("load_in.modulus") and not entry["path"].endswith("load_out.modulus")]
+    with pytest.raises(MissingValues, match="modulus along the load"):
+        design_joint(None, stated, [], [{"path": "design.load", "value": 120, "unit": "N/mm"}])
