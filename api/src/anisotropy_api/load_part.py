@@ -12,7 +12,7 @@ from typing import Any
 
 from .bolted_words import _BOLT, _METALS, Written, _clause, _places, _shown, written_in
 from .direct_loads import _A_BOLT as _SINGLE_BOLT, _ASKS, _CARRIES, _PLATE, _SIDE_NOUN, _TIMES, _sentences, shared_by_all, whole
-from .message_text import ends_at
+from .message_text import LIST_REACH, ends_at
 from .worked_values import worked_entry
 
 LOADS = ("applied.force", "applied.load", "applied.shear", "applied.shear_force", "design.force", "design.load")
@@ -53,7 +53,7 @@ def _on_one(sentence: str, place: Written) -> str | None:
         before = f"{named[1]} "  # "Load on each bolt: 10 kN"
     if aside := re.search(r"(?:^|[.;:?!]\s)([^.;:?!,]*),[^.;:?!,]*,\s*$", sentence[:place.start - len(before)]):
         before = f"{aside[1]} {before}" if _LOADED.match(f" {before.lstrip()}") else before  # "Each bolt, an 8 mm one, carries 10 kN"
-    if (load := _BOLT_LOAD.search(before)) and not ends_at(_ASKED_AFTER, before, load.start()) or re.match(rf"\s*{_BOLT}\s+(?:load|force)s?\b", after, re.I):
+    if (load := _BOLT_LOAD.search(before)) and not ends_at(_ASKED_AFTER, before, load.start(), LIST_REACH) or re.match(rf"\s*{_BOLT}\s+(?:load|force)s?\b", after, re.I):
         return "bolt"
     for what, words in (("bolt", rf"{_EACH_BOLT}|^per\s+{_AN_ADJECTIVE}{{0,2}}{_A_BOLT}"), ("row", _EACH_ROW)):
         if _PER[what].match(after) or re.match(rf"\s*(?:is|goes)\s+(?:what\s+)?(?:{words})", after, re.I) or _ON_ONE_AFTER[what].match(after) and not _ASKED_FOR.search(before):
@@ -62,10 +62,10 @@ def _on_one(sentence: str, place: Written) -> str | None:
             link = re.sub(r"^(?:['’]s\s+(?:own\s+)?(?:load|force|share|shear)\b|\s+(?:of|in|on)\s+(?:the|this|that|each|a)\s+(?:\w+\s+)?(?:joint|splice|lap|connection|row|patch|group|pattern)\b)", "", before[m.end():], flags=re.I)
             counted = re.search(rf"{_BOLT}\s+(?:in|on|to|per|across|along|for)\s+$", before[:m.start()], re.I) or re.search(r"\brows?\s+(?:of|with)\s+[\w.-]+\s+(?:[\w.-]+\s+)?$", before[:m.start()], re.I)  # "two bolts in each row", "2 rows of 2 bolts each"
             beside = link.strip().lower() == "at" and before[:m.start()].strip()  # "check each bolt at 10 kN"
-            if not counted and not beside and not _NO_LINK.search(link) and not ends_at(_ASKED_AFTER, before, m.start()):
+            if not counted and not beside and not _NO_LINK.search(link) and not ends_at(_ASKED_AFTER, before, m.start(), LIST_REACH):
                 return what
     one = re.search(rf"(?:^\s*(?:(?:so|then|now|here|if|when|where|only|say|suppose|assume|that)\s+)*|(?P<load>\b(?:load|force|shear)\s+(?:on|in|of|per|at|for|through|into)\s+))(?:{_ONE_BOLT})", before, re.I)
-    if one and not _NO_LINK.search(before[one.end():]) and not ends_at(_ASKED_AFTER, before, one.start()) and (one["load"] or _LOADED.match(before[one.end():])):
+    if one and not _NO_LINK.search(before[one.end():]) and not ends_at(_ASKED_AFTER, before, one.start(), LIST_REACH) and (one["load"] or _LOADED.match(before[one.end():])):
         return "bolt"
     return None
 
@@ -149,7 +149,7 @@ def _on_strap(sentence: str, place: Written) -> bool:
         before = f"{named[1]} "
     for m in re.finditer(rf"\b(?:{_ONE_OF_TWO}|per\s+{_STRAP}|{_STRAP}\s+(?:(?:is|are|must|will|can)\s+)?each\b)", before, re.I):
         layout = re.search(r"\b(?:on|to|at|in)\s+$", before[:m.start()], re.I) and not re.search(r"\b(?:load|force|pull)\s+(?:on|to|at|in)\s+$|^\s*(?:on|in|at)\s+$", before[:m.start()], re.I)
-        if not layout and not _NO_LINK.search(before[m.end():]) and not ends_at(_ASKED_AFTER, before, m.start()):
+        if not layout and not _NO_LINK.search(before[m.end():]) and not ends_at(_ASKED_AFTER, before, m.start(), LIST_REACH):
             return True
     return False
 

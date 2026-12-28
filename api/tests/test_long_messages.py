@@ -47,7 +47,7 @@ READERS = {
     "verification.check_targets": "test_verification.test_a_reading_is_kept_only_when_each_number_is_the_sentences_and_is_what_its_value_can_be",
 }
 LONG = MAX_MESSAGE - 10
-REPEATED = ("1 ", "1", "the ", "a", "in addition ", "shear ", "1.5 in ", "45, ", "0/90 ", "- ", "10 mm, ", "it carries 12 kN and ", ". ", " " * 40 + "x ")
+REPEATED = ("1 ", "1", "the ", "a", "in addition ", "shear ", "1.5 in ", "45, ", "0/90 ", "10 to ", "- ", "10 mm, ", "it carries 12 kN and ", ". ", " " * 40 + "x ")
 TABLES = {
     "a row of numbers": " ".join(str(n) for n in range(11, 1500)),
     "a table with tabs": "\n".join(f"P{n}\t{n * 0.01:.2f}\t{n * 3.7:.1f}" for n in range(1, 900)),

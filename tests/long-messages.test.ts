@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { statedLevels } from "../lib/stated-level";
 import { QUICK, SIZES, TEXTS as LONG } from "./support/long-texts.mjs";
 
 const TEXTS = LONG as Record<string, string>;
@@ -56,4 +57,11 @@ test("every reader of one text reads the longest message at once", async () => {
   }
   assert.ok(read > 60, `only ${read} readers were found`);
   assert.deepEqual(slow, []);
+});
+
+test("a row of loads or of multiples said earlier is told back, however long it is", () => {
+  for (let count = 2; count <= 12; count++) for (const between of ["/", "-", " / ", " to "]) for (const step of [10, 0.35]) {
+    const row = Array.from({ length: count }, (_, i) => String(Math.round((i + 1) * step * 100) / 100)).join(between);
+    for (const said of [`It must take ${row} kN.`, `Check it at ${row} tonnes.`, `It needs ${row} times the load.`]) assert.equal(statedLevels("Does it hold?", [said]).length, 1, said);
+  }
 });
