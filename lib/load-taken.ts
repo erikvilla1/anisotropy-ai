@@ -3,9 +3,10 @@
  * never from the message, so it holds however the message was worded. Every number is the engineer's or the engine's. */
 import type { BoltedReport, BoltedTable } from "./bolted";
 import { withUnit } from "./compare-view";
-import { JOINT_UNIT_LABELS, type JointReport, type JointTable } from "./joint";
+import { JOINT_UNIT_LABELS, PEEL_IS, runsOnLine, type JointReport, type JointTable } from "./joint";
 import type { JointSaid } from "./joint-chat";
-import { valueRows } from "./joint-card";
+import { JOINT_CHANGED, jointSolvedLine, withSolved } from "./joint-other-case";
+import { jointFigures, valueRows, type JointForm } from "./joint-card";
 import { shown, unitText } from "./repair";
 
 /** What an answer was worked with, as its card shows it under the answer. `before`: the answer tries other values of one of them, so they are the joint's own
@@ -70,7 +71,20 @@ export function variesBy(paths: readonly string[]): { load: boolean; bolts: bool
 /** The same as lines, for an answer shown as text and not on a card. */
 export const usedLines = ({ taken, values }: ValuesUsed): string[] => [...(taken ? [taken] : []), ...(values.length ? [`Values used. ${values.map((v) => `${v.is}: ${v.value}`).join("; ")}.`] : [])];
 
-/** A bonded joint's answer given as text, with how its load was taken and its values after it. */
-export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null): JointSaid {
-  return said.kind !== "answer" || said.asks === "outside" ? said : { ...said, lines: [...said.lines, ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) })] };
+/** Whether an answer in words tells a load or a stress of the joint, read from its own text and never from the kind of question it answers, so that no kind,
+ * and none made later, can tell one without its values (ADR-0184 amendment 49). Every number counts but those of two sentences that hold no load: what the
+ * peel is for, the same on every joint, and how far the parts have to run on, a length. A number too many costs a list nobody needed; one too few, a load alone. */
+export function tellsLoad({ heading, lines }: { heading: string | null; lines: readonly string[] }, report: JointReport | null): boolean {
+  const left = [PEEL_IS, report ? runsOnLine(report) : null].reduce<string>((text, line) => (line ? text.split(line).join(" ") : text), [heading ?? "", ...lines].join("\n"));
+  return /\d/.test(left);
+}
+/** The same of a card's answers, whose drawings tell a stress or a load too. */
+export const cardTellsLoad = (answers: readonly { said: JointSaid; form: JointForm }[], report: JointReport): boolean =>
+  answers.some((a) => tellsLoad(a.said, report) || jointFigures(a.said.asks, a.form, report).length > 0);
+
+/** A bonded joint's answer given as text, with the joint it is of, how its load was taken and its values after it, or, where it tells no load, that joint alone. `report` is null where the joint's own is not at hand.
+ * `onPage`: the joint is still the one the page shows; where it is not, the answer says so last (amendment 61). */
+export function withUsed(said: JointSaid, joint: JointTable, report: JointReport | null, onPage = true): JointSaid {
+  return said.kind !== "answer" ? said : !tellsLoad(said, report) ? withSolved(said, joint, onPage)
+    : { ...said, lines: [...said.lines, jointSolvedLine(joint), ...usedLines({ taken: jointLoadTaken(joint, report), values: valueRows(joint) }), ...(onPage ? [] : [JOINT_CHANGED])] };
 }

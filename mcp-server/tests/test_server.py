@@ -481,7 +481,8 @@ def test_a_plate_change_is_previewed_never_applied_with_the_values_to_solve(call
     previewed, refused = call(("preview_plate_change", {"setup": PLATE["setup"], "changes": PLATE["changes"]}),
                               ("preview_plate_change", {"setup": PLATE["setup"], "changes": PLATE["refused_changes"]}))
     assert previewed["ok"] and previewed["applied"] is False
-    assert previewed["done"] == ["Edge-Bottom: fixed (encastre)", "Edge-Top: force of 10000 N along y (tension)"]
+    assert previewed["done"] == ["Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)",
+                                 "Edge-Top: force of 10000 N along y (tension), on the whole top edge (25 mm)"]
     assert previewed["values"]["loads"] == [{"region": "Edge-Top", "dof": 2, "total": 10000}] and previewed["values"]["input"] == "plate"
     assert previewed["setup_after"] == PLATE["preview"]["content"] and previewed["loaded"] == ["Edge-Top: force of 10000 N along y"]
     assert fake.calls[0][2]["changes"] == PLATE["changes"]  # the unit as the engineer wrote it, never converted here

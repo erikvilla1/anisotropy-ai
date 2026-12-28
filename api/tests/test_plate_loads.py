@@ -308,3 +308,16 @@ def test_a_load_per_length_goes_with_its_own_edge_after_the_plans_size_step():
     form = {"test": "plate", "units": "mm-MPa", "width": "200", "length": "300", "hole_diameter": "20", "tab_length": "40"}
     content = {"form": form, "plate": {"supports": [], "loads": [], "regions": []}}
     assert not planner.check_plan({"steps": [size, force], "question": None, "unread": []}, text, content).ok
+
+
+@pytest.mark.parametrize("more", ["E = 70 GPa / nu = 0.3", "E = 70 GPa / aluminium", "E = 10 Msi/nu = 0.3", "yield 250 MPa / steel"])
+def test_a_slash_after_another_values_unit_is_no_per_of_the_load(more):
+    text = f"Pull the right edge with 4500 N, {more}"
+    assert load_reason(Decimal("4500"), "N", text, text, "force", "Edge-Right") is None
+    assert load_reason(Decimal("4500"), None, text, text, "force", "Edge-Right") and load_reason(Decimal("4500"), "kN", text, text, "force", "Edge-Right")
+
+
+@pytest.mark.parametrize("load", ["4500 N / m, E = 70 GPa / nu = 0.3", "4500 N, 100 mm / from the top"])
+def test_a_slash_of_the_load_itself_or_a_place_after_one_is_still_asked_about(load):
+    text = f"Pull the right edge with {load}"
+    assert load_reason(Decimal("4500"), "N", text, text, "force", "Edge-Right")

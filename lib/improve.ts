@@ -6,7 +6,7 @@ import { shown, unitText } from "./repair";
 
 export type ImproveOption = { value: number; refused?: string; result?: number; ratio?: number; first?: string; row?: number; rules_missed?: string[]; /** a way of failing that is not checked may come before this load */ at_most?: boolean; /** worked, and its number can't stand beside the joint's: why */ no_load?: string };
 export type ImproveRow = { path: string; name: string; unit: string; from: number; options: ImproveOption[]; best: ImproveOption | null; moves: number; gain: number; /** null where no value tried has a number */ matters: "strong" | "some" | "little" | null };
-export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; first?: string | null; at_most?: boolean; /** another bolt size is tried in holes drilled for it */ new_holes?: boolean; rows: ImproveRow[];
+export type Improved = { kind: "improve"; refused?: string; goal: "failure" | "limit" | "bolts" | "peak"; present: number; unit: string; half?: boolean; at?: number | null; /** the factor of safety stated, which is in a stress and in no load */ factor?: number; first?: string | null; at_most?: boolean; /** another bolt size is tried in holes drilled for it */ new_holes?: boolean; rows: ImproveRow[];
   /** ways of failing left out of every load here that may come first, and the values that settle them */ not_checked?: string[]; asks?: string[];
   /** a bonded joint's (ADR-0184 amendment 47): what its numbers are of, null for one this does not concern and none in an answer kept from before; whether steps are left out for it; what its parts are called */
   bending?: LoadsOf | null; steps_not_tried?: boolean; adherends?: { load_in: string; load_out: string }; length_unit?: string };
@@ -26,7 +26,7 @@ export type ImproveBar = { name: string; low: number; high: number; strong: bool
 export type ImproveView = { lead: string; second: string | null; rest: string[]; bars: ImproveBar[]; present: number; unit: string; what: string; table: CompareView["table"] };
 
 /** `bonded`: the joint is a bonded lap, whose loads say what they do not check; `under`: what is said of the trials of this kind of joint, such as what they do not check, under the change that helps most. */
-export function improveView(found: Improved, under: string[] = [], bonded: { pushed: boolean; single: boolean } | null = null): ImproveView {
+export function improveView(found: Improved, under: string[] = [], bonded: { pushed: boolean; single: boolean; sheared?: boolean } | null = null): ImproveView {
   const goal = GOAL[found.goal], lowers = found.goal === "bolts" || found.goal === "peak", unit = unitText(found.unit), half = found.half ? " on half of the joint" : "", num = (v: number) => withUnit(shown(v), unit);
   const most = (o: { at_most?: boolean }) => (o.at_most ? "no more than " : "");
   const helps = found.rows.filter((r) => r.best), top = helps[0], strong = found.rows.filter((r) => r.matters === "strong"), little = found.rows.filter((r) => r.matters === "little" && !r.options.some((o) => o.no_load));
@@ -34,7 +34,7 @@ export function improveView(found: Improved, under: string[] = [], bonded: { pus
   const missed = found.rows.flatMap((r) => r.options.filter((o) => o.rules_missed?.length).map((o) => ({ r, o })));
   const at = lowers && typeof found.at === "number" ? ` at the same load` : "";
   return {
-    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(`${most(top.best!)}${num(top.best!.result!)}`)}${half}, not ${num(found.present)}${bonded && !lowers ? loadIsOf(found.bending, bonded) : flat}` : `No one change ${open ? "that could be worked " : ""}${lowers ? "lowers" : "raises"} ${goal.what} by itself${flat}`,
+    lead: top ? `${cap(changed(top, top.best!.value))} helps most: ${goal.is(`${most(top.best!)}${num(top.best!.result!)}`)}${half}, not ${num(found.present)}${bonded && !lowers && !bonded.sheared ? loadIsOf(found.bending, bonded) : flat}` : `No one change ${open ? "that could be worked " : ""}${lowers ? "lowers" : "raises"} ${goal.what} by itself${flat}`,
     second: helps.length > 1 ? `Next: ${helps.slice(1, 3).map((r) => `${changed(r, r.best!.value)}, ${most(r.best!)}${num(r.best!.result!)}`).join("; ")}.` : null,
     rest: [
       ...(found.not_checked?.length ? [`Not checked, and may come first: ${listed(found.not_checked)}.${found.asks?.length ? ` State ${listed(found.asks)} to count it.` : ""}`] : []),

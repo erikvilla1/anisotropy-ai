@@ -241,7 +241,7 @@ export function partWords(report: WingReport, views: WingViews, part: WingPart, 
   if (part.kind === "outside") {
     return {
       title: part.edge === "leading" ? "Leading edge skin" : "Trailing edge skin",
-      lines: [`The hand calculation works the box between the spars and leaves the skin ${part.edge === "leading" ? "ahead of" : "behind"} it out, so it has no margin here. The finite element check models it.`],
+      lines: [`The hand calculation works the box between the spars and leaves the skin ${part.edge === "leading" ? "ahead of" : "behind"} it out, so it has no margin here. The finite element check leaves it out too.`],
     };
   }
   if (part.kind === "rib") {

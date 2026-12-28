@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from .proposals import _NUMBER, _written, coupon_converted, number_of, unit_named
-from .plate_words import _own, _pieces, _spots, _told, plain_reason
+from .plate_words import _own, _pieces, _spots, _told, part_reason, plain_reason
 from .units_kept import _FORCE, _LENGTH, _LINE, _STRESS, Unit, _tidy, places, read_unit, unit_question, unit_reason
 
 _TAKES = {"force": "force", "pressure": "stress", "move": "length"}
@@ -66,6 +66,8 @@ def load_reason(value: Decimal, unit: str | None, sentence: str, quote: str, kin
         return f"the sentence writes {odd}, and the step gives it with no unit"
     if reason := plain_reason(value, unit, given, sentence, quote, kind, region, sizes):
         return reason
+    if kind != "force":
+        return part_reason(written, own, region, kind, sizes)
     if kind == "force" and (given is None or given.dims == _FORCE) and _maybe_inches(value, written, own, region):
         return f"the sentence gives {said} each in, which may be the total on each edge or a load for each inch"
     return None
@@ -158,6 +160,7 @@ _NO_LENGTH = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) as a load per
 _ON_PART = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) on part of the edge or changing along it, and a force here")
 _EITHER_IN = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) each in, which may be the total")
 _NOT_KNOWN = re.compile(r"(?:^|: )the sentence gives (?P<said>.+?) with words this does not know \((?P<words>.+?)\), and a force here")
+_OF_PART = re.compile(r"(?:^|: )the sentence says (?P<words>“.+?”) of the (?P<kind>pressure|move|turn|hold) on (?P<region>.+?), which may be a part of it")
 _NO_SIZE = re.compile(r"(?:^|: )(?P<said>\S+ .+?) is a load per length, and (?:the plate has no (?P<row>length|width) yet|(?P<region>\S+) has no one length)")
 _IN_WHICH = {"force": "What is the load as a force, in N or in lbf?", "pressure": "What is the pressure, in MPa or in psi?", "distance": "What is the distance, in mm or in inches?"}
 
@@ -176,6 +179,8 @@ def load_question(reasons: Iterable[str]) -> str | None:
             asked.append(f"Is “{found['said']} each in” the total on each edge, or a load for each inch?")
         elif found := _NOT_KNOWN.search(reason):
             asked.append(f"Your message gives “{found['said']}” with “{found['words']}”. Is it the total force, spread evenly over the whole edge? If it is a load per length, give both its units, such as N/mm or lb/in.")
+        elif found := _OF_PART.search(reason):
+            asked.append(f"Is the {found['kind']} on the whole of {found['region']}? Your message says {found['words']} of it, and a {found['kind']} here is on the whole region. For a part, draw a box on the plate and name it.")
         elif found := _NO_SIZE.search(reason):
             asked.append(f"“{found['said']}” is a load per length. " + (f"What is the plate's {found['row']}, or the total force?" if found["row"] else f"What is the total force on {found['region']}?"))
         elif unit_question([reason]) is None:

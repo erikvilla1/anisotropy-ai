@@ -286,7 +286,7 @@ test.describe("pictured", () => {
     await expect(card).toHaveAttribute("data-state", "approved", { timeout: 15_000 });
     await expect(card.locator("[data-tool=plies]")).toHaveAttribute("data-state", "done", { timeout: 20_000 });
     expect(sent.carried).toEqual([{ repair: approval.repair, finer: 0 }]);
-    await expect(card.locator("[data-tool=plies] [data-testid=plan-step-note]")).toHaveText("This mesh gives 1,159 N/mm in this model. Not the repair's strength.");
+    await expect(card.locator("[data-tool=plies] [data-testid=plan-step-note]")).toHaveText("This mesh gives 1,159 N/mm in this model. Not the repair's strength. No factor of safety is applied.");
     await expect(card.getByTestId("plan-run-plies")).toContainText("It holds 1,159 N/mm and does not hold 1,164 N/mm.");
     await expect(card.getByTestId("plan-run-bond")).toHaveCount(0);
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "done", { timeout: 15_000 });

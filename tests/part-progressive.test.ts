@@ -46,7 +46,7 @@ test("a pull's answer leads with the largest force and the first ply failure, th
 test("a largest force that has not settled is never said as settled: the heading, the card and the lines under it say so and why", () => {
   const words = progressiveWords(clamped);
   assert.ok(words && !words.settled);
-  assert.match(words.unsettled ?? "", /may read high, by up to 43 % on the plates checked.*has not settled: the largest force read .* within 0\.29 % of one another.*free to narrow/);
+  assert.match(words.unsettled ?? "", /may read high, by about 70 % on one plate checked and maybe more on others.*has not settled: the largest force read .* within 0\.29 % of one another.*free to narrow/);
   const answer = partPlanAnswer("what is the ultimate load?", clamped, map);
   assert.match(answer.heading ?? "", /^Largest force on S2 .* N at a move of .* mm, on this mesh: not settled$/);
   assert.ok(answer.more.includes(words.unsettled!));
@@ -73,7 +73,7 @@ test("an answer kept from before it said where its break starts is never shown a
     return kept;
   };
   const uneven = progressiveWords(before(free, 3))!, even = progressiveWords(before(free, free.mesh.elements))!;
-  assert.ok(!uneven.settled && uneven.high && /may read high, by up to 43 %/.test(uneven.unsettled ?? "") && !uneven.says.includes("had settled"));
+  assert.ok(!uneven.settled && uneven.high && /may read high, by about 70 %/.test(uneven.unsettled ?? "") && !uneven.says.includes("had settled"));
   assert.ok(even.settled && even.high === null && even.unsettled === null);
   const holed = before(free, free.mesh.elements);
   holed.checks = [...holed.checks, { name: "stress at holes", passed: true, says: "" }];

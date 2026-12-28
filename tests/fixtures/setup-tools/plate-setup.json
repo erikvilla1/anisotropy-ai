@@ -673,7 +673,7 @@
      }
     ],
     "done": [
-     "Edge-Bottom: fixed (encastre)"
+     "Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -722,7 +722,7 @@
      }
     ],
     "done": [
-     "Edge-Left: held along x, y, z (pinned)"
+     "Edge-Left: held along x, y, z (pinned), on the whole left edge (250 mm)"
     ],
     "after": {
      "supports": [
@@ -777,7 +777,7 @@
      }
     ],
     "done": [
-     "Edge-Right: held along x, tilt about y, rotation about z (XSYMM)"
+     "Edge-Right: held along x, tilt about y, rotation about z (XSYMM), on the whole right edge (250 mm)"
     ],
     "after": {
      "supports": [
@@ -831,7 +831,7 @@
      }
     ],
     "done": [
-     "Edge-Top: held along x, z"
+     "Edge-Top: held along x, z, on the whole top edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -883,7 +883,7 @@
      }
     ],
     "done": [
-     "Edge-Top: force of 10000 N along y (tension), in place of its move of 1 mm along y"
+     "Edge-Top: force of 10000 N along y (tension), in place of its move of 1 mm along y, on the whole top edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -920,7 +920,7 @@
      }
     ],
     "done": [
-     "Edge-Right: force of -500 N along x (compression)"
+     "Edge-Right: force of -500 N along x (compression), on the whole right edge (250 mm)"
     ],
     "after": {
      "supports": [
@@ -970,7 +970,7 @@
      }
     ],
     "done": [
-     "Hole: force of -200 N along z"
+     "Hole: force of -200 N along z, all around the hole"
     ],
     "after": {
      "supports": [
@@ -1019,7 +1019,7 @@
      }
     ],
     "done": [
-     "Face: pressure of 0.1 MPa, pressing down on the plate"
+     "Face: pressure of 0.1 MPa, pressing down on the plate, on the whole face"
     ],
     "after": {
      "supports": [
@@ -1068,7 +1068,7 @@
      }
     ],
     "done": [
-     "Face: pressure of 0.002 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate"
+     "Face: pressure of 0.002 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate, on the whole face"
     ],
     "after": {
      "supports": [
@@ -1117,7 +1117,7 @@
      }
     ],
     "done": [
-     "Tab-Top: pressure of -0.02 MPa, lifting the plate"
+     "Tab-Top: pressure of -0.02 MPa, lifting the plate, on the whole top tab"
     ],
     "after": {
      "supports": [
@@ -1166,7 +1166,7 @@
      }
     ],
     "done": [
-     "Edge-Top: moved 2 mm along y, in place of its force of 500 N along y"
+     "Edge-Top: moved 2 mm along y, in place of its force of 500 N along y, on the whole top edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -1203,7 +1203,7 @@
      }
     ],
     "done": [
-     "Edge-Bottom: moved 0.5 mm along x"
+     "Edge-Bottom: moved 0.5 mm along x, on the whole bottom edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -1331,8 +1331,8 @@
      }
     ],
     "done": [
-     "Edge-Bottom: fixed (encastre)",
-     "Edge-Top: force of 2000 N along y (tension), in place of its move of 1 mm along y"
+     "Edge-Bottom: fixed (encastre), on the whole bottom edge (25 mm)",
+     "Edge-Top: force of 2000 N along y (tension), in place of its move of 1 mm along y, on the whole top edge (25 mm)"
     ],
     "after": {
      "supports": [
@@ -1372,7 +1372,7 @@
      }
     ],
     "done": [
-     "Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later"
+     "Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later, on the whole right edge (250 mm)"
     ],
     "after": {
      "supports": [
@@ -1422,7 +1422,7 @@
      }
     ],
     "done": [
-     "Edge-Left: force of 4378.17088116 N along x (compression), 100 lbf/in on 250 mm = 4378.17088116 N in total, kept as it is if the plate's size changes later"
+     "Edge-Left: force of 4378.17088116 N along x (compression), 100 lbf/in on 250 mm = 4378.17088116 N in total, kept as it is if the plate's size changes later, on the whole left edge (250 mm)"
     ],
     "after": {
      "supports": [

@@ -1,0 +1,1 @@
+Changed: a factor of safety that a bonded joint holds is replaced only by a plain change of it ("change the factor of safety to 1.2"); any other message with a second factor is asked which one holds, and the answer names both when one takes the place of the other (ADR-0184).

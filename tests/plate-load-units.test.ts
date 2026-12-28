@@ -32,9 +32,9 @@ test("a load per length on a straight edge is the load times that edge's length,
 });
 
 test("the line shows how a load per length became the total", () => {
-  assert.deepEqual(read("pull the right edge with 2 kN/cm", { ...plate, length: "250" })?.done, ["Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later"]);
-  assert.deepEqual(read("push the right edge down with 1,200 N/m")?.done, ["Edge-Right: force of -360 N along z, 1200 N/m on 300 mm = 360 N in total, kept as it is if the plate's size changes later"]);
-  assert.deepEqual(read("pull the right edge with 20 lb/in", inches)?.done, ["Edge-Right: force of 240 lbf along x (tension), 20 lbf/in on 12 in = 240 lbf in total, kept as it is if the plate's size changes later"]);
+  assert.deepEqual(read("pull the right edge with 2 kN/cm", { ...plate, length: "250" })?.done, ["Edge-Right: force of 50000 N along x (tension), 2 kN/cm on 250 mm = 50 kN in total, kept as it is if the plate's size changes later, on the whole right edge (250 mm)"]);
+  assert.deepEqual(read("push the right edge down with 1,200 N/m")?.done, ["Edge-Right: force of -360 N along z, 1200 N/m on 300 mm = 360 N in total, kept as it is if the plate's size changes later, on the whole right edge (300 mm)"]);
+  assert.deepEqual(read("pull the right edge with 20 lb/in", inches)?.done, ["Edge-Right: force of 240 lbf along x (tension), 20 lbf/in on 12 in = 240 lbf in total, kept as it is if the plate's size changes later, on the whole right edge (12 in)"]);
   // of the other system, the total is said in the plate's own unit
   assert.match(read("pull the right edge with 10 lb/in")!.done[0], /, 10 lbf\/in on 300 mm = 525\.3805\d* N in total, kept/);
   assert.equal(read("pull the left and top edges with 2 N/mm")?.done.length, 2); // each edge by its own length
