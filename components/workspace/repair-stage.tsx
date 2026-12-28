@@ -9,8 +9,9 @@ import {
 import { byElement, fieldPeak, fieldTicks, fieldWords, ofPlies, plyLineOf, repairField, resultGap, resultUnit, RESULT_WORDS, RESULTS, type Result } from "@/lib/repair-field";
 import { hoverWords, linkedRows, nearestPoint, partPlace, pointWords, repairMarks } from "@/lib/repair-links";
 import { sliceLines, type SliceLines } from "@/lib/repair-card";
+import { factorUnder, withFactorSaid } from "@/lib/repair-safety";
 import { cutAt, cutSpan, cutWords, offCutNotes } from "@/lib/repair-view";
-import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
+import { partSaid, type RepairMark, type RepairSubject } from "@/lib/repair-chat";
 import { useHover, useModelMarks } from "./model-mark";
 import { CardVerdictLine } from "./card-verdict";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
@@ -103,7 +104,7 @@ function GraphTitle({ answer, values, shows, ply }: { answer: RepairAnswer; valu
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
   const { repair, solve, solveStale: solveOld, solveFollows, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
-    plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis } = useRepair();
+    plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis, stated } = useRepair();
   const sized = panelStated(answer.repair); // the 3D view draws the whole panel, so it needs its size; the hand calculation does not
   const slots = useCanvasSlots();
   const words = answerWords(report);
@@ -135,6 +136,9 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const marks = useModelMarks<RepairMark, RepairSubject, RepairPart>();
   const { picked, pick, hover } = marks;
   const fresh = solveStale ? null : slice;
+  const verdict = repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried, repair });
+  // what became of a factor of safety stated is said once under the results, or in each line where that one is not shown (ADR-0136 amendment 14)
+  const noted = report.lap.answer?.elastic_limit_load !== undefined || verdict.value !== null, beside = (said: string) => (stated === undefined ? said : noted ? factorUnder(said) : withFactorSaid(said, stated));
   const larger = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
   const frame = useMemo(() => (thick ? { ...larger, k: 1 } : larger), [larger, thick]);
   const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
@@ -150,9 +154,9 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const model = shown3d && sized && slots !== null;
   const pickedWords = useMemo(() => {
     if (!model || !picked) return null;
-    const said = partWords(report, values, fresh, picked.part), own = picked.part.cell === undefined || !field ? null : hoverWords(report, values, { ...picked.part, point: null }, shows, field);
+    const said = partSaid(partWords(report, values, fresh, picked.part), stated), own = picked.part.cell === undefined || !field ? null : hoverWords(report, values, { ...picked.part, point: null }, shows, field);
     return own?.note && byElement(shows) ? { ...said, lines: [`This element: ${own.head.replace(/^./, (c) => c.toLowerCase())}, ${own.note.split(",")[0]}.`, ...said.lines] } : said;
-  }, [model, picked, report, values, fresh, field, shows]);
+  }, [model, picked, report, values, fresh, field, shows, stated]);
   const pickedAt = useMemo(() => (!picked ? null : picked.at && picked.at[1] >= cut - 1e-6 * frame.b ? picked.at : partPlace(report, frame, values, picked.part, cut)), [picked, report, frame, values, cut]);
   const peak = useMemo(() => fieldPeak(report, values, fresh, frame, shows, ofPlies(shows) ? null : peakPart(report, values, fresh, shows)), [report, values, fresh, frame, shows]);
   const drawn = useMemo(() => { const all = { ...repairMarks(report, values, fresh, frame, plain ? null : shows, pickedAt, cut), pickedPart: picked?.part.region }; return labelled ? all : { ...all, labels: all.labels.filter((l) => l.id === "peak"), arrows: [], held: [] }; }, [report, values, fresh, frame, plain, shows, pickedAt, picked, cut, labelled]);
@@ -286,7 +290,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         <section className="band-answer" data-testid="repair-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
           <AnswerBasis lines={basis} />
-          <CardVerdictLine stale={stale || solveFollows} verdict={repairVerdict(report, { slice: fresh, bond: bondStale ? null : run, plies: pliesStale ? null : carried, repair })} />
+          <CardVerdictLine stale={stale || solveFollows} verdict={verdict} />
           <dl className="band-rows" data-testid="repair-rows">{rows.map((r) => (
             <div key={r.is}><dt>{r.is}</dt><dd>{r.part && model ? (
               <button type="button" className="band-link" title="Show it on the model" onClick={() => { if (r.shows) setAsked(r.shows); setCut(0); pick({ part: r.part! }); }}>{r.value}</button>
@@ -297,13 +301,13 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {solveProblem ? <p className="studio-alert" role="alert">{solveProblem}</p> : null}
           {runWords ? (
             <p className="band-note" data-testid="repair-bond-short">{bondStale ? "The bond was followed for the repair as it was. Follow it again for this one."
-              : `Bond followed: ${runWords.card}`}</p>
+              : `Bond followed: ${beside(runWords.card)}`}</p>
           ) : null}
           {bondProblem ? <p className="studio-alert" role="alert" data-testid="repair-bond-problem-here">{bondProblem}</p> : null}
           {plies && carriedLine ? (
             carriedLine.alert ? <p className="studio-alert" role="alert" data-testid="repair-plies-short">{carriedLine.text}</p>
               : <p className="band-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
-                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card}` : carriedLine.text}</p>
+                : carried ? `Carried with the plies damaging: ${beside(pliesWords(carried).card)}` : beside(carriedLine.text)}</p>
           ) : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem-here">{pliesProblem}</p> : null}
           <div className="band-actions">
@@ -321,7 +325,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             ) : null}
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
           </div>
-          {report.lap.answer?.elastic_limit_load !== undefined ? <p className="band-note" data-testid="repair-not-strength">{NOT_THE_STRENGTH}</p> : null}
+          {noted ? <p className="band-note" data-testid="repair-not-strength">{withFactorSaid(NOT_THE_STRENGTH, stated)}</p> : null}
         </section>
       </Slot>
       <Slot name="chart">
@@ -336,19 +340,19 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         <section className="studio-panel wing-answer" data-testid="repair-answer-full">
           <p className="cv-eyebrow">Patch repair · the bondline by hand</p>
           <h2 data-testid="repair-headline">{words.headline}</h2>
-          <p data-testid="repair-detail">{words.detail}</p>
+          <p data-testid="repair-detail">{withFactorSaid(words.detail, stated)}</p>
           <p className="studio-muted">{words.facts.join(" · ")}{stale ? " · updating for your last change" : ""}</p>
         </section>
         {slice ? (
           <section className="studio-panel">
             <h3>The solved slice</h3>
-            <SliceResults slice={slice} stale={solveStale} />
+            <SliceResults slice={slice} stale={solveStale} factor={stated} />
           </section>
         ) : null}
         {run ? (
           <section className="studio-panel" data-testid="repair-bond-section">
             <h3>The bond followed until it lets go</h3>
-            <BondResults bond={run} stale={bondStale} slice={solveStale ? null : slice} />
+            <BondResults bond={run} stale={bondStale} slice={solveStale ? null : slice} factor={stated} />
             <figure className="wing-figure">
               <h4>The load against the length of bond past its strength</h4>
               <LoadCurve bond={run} />
@@ -364,7 +368,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         {carried ? (
           <section className="studio-panel" data-testid="repair-plies-section">
             <h3>The repair carried until it cannot hold the load</h3>
-            <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={pliesStale} />
+            <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={pliesStale} factor={stated} />
             <figure className="wing-figure">
               <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}{carried.range ? ", with the values as stated" : ""}</h4>
               <HeldCurve plies={carried} />

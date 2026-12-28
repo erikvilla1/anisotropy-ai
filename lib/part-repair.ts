@@ -13,6 +13,7 @@
 import { shown, type CardVerdict } from "./wing";
 import { customerText } from "./studio-copy";
 import { layupWords, partPlanAnswer, wallName } from "./part-page";
+import { NO_FACTOR, factorLine, saidFactor, withFactorSaid } from "./repair-safety";
 import { inSentence, NOT_THE_STRENGTH, peakPlace, type RepairDescription, type RepairReport } from "./repair";
 import type { PlanAnswer } from "./plan-kinds";
 import type { PartMap, PartResult, PartSetup, PartSolve, PartWall } from "./studio-api";
@@ -175,7 +176,7 @@ export function partRepairAnswer(result: PartRepair, map: PartMap | null): PartR
 /** The repair's end in one line, as its step says it and reports it. */
 export function repairedLine(result: PartRepair, map: PartMap | null = null): string {
   const said = partRepairAnswer(result, map);
-  return `${said.heading}. ${said.loads}`;
+  return `${said.heading}. ${said.loads}${said.elastic === null ? "" : ` ${NO_FACTOR}`}`;
 }
 
 /** The verdict on the project card, as the repair page words its own: whether the adhesive is elastic at the wall's load, and the load at
@@ -260,12 +261,13 @@ const ABOUT_REPAIR = /(repair|adhesive|bond|patch|elastic|limit|steps?|scarf|flu
 /** An answer step of a repair's plan given from the repair (ADR-0172 amendment 3): a question about the repair is answered with its lead
  * and its two loads; one that asks whether it holds is told what the check gives instead (the adhesive's elastic limit load beside the
  * wall's load, not a strength or margin); any other is asked of the part solved as it is set up, as a solve's answer steps are. */
-export function repairPlanAnswer(question: string, result: PartRepair, map: PartMap): PlanAnswer {
-  const said = partRepairAnswer(result, map);
+export function repairPlanAnswer(question: string, result: PartRepair, map: PartMap, message = question): PlanAnswer {
+  const said = partRepairAnswer(result, map), own = saidFactor(question), factor = own !== undefined ? own : saidFactor(message);
+  const note = withFactorSaid(NOT_THE_STRENGTH, factor), counted = factor !== undefined && said.elastic !== null ? [factorLine(factor)] : [];
   if (VERDICT.test(question) && ABOUT_REPAIR.test(question)) {
     return { state: "done", heading: "The check gives the adhesive's elastic limit load beside the wall's load, not a strength or margin.",
-      more: [`${said.heading}.`, said.loads], note: NOT_THE_STRENGTH };
+      more: [...counted, `${said.heading}.`, said.loads], note: counted.length ? NOT_THE_STRENGTH.replace(` ${NO_FACTOR}`, "") : note };
   }
-  if (ABOUT_REPAIR.test(question)) return { state: "done", heading: `${said.heading}.`, more: [said.loads, said.repair, said.direction], note: NOT_THE_STRENGTH };
+  if (ABOUT_REPAIR.test(question)) return { state: "done", heading: `${said.heading}.`, more: [...counted, said.loads, said.repair, said.direction], note: counted.length ? NOT_THE_STRENGTH.replace(` ${NO_FACTOR}`, "") : note };
   return partPlanAnswer(question, result.part_result, map);
 }

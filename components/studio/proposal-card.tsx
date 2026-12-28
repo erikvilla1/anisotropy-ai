@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Quote, X } from "lucide-react";
-import type { UnreadLine } from "@/lib/proposals";
+import { isPlateLoad, type UnreadLine } from "@/lib/proposals";
 import type { SuggestionLines } from "@/lib/result-suggestion";
 
 /** One value the model read, as the card shows it: the row, the value with the unit it goes in with, a note (how it was written when the
@@ -47,7 +47,7 @@ export function ProposalCard({ lines, conditions, question, dropped, unread = []
       {question ? <p className="proposal-question" data-testid="proposal-question">{question}</p> : null}
       <UnreadList lines={unread} />
       {dropped.length ? (
-        <details className="proposal-dropped" data-testid="proposal-dropped">
+        <details className="proposal-dropped" data-testid="proposal-dropped" open={dropped.some((d) => isPlateLoad(d.key))}>
           <summary>Not applied ({dropped.length})</summary>
           <ul>{dropped.map((d, i) => <li key={`${d.key}-${i}`}><strong>{d.key}</strong>: {d.reason}</li>)}</ul>
         </details>
@@ -91,8 +91,9 @@ export type SuggestionStatus = "shown" | "applied" | "ignored" | "stale";
 /** One change to try after a result (ADR-0152), as the chat's answers are shaped: the change as the heading, R before and after in one
  * bold line, the lowest margin's labels in one muted line, the rest under Details. Apply sets its rows on the model tree; Ignore leaves the
  * setup as it is. Nothing changes until Apply, and every number on it is the preview solves'. */
-export function SuggestionCard({ lines, status, onApply, onIgnore }: {
-  lines: SuggestionLines; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
+export function SuggestionCard({ lines, checked, status, onApply, onIgnore }: {
+  /** what the result beside it checked, said under its margins (ADR-0099 amendment 23) */
+  lines: SuggestionLines; checked: string | null; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
 }) {
   return (
     <div className="proposal-card" data-testid="suggestion-card" data-state={status} data-applies={lines.applies}>
@@ -100,6 +101,7 @@ export function SuggestionCard({ lines, status, onApply, onIgnore }: {
       {lines.measure ? <p data-testid="suggestion-measure"><strong>{lines.measure}</strong></p> : null}
       {lines.labels ? <p className="chat-note" data-testid="suggestion-labels">{lines.labels}</p> : null}
       {lines.lines.map((line) => <p key={line} data-testid="suggestion-reason">{line}</p>)}
+      {lines.measure && checked ? <p className="chat-note" data-testid="chat-checked">{checked}</p> : null}
       {lines.details.length ? (
         <details className="chat-details" data-testid="suggestion-details"><summary>Details</summary>
           <ul className="suggestion-details">{lines.details.map((line) => <li key={line}>{line}</li>)}</ul>
