@@ -503,16 +503,16 @@ const LOAD_WORD = /\b(?:loads?|loaded|loading|pull\w*|push\w*|tension|compressio
 const STATES = /\b(?:is|are|was|will|must|needs?|sees?|has|could|can\s+be)\b[^?]*[,;:]|\bif\b/i;
 /** Every sentence of the talk that speaks of a load by a figure per width or a multiple, and that neither the answer names nor was judged at. The
  * readers know a closed list of forms, and another form is always found: so what they pass over is named here, and no Yes stands beside a load
- * left out in silence (amendment 18). A question the page answered then, and what was taken back or set since, are not told again. */
+ * left out in silence (amendment 18). A question the page answered then, told by its question mark alone, and what was taken back or set since, are not told again. */
 export function loadsLeftOut(ask: RepairAsk, held: RepairHeld, at: RepairAt | null, lines: readonly string[]): string | null {
   if ((ask.route !== "repair-result" && ask.route !== "repair-reference") || !ask.level || !held.report) return null;
   const unit = held.report.units.force, judged = at?.plain ?? held.report.lap.load, told = lines.join(" ");
   let left: string[] = [];
   for (const message of ask.level.all ?? ask.level.before) {
-    for (const { written, asks } of sentencesOf(message.replace(LOAD_CHANGED, " "), unit)) {
+    for (const { written } of sentencesOf(message.replace(LOAD_CHANGED, " "), unit)) {
       if (takesBack(written)) { left = []; continue; }
       const text = withoutEnergies(written), figure = PER_WIDTH_UNIT.test(text) || WHOLE_FORCE.test(text) || (STRESS.test(text) && (LOAD_WORD.test(text) || LOAD_KIND.test(text) || !MATERIALS_VALUE.test(text))) || (LOAD_WORD.test(text) && BARE_NUMBER.test(text)), scaled = SCALES_LOAD.test(text) && LOAD_WORD.test(text);
-      if (!(figure || scaled) || (asks && (/\?$/.test(written) || /^\W*(?:(?:and|so|but|then|ok(?:ay)?)\W+)*(?:is|are|does|do|did|will|would|can|could|has|have)\b/i.test(written)) && !STATES.test(written))) continue;
+      if (!(figure || scaled) || (/\?$/.test(written) && !STATES.test(written))) continue;
       const figures = quantitiesIn(text).filter((q) => q.dimension === "running load").map((q) => loadIn(q.value, q.unit, unit));
       const same_ = !scaled && figures.length > 0 && figures.length === (text.match(new RegExp(PER_WIDTH_UNIT.source, "gi")) ?? []).length && !/\b(?:between|from|to|and|or|add\w*|more|less|plus|minus)\b|\d\s*[-–]\s*\d/i.test(text) && judged !== undefined && figures.every((n) => n !== null && same(Math.abs(n), Math.abs(judged)));
       const words = quote(written, 90);

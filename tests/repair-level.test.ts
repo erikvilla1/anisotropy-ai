@@ -366,7 +366,7 @@ test("a small figure beside a crack's words is asked about, and an energy keeps 
 
 test("no Yes stands beside a load said before that is left out in silence, however it was said", () => {
   const limit = "the limit load is 90 N/mm", then = "is it still elastic?";
-  for (const said of ["ultimate: 300-400 N/mm", "the ultimate load is three hundred N/mm", "the load could triple in a gust", "gusts add 250 N/mm", "it carries between 300 and 400 N/mm", "the ultimate load is 400", "35 kN over the 100 mm width", "8000 lbf at ultimate", "700 MPa in the skin at ultimate", "50 ksi in the skin at ultimate", "the far-field stress is 90 ksi", "What matters is the 350 N/mm load", "find the smallest repair for 300 N/mm, because that is my load"])
+  for (const said of ["ultimate: 300-400 N/mm", "the ultimate load is three hundred N/mm", "the load could triple in a gust", "gusts add 250 N/mm", "it carries between 300 and 400 N/mm", "the ultimate load is 400", "35 kN over the 100 mm width", "8000 lbf at ultimate", "700 MPa in the skin at ultimate", "50 ksi in the skin at ultimate", "the far-field stress is 90 ksi", "What matters is the 350 N/mm load", "Will see 350 N/mm in a crash", "is loaded to 350 N/mm in a crash", "can see 350 N/mm in a crash", "find the smallest repair for 300 N/mm, because that is my load"])
     for (const talk of [[said], [said, limit]]) {
       const found = ask("repair-solved", ...talk, then);
       assert.ok(!/^(?:Yes|No)\b/.test(found.heading) || found.lines.some((line) => line.includes(said)), `${talk.join(" / ")}: ${found.heading}`);
