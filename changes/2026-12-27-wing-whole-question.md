@@ -1,0 +1,1 @@
+Fixed: beside a wing, "does it hold in a storm?", "if the ribs are cut?", "here?" and every other question the page does not understand whole get no yes and no no: the answer gives the lowest margin and its case and says the question may mean another case. "Does the skin between the spars buckle?" is answered from the skin, not the web (ADR-0099 amendment 20).
