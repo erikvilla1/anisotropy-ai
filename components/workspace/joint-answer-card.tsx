@@ -11,9 +11,10 @@ import {
   type JointBasis, type JointReport, type JointState, type JointTable,
 } from "@/lib/joint";
 import { asksBondlineRatio, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
-import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, withFactorSaid, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { cardMethod, cardAnswers, equationsShown, figuresAt, figuresOf, jointWorking, valueRows, workedOut, type JointDrawn, type JointForm, type JointWorked } from "@/lib/joint-card";
+import type { Uncounted } from "@/lib/safety-factor";
 import { keepUnits } from "@/lib/number-format";
-import { jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
+import { cardTellsLoad, jointLoadTaken, type ValuesUsed } from "@/lib/load-taken";
 import { shown, unitText } from "@/lib/repair";
 import { AnswerCard } from "./answer-card";
 import { CardFigure, CardPlot, useWidth, type PlotSeries } from "./card-plot";
@@ -205,7 +206,7 @@ function Working({ report, basis }: { report: JointReport; basis: JointBasis }) 
 export type JointCardAnswer = { said: JointSaid; form: JointForm; question: string };
 
 /** `old` is said over an answer whose joint has changed since; `prose`, the explanation asked for, from our own pages. */
-export function JointAnswerCard({ worked, answers, prose, read = [], old, actions }: { worked: JointWorked; answers: JointCardAnswer[]; prose?: { lines: string[]; from: string | null } | null;
+export function JointAnswerCard({ worked, answers, uncounted, prose, read = [], old, actions }: { worked: JointWorked; answers: JointCardAnswer[]; /** what of the message it does not count */ uncounted?: Uncounted; prose?: { lines: string[]; from: string | null } | null;
   /** what was read of the message, a line each, with every value as it was written */
   read?: string[]; old?: ReactNode; actions?: ReactNode }) {
   const { report, joint } = worked, first = answers[0], basis = figuresAt(report, first?.question ?? "", first?.said.asks);
@@ -225,13 +226,13 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
       case "envelope": return <CardFigure key={key} title="The two loads together" note={force} wide>{report.adhesives.map((a, i) => (combinedLines(a, report).length ? <EnvelopeChart key={i} answer={a} index={i} report={report} /> : null))}</CardFigure>;
     }
   };
-  const outside = answers.every((a) => a.said.asks === "outside");
-  const said = cardAnswers(answers.map((a) => a.said), report);
+  const lists = cardTellsLoad(answers, report);
+  const said = cardAnswers(answers.map((a) => a.said), report, uncounted);
   if (said[0]) said[0] = { ...said[0], rest: [...said[0].rest, ...workedOut(read)] };
-  if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
+  if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : []), ...said[0].rest.filter((line) => /factor of safety|not counted/.test(line))] };
   return (
-    <AnswerCard testId="joint-card" answers={outside ? said : withFactorSaid(said)} used={outside ? undefined : jointUsed(joint, report)} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
-      jointValuesFold(joint, worked.engine_version, read, !outside),
+    <AnswerCard testId="joint-card" answers={said} used={lists ? jointUsed(joint, report) : undefined} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
+      jointValuesFold(joint, worked.engine_version, read, lists),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
       { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{report ? jointIs(report) : JOINT_IS}</p>{wholeSaid(report) ? <p>{wholeSaid(report)}</p> : null}<p>Not in it:</p><ul>{(report ? jointLeavesOut(report) : JOINT_LEAVES_OUT).map((line) => <li key={line}>{line}</li>)}</ul></> }]} />

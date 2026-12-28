@@ -593,4 +593,4 @@ Two part bank questions (148).
 
 A new material keeps nothing of the old one. Its typed constants and strengths, its fracture energies and Tsai-Wu's interaction term f12* leave the setup with it, the line says so, and the setup's check asks for what the new material lacks. The same now holds for a whole layup of a new material. A layup of two materials, or with a core, is written out whole. The view shows the model each region's layup and ply thickness.
 
-**Evidence.** `cd api && uv run pytest tests/test_part_stack.py`: eleven ways of saying what is added, five that leave something open, and an old material's strengths, energies and interaction term looked for in the setup after the change. No evidence yet from a real model.
+**Evidence.** `cd api && uv run pytest tests/test_part_stack.py`: eleven ways of saying what is added, five that leave something open, and an old material's strengths, energies and interaction term looked for in the setup after the change. The real model was asked five questions on 2026-12-28, three of this amendment and two older ones, with the marks written before: 5 of 5.

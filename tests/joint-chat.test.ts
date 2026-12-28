@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, asksBondlineRatio, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, asksBondlineRatio, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, middleToo, routeJointAsk, withMiddle, withPlaceAsked } from "../lib/joint-chat";
 import { type JointTable, forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
@@ -10,6 +10,7 @@ import { namedDesignStarts } from "../lib/part-start";
 import { routeWorkspace } from "../lib/draft";
 import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
 import type { JointReport } from "../lib/joint";
+import { jointAnswer } from "./without-factor";
 
 // The bonded joint's chat (ADR-0184 amendment 2): who answers a message, the page's words for a question of the result, and the
 // planner's contract (tests/fixtures/planner/joint-*.json, written by api/tests/test_joint_planner.py from the API's own answers).
@@ -28,6 +29,11 @@ test("a question of the result is the page's, model or not; a sentence that stat
   assert.equal(routeJointAsk("make the bondline 0.2 mm", false).route, "joint-help");
   assert.equal(routeJointAsk("is the peak shear under 30 MPa?", true).route, "joint-plan", "a number: the planner reads it");
   assert.equal(routeJointAsk("what's the weather?", false).route, "joint-help");
+  for (const ask of ["we want a factor of safety of two and a half, is it still elastic?", "We need a safety factor of two, does it hold?", "is it still elastic at a factor of safety of three?"]) {
+    assert.equal(routeJointAsk(ask, true).route, "joint-plan", "a factor in words is stated, as one in figures is");
+    assert.equal(routeJointAsk(ask, false).route, "joint-help", "never answered without it");
+  }
+  assert.equal(routeJointAsk("what is the factor of safety?", true).route, routeJointAsk("what is the margin of safety?", true).route, "one asked for states none");
   assert.equal(jointQuestion("what force does each adherend carry?"), "forces");
 });
 
@@ -845,4 +851,13 @@ test("a stress limit the question sets is not answered with the joint's own stre
   const beside = jointAnswer("breaks", broken, "What load does the joint fail at with the skin at 400 MPa?");
   assert.equal(beside.heading, fails.heading);
   assert.equal(beside.lines[0], "You named 400 MPa. It is not used here: this can't be answered for a chosen stress yet.");
+});
+
+test("a size the bond is given is no place along it (ADR-0184 amendment 50)", () => {
+  for (const asked of ["What load does it fail at with an overlap at 15, 25 and 60 mm?", "Compare the overlaps at 15 and 60 mm.", "What is the largest shear stress for a bond length at 30 mm?", "How does it do with the overlap at 40 mm?"]) {
+    assert.equal(jointPlace(asked, 1), undefined, asked);
+    assert.deepEqual(jointPlaces(asked, 1), [], asked);
+  }
+  assert.deepEqual(jointPlaces("What is the shear stress in the overlap at 15, 25 and 60 mm?", 1).map((p) => ("x" in p ? p.x : p)), [15, 25, 60]);
+  assert.deepEqual(jointPlace("What is the shear stress at 15 mm?", 1), { x: 15, unit: "mm" });
 });
