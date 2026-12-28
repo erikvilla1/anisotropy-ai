@@ -519,10 +519,15 @@ def test_a_factor_said_to_be_in_a_load_is_in_the_answer_or_named_whichever_way_t
 
 
 def test_a_factor_whose_number_is_read_as_inches_is_named_and_not_counted():
-    """"1.5 in pounds", "2 in service": the number is read as a length, so the factor cannot be counted. A limit, on the safe side: the words are quoted twice."""
-    for words in ("The load already includes a factor of safety of 1.5 in pounds, not here.", "Use a factor of safety of 2 in service."):
-        _, _, checked = asked(f"The load is 1200 N/mm. {words} What is the largest load it can carry?", said("applied.load", "1200", "N/mm"))
-        assert checked.ok and record(checked.unread) == [(None, [])] and [part["reason"] for part in others(checked.unread)] == ["not_used"]
+    """"1.5 in pounds": the number is read as a length, so the factor cannot be counted. A limit, on the safe side: the words are quoted twice."""
+    _, _, checked = asked("The load is 1200 N/mm. The load already includes a factor of safety of 1.5 in pounds, not here. What is the largest load it can carry?", said("applied.load", "1200", "N/mm"))
+    assert checked.ok and record(checked.unread) == [(None, [])] and [part["reason"] for part in others(checked.unread)] == ["not_used"]
+
+
+def test_a_factor_in_service_is_a_factor_and_a_plan_without_it_goes_back():
+    """The "in" of "2 in service" is no inch (`_NO_INCH`, shared with the bolted page), so the factor is one to count and no plan leaves it out."""
+    _, _, checked = asked("The load is 1200 N/mm. Use a factor of safety of 2 in service. What is the largest load it can carry?", said("applied.load", "1200", "N/mm"))
+    assert not checked.ok and "factor of safety (2)" in checked.reasons[0]
 
 
 @pytest.mark.parametrize("words", [
