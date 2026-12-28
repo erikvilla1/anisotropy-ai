@@ -687,3 +687,8 @@ def test_a_change_left_out_of_one_strength_is_never_silent(words):
 @pytest.mark.parametrize("words", ["", "It is a double shear joint in a double strap.", "Keep a factor of safety of 2.", "The laminate is at 45 degrees.", "Does it carry the load?"])
 def test_words_that_change_no_strength_list_none(words):
     assert not change_of_strength(words)
+
+
+@pytest.mark.parametrize("after, factor", [("in service", 1.5), ("in bending", 1.5), ("in compression", 1.5), ("in use", 1.5), ("in torsion", 1.5), ("in thick", None), ("in and 30 mm", None), ("in.", None)])
+def test_the_in_of_in_service_is_no_inch(after, factor):
+    assert factor_written("1.5", None, f"Keep a factor of safety of 1.5 {after}") == factor

@@ -639,6 +639,7 @@ class State:
     posed: Posed | None = None  # what the solve was given, for the model files
     glue_used: np.ndarray | None = None  # each element of the patch, the most the adhesive under it uses, percent of its shear strength; NaN elsewhere
     linear: dict = field(default_factory=dict)  # `starts`, `carries` and `glue` as its linear solve reads them, for `settle_check`
+    first: np.ndarray | None = None  # its linear solve's displacements at the loads as stated, for the model files
 
 
 @dataclass(frozen=True)
@@ -839,7 +840,7 @@ def solve_state(name: str, model: PartModel, stated: Setup, part_map: dict, dama
     carried = found["carries"].get("factor") or 0.0
     moves = 0.0 if buckles is not None or not math.isfinite(carried) else carried * out_of_plane(site.model.mesh.nodes[mine], solution.displacement[mine, :3], normal)
     return State(name, site, solution, ours, found["starts"], found["carries"], found["glue"], found["near"], found["lowest"], buckles,
-                 moves, pushed, Posed(owned, held, axes, forces), found["glue_used"], linear=read_first)
+                 moves, pushed, Posed(owned, held, axes, forces), found["glue_used"], linear=read_first, first=first.displacement)
 
 
 def settle_check(state: State, again: Callable[[], State]) -> dict | None:

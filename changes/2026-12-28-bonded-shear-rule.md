@@ -1,0 +1,1 @@
+Fixed: under an in-plane shear, an overlap asked for by the plastic zone and so many transfer lengths is worked, where it was refused as missing a value it had; compared shear loads past the one the bond fails at are named; and a bond laid out says that the parts are not checked for breaking under it (ADR-0184).

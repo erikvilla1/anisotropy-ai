@@ -1416,6 +1416,9 @@ def test_a_double_lap_told_whole_is_worked_then_checked_then_changed(joints_api,
     assert round(report["adhesives"][0]["at_load"]["peak_shear"]["value"], 1) == 29.3 and round(report["adhesives"][0]["elastic_limit_load"]) == 717
     assert joint["steps"] == [{"length": 50, "load_in_thickness": 6, "load_out_thickness": 3}]
     contract("joint-double.json", talk)
+    loads = {str(load): {"joint": (at := talk["stated"]["approved"]["joint"] | {"applied": {"load": load}}), "report": joint_report(joint_from_dict(at))} for load in (500, 450)}  # a new load told, then one typed on the joint
+    assert [loads[load]["report"]["load_each"] for load in ("500", "450")] == [250, 225]
+    contract("joint-double-loads.json", loads)
 
 
 THREE_ASK = ("A titanium plate, 110 GPa, meets a carbon laminate, 65 GPa, in three steps of 12 mm each. The plate is 4, 2.5 and 1 mm thick in steps 1 to 3, and the laminate 1, 2.5 and 4 mm. The film is 0.15 mm "
@@ -2060,3 +2063,12 @@ def test_how_an_answer_is_set_out_is_no_result_left_out():
     ask = INDIRECT_ASK + " Put both in a small table with units, to three significant figures."
     assert checked(indirect(OVERLAP, STRESSED), ask, {}).reasons == []
     assert checked(indirect(OVERLAP, STRESSED), INDIRECT_ASK + " Report the elastic limit load too.", {}).reasons != []
+
+
+@pytest.mark.parametrize("path", ["applied.load", "applied.force", "applied.shear"])
+def test_a_joint_is_loaded_whichever_way_its_load_is_stated(path):
+    """A graph is drawn at the load stated: under a shear or a total force it was taken for one with no load."""
+    from anisotropy_api.joint_parts import Parts
+
+    steps = [{"tool": "describe", "quote": "It carries 90.", "args": {"stated": [{"path": path, "value": "90", "unit": "N/mm"}]}}]
+    assert Parts(steps, "It carries 90. Plot the shear along the bond.").loaded and not Parts([], "It carries 90.").loaded

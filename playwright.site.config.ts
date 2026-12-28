@@ -9,7 +9,7 @@ import studio from "./playwright.studio.config";
 // read from its own configuration, so a spec named there runs there and not here a second time (ADR-0114 amendment 10).
 export default defineConfig({
   ...base,
-  testIgnore: ["calculator.spec.ts", "studio-live.spec.ts", ...(studio.testMatch as string[])],
+  testIgnore: ["calculator.spec.ts", "studio-live.spec.ts", "strengths-live.spec.ts", ...(studio.testMatch as string[])],
   // Twice Playwright's 30 s: Firefox and WebKit draw the 3D views in software on a CI runner, more slowly than Chromium.
   timeout: 60_000,
   // One browser at a time: the intro, shell and demo specs time the page's fades and slides frame by frame, and a second

@@ -5,6 +5,7 @@
   "route": "plan",
   "pages": [
    "blank",
+   "own-ply",
    "plate",
    "plate-ksi",
    "ready",
@@ -17,5 +18,5 @@
   "coupon-setup.json",
   "planner.json"
  ],
- "count": 77
+ "count": 81
 }
