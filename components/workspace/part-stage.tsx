@@ -12,6 +12,7 @@ import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { changesOf, loadsBefore } from "@/lib/part-changes";
 import { PartChanges } from "./part-changes";
+import { PartReportButton } from "./part-report";
 import { DamageCard, DamageDetails, DamageViews, useDamageField, type DamageView } from "./part-damage";
 import { patchDrawn } from "./part-damage-3d";
 import { LapTable } from "./repair-details";
@@ -374,6 +375,8 @@ export function PartStage() {
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
             <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
             {changed ? null : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
+            {/* after a change not solved, or a run that failed, the runs before it stay in reach: their list says what they do not hold */}
+            {runs.length ? <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div> : null}
           </section>
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />

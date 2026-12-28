@@ -400,3 +400,26 @@ def test_a_pull_asked_of_adherends_with_their_shear_modulus_alone_needs_the_othe
     stated = [entry for entry in _kind_lap() if not entry["path"].endswith("load_in.modulus") and not entry["path"].endswith("load_out.modulus")]
     with pytest.raises(MissingValues, match="modulus along the load"):
         design_joint(None, stated, [], [{"path": "design.load", "value": 120, "unit": "N/mm"}])
+
+
+@pytest.mark.parametrize("path, factor", [("applied.shear", None), ("applied.shear", 1.5), ("design.shear", None), ("design.shear", 1.5)])
+def test_the_rule_sizes_a_bond_under_a_shear_by_the_load_it_has_to_pass(path, factor):
+    """It was refused as missing the plastic strain it states. The transfer length is that of the parts' shear moduli, and the yielding bond's own solution carries the load."""
+    more = [state("adhesives.1.plastic_strain", 0.3), *([] if factor is None else [state("safety.factor", factor, None)])]
+    load, ask = state(path, 200, "N/mm"), state("design.transfer_lengths", 3)
+    found = design_joint(None, [*OPEN, *more, *([load] if path.startswith("applied") else [])], None, [ask, *([] if path.startswith("applied") else [load])])
+    lam, needed = math.sqrt(900 / 0.2 * 2 / (27000 * 2)), 200 * (factor or 1)
+    assert found["rule"]["passes"] == pytest.approx(needed) and found["chosen"]["overlap"] == pytest.approx(needed / 30 + 3 / lam, rel=1e-5)
+    assert found["need"]["kind"] == "shear" and found["need"]["met"] and found["chosen"]["load"] >= needed
+
+
+def test_the_rule_under_a_shear_says_what_it_lacks_and_never_sizes_past_the_adhesive():
+    ask, strain = state("design.transfer_lengths", 3), state("adhesives.1.plastic_strain", 0.3)
+    with pytest.raises(MissingValues, match="plastic shear strain"):
+        design_joint(None, [*OPEN, state("applied.shear", 200)], None, [ask])
+    with pytest.raises(ValueError, match="for a doubler under a load along the joint"):
+        design_joint(None, [*OPEN, strain, state("applied.shear", 200), state("doubler", "load_out")], None, [ask])
+    past = design_joint(None, [*OPEN, strain, state("applied.shear", 5000)], None, [ask])
+    lam = math.sqrt(900 / 0.2 * 2 / (27000 * 2))
+    most = 2 * 30 / lam * math.sqrt(1 + 2 * 0.3 / (30 / 900))  # both ends of a long bond of equal sheets, by the area under the adhesive's curve
+    assert past["rule"]["first"] == "adhesive" and past["rule"]["passes"] == pytest.approx(most, rel=1e-3) and past["need"]["met"] is False

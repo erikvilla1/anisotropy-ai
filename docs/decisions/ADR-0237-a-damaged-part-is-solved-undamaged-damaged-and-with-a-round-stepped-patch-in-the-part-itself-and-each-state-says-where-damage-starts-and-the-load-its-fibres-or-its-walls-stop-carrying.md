@@ -150,6 +150,31 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 
 **Evidence.** The same 19-ply panel solved with two plies a step in place of one, nothing else changed: the patched load falls from 1,318 to 1,087 kN and the adhesive's limit from 583 to 359 kN, so the thicker steps are what lowers it. `tests/part-changes.test.ts`, `api/tests/test_projects.py` and a scenario of `tests/browser/part.spec.ts` hold the rest, on recorded answers.
 
+## Amendment 4, 2026-12-27 (a damaged part has a report that names the run behind each number and says what was assumed; not yet confirmed by the founder)
+
+**Found.** The loads, the patch and what they rest on were on the page only. An engineer who sends a changed part to a colleague had to copy them, and nothing said which run a number came from.
+
+**Decision.**
+
+- "Report", on the card and beside "Changes so far", opens a report over the model, as a project's report opens (ADR-0192). The browser's print saves it as a PDF.
+- It reports the last solved run: its loads, what gives first, the patch cut through its middle, and the setup that run was started on, with whose words set each thing. Where a thing changed since, its source is "Not recorded" and not the later one's.
+- Every run listed stands beside it, a column each. A run with no answer has no number, and the reason it has none.
+- A change not solved, or a later run that failed or still works, is said above every number.
+- After a change not solved or a run that failed, the card keeps "Details" and "Report", so the list of changes and its warning can be read. Before, that card had neither, and amendment 3's list could not be opened.
+- A layup whose plies or material a later sentence changed carries both sentences as its source.
+- What nobody stated, the adhesive's values and their source, the strengths, the failure criterion, what the loads rest on and what is not worked are each said once, with the runs they belong to.
+- The last table gives each run's id, time, solving time and mesh.
+- Code writes all of it. The report has no words from a model, so it costs nothing and cannot say a number no run gave (ADR-0001).
+- A run's answer keeps each ply material's values as it took them, and the report prints them, with the side the patch was cut from in each run and that its plies are the wall's own.
+- G13 and G23 that nobody stated and no record holds are said to be assumed, with the rule each was taken by; a library ply names its source and, beside each strength, what the source says it is, a mean or an allowable.
+- The setup says that the plies are listed from side A, which way side A faces and which way 0 degrees runs, so the layup can be checked from the report alone.
+
+**Rejected.** The report agent of ADR-0192: its record is made from a project's saved runs, and a part's damage has none there yet. A PDF typeset by the API: the same words twice, to be kept alike.
+
+**Not in it.** A part with no damage. The solver's version: the answer does not carry it.
+
+**Evidence.** `tests/part-report.test.ts` and two scenarios of `tests/browser/part.spec.ts`, on recorded answers.
+
 ## Amendment 7, 2026-12-27 (the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate; not yet confirmed by the founder)
 
 **Found.** An engineer's question, why a panel's first ply cracks earlier with its patch than without, was put to the solver. The effect is the model's own: where a step ends, the plies that stop there pass their load to the few left under it, and those stretch more. Its size was not. The first row of elements at a step's end was 0.4 mm for every repair, and it was checked on the adhesive's shear alone, whose peak it reads within a few percent. A ply's stress peaks in a shorter length than that. With the row shortened until nothing moved, twelve made-up repairs and two of a published panel's read, as the page printed them:
@@ -166,9 +191,10 @@ Without a patch, damage through the wall was right; damage part of the way throu
 
 - The first row at a step's end is a twentieth of the length the thinnest stack's bending dies away in from there, (4 D / k)^(1/4), D the stack's bending stiffness in its softest direction and k the adhesive's stiffness across the bond (`end_length`); a twentieth of the stack's thickness where no adhesive holds it. Never longer than before. One length for every repair is not enough: 0.05 mm settles the panel and leaves a single ply 14 % high.
 - A load read within a stack's thickness of a step's end is said to be an estimate, beside the load and in what the answer rests on (`beside_step`). A finer mesh gives the plate model's own value; it does not give a solid's. Three stepped joints solved ply by ply as solids read the largest stress across a ply's fibres, averaged over one ply's thickness from the step's end, from 34 % under to 52 % over the plates', and along the fibres from 31 % under to 19 % over. Six more, made up by the reviewer, read across the fibres from 2 % to 93 % over with up to two plies a step, and 90 % and 227 % over with four, so the words say that the first crack may come at about half the load, and at less where a step is several plies thick.
-- The page's answer checks itself. The repaired state, and one damaged part of the way through, is solved once more, linearly, with every first row at a step's end half as long, and compared with its own linear solve (`settle_check`). A load that moves more than 3 % is said not to have settled, in the answer and beside the loads. It lengthens a run by about 40 %, 8 to 18 s on one slow processor. The one settle rule of the site never ran here: this answer comes from one mesh.
+- The page's answer checks itself. The repaired state, and one damaged part of the way through, is solved once more, linearly, with every first row at a step's end half as long, and compared with its own linear solve (`settle_check`). A load that moves more than 3 % is said not to have settled, in the answer and beside the loads. It lengthens a run by about 40 %, 8 to 18 s on one slow processor. The finer mesh and this check together make a run of the demo's panel about twice as long: 58 to 67 s where it took 28 to 32 s on the same machine. The one settle rule of the site never ran here: this answer comes from one mesh.
 - An answer worked before this says beside its loads that they can read far too high and to ask for the damage again (`step_rows`, absent from it). No file is added to `library/solver-faults`: those files pull back remembered solves of a part, which hold no damage and were right, and one here would pull back every one of them.
 - Where the first ply cracks earlier with the patch than without it, the answer says so beside the load, with the ply, where it is and why.
+- The list of changes and the report (amendments 3 and 4) write a load "about" or "up to" as the answer does, and carry its warnings by the run they belong to, the report above its first number. Two runs solved on the two meshes are said to be, and the card strikes no load through between them.
 
 **Rejected.** Reading the plies a set distance from a step's end, as the fibres are read beside a hole: no test gives that distance for a step. A solid model of the whole place: minutes to hours a run.
 

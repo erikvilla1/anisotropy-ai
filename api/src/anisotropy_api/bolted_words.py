@@ -587,7 +587,7 @@ _WORDED = re.compile(rf"\b({'|'.join(re.sub(' ', r'[\\s-]+', w) for w in sorted(
 _ONE_SAID = re.compile(r"\b(?:of|is|be|least|above|over|to|by|at|than)\s+(one)\b(?=\s*(?:$|[.,;?!)]|on\s+(?:it|the\s+load|that)\b|and\b|in\s+(?:hand|reserve)\b))", re.I)  # "a margin of one", and no "one row"
 _DIGITS = re.compile(r"(?<![\d.,/])(?:(\d+)\s+)?(\d+/\d*\.?\d+|\d+(?:[.,]\d+)?|\.\d+)(?![\d]|[.,/]\d)")
 _VULGAR = {"¼": .25, "½": .5, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125, "⅜": .375, "⅝": .625, "⅞": .875}
-_NO_INCH = re.compile(r"^\s?in\s+(?:hand|reserve|shear|bearing|tension|all|total|the|every|each|both|any|mind|them|it)\b", re.I)  # "1.5 in hand"
+_NO_INCH = re.compile(r"^\s?in\s+(?:hand|reserve|shear|bearing|tension|compression|bending|torsion|pure|service|use|operation|flight|all|total|the|every|each|both|any|mind|them|it)\b", re.I)  # "1.5 in hand"
 _LIST_ON = re.compile(rf"^(?:\s*(?:,\s*(?:and|or)|,|/|and|or|to|by|x|×|-|–|&)\s*{_NUMBER.pattern[len(r'(?<![\w.,/^#])'):]})+", re.I)
 _LIKE_A_PLATE = r"(?:plates?|sheets?|skins?|straps?|laminates?|lugs?|patch(?:es)?|covers?|members?|adherends?|bars?|panels?|flanges?|sides?|splices?|doublers?|parts|pieces|halves|metals|materials|layers)"
 _JOINING = rf"(?:on|for|in|to|at|of|with|the|and|times|x|over|against|by|per|as|all|both|these|those|this|that|our|its|every|each|{_BOLT}|rows?)"

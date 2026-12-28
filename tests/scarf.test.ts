@@ -814,7 +814,7 @@ test("every answer names the side and the way each value was used for, from the 
   assert.ok(scarfUsed(HELD.scarf, pushed).values.some((v) => v.is === "The laminate: strength in tension" && v.value === "500 MPa, not used in compression"));
   // two sides of one name are told apart
   const same = scarfUsed({ ...PLATES.scarf, patch: { ...(PLATES.scarf.patch as object), name: "aluminium" } }, PLATES.report);
-  assert.match(same.taken!, /the laminate \(aluminium\), 0\.12 in thick, 66 ksi in tension; the patch \(aluminium\), 0\.12 in thick, 130 ksi in tension/);
+  assert.match(same.solved!, /the laminate \(aluminium\), 0\.12 in thick, 66 ksi in tension; the patch \(aluminium\), 0\.12 in thick, 130 ksi in tension/);
   assert.ok(same.values.some((v) => v.is === "The patch (aluminium): strength in tension"));
 });
 

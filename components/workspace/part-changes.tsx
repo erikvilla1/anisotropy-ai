@@ -5,6 +5,7 @@ import { keepUnits } from "@/lib/number-format";
 import { changesOf, unsolvedChange, type Change, type ChangeRow } from "@/lib/part-changes";
 import { shown } from "@/lib/wing";
 import { usePart } from "./part-context";
+import { PartReportButton } from "./part-report";
 
 /** The list of changes of a damaged part under Details (ADR-0237 amendment 3): each run with its time, what differs from the run before
  * it and the loads of both, the newest first. Every value is the runs' own answers'. */
@@ -42,7 +43,7 @@ export function PartChanges() {
   const dropped = changes[0].n - 1;
   return (
     <section className="studio-panel" data-testid="part-changes">
-      <h3>Changes so far</h3>
+      <div className="part-changes-head"><h3>Changes so far</h3><PartReportButton /></div>
       <p className="studio-muted">Each run of the damage, the newest first. Struck through is the value of the run before.</p>
       {waiting ? <p className="studio-alert" role="status" data-testid="part-changes-waiting">{waiting}</p> : null}
       <ol className="part-changes" reversed>{[...changes].reverse().map((c) => <OneChange key={c.n} change={c} first={c.n === 1} />)}</ol>
