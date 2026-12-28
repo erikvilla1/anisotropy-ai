@@ -2,10 +2,12 @@
   "feature": "commands-and-units",
   "title": "Run, check, start over, the full form and units",
   "records": ["ADR-0055", "ADR-0060", "ADR-0061", "ADR-0121"],
-  "watches": ["lib/chat-tools.ts", "lib/studio-chat.ts", "lib/studio-form.ts", "lib/chat-about.ts"],
+  "watches": ["lib/chat-tools.ts", "lib/studio-chat.ts", "lib/studio-form.ts", "lib/chat-about.ts", "lib/run-rows.ts"],
   "questions": [
     {"ask": "run", "kind": "command", "style": "terse", "page": "ready", "route": "run"},
     {"ask": "solve", "kind": "command", "style": "terse", "page": "ready", "route": "run"},
+    {"ask": "run it with the current setup", "kind": "command", "style": "plain", "page": "ready", "route": "run", "source": "our own check of the page, 2026-12-27"},
+    {"ask": "run it as it is", "kind": "command", "style": "loose", "page": "ready", "route": "run", "source": "our own check of the page, 2026-12-27"},
     {"ask": "check", "kind": "command", "style": "terse", "page": "setup", "route": "check"},
     {"ask": "start over", "kind": "command", "style": "plain", "page": "results", "route": "start-over"},
     {"ask": "reset", "kind": "command", "style": "terse", "page": "results", "route": "start-over"},
