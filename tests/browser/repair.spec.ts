@@ -1392,6 +1392,18 @@ test("asked at another load, the chat answers there where the page holds the run
   await expect(solved.getByTestId("repair-chat-not-at")).toContainText("not at 300 N/mm");
 });
 
+test("a load changed in the form holds what was said of it before, which is not put on it again (ADR-0136 amendment 17)", async ({ page }) => {
+  await playRepairs(page);
+  await openExample(page);
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  await ask(page, "suppose the load is halved");
+  const before = await ask(page, "is it still elastic?");
+  await expect(before.getByTestId("repair-chat-heading")).toHaveText("Yes, by hand: still elastic at 50 N/mm");
+  await page.getByRole("textbox", { name: /^Load per unit width/ }).fill("200");
+  // the API played here answers every load with the example's own report, of 100 N/mm: that load as it is, and no half of it
+  await expect((await ask(page, "is it still elastic?")).getByTestId("repair-chat-heading")).toHaveText("Still elastic at 100 N/mm");
+});
+
 test("the chat answers a question from the page's own results, gives no verdict, takes why from our pages and says what it cannot read (ADR-0136)", async ({ page }) => {
   await playRepairs(page);
   await openExample(page);

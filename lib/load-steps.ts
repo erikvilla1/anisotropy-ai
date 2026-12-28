@@ -20,10 +20,18 @@ const REQUIRED = /\b(?:must|ha(?:s|ve)\s+to|needs?|should|shall|require\w*|at\s+
 const PUT_RIGHT = /\b(?:instead|rather|i\s+mean|i\s+meant|meant|sorry|correction|actually|wrong|mistake|not|n't|only|just)\b|^\W*(?:no|nope|oops|wait)\b/i;
 /** An amount that is said to be all of it, "50 N/mm more in all". */
 const IN_ALL = /\b(?:in\s+(?:all|total)|altogether|overall|total(?:ly|s|ling)?|all\s+told|both\s+together|combined|so\s+far|by\s+now)\b/i;
-/** Words that take back a load said before: "forget that", "undo the change", "back to the stated load". One that names another thing, "ignore the
- * peel", is of that. */
-const TAKEN_BACK = /\b(?:forget|ignore|never\s*mind|disregard|scrap|(?:drop|remove)(?!\s+(?:it|(?:the\s+)?(?:load|pull|push))\b)|without|leave\s+out)\s*(?:(?:about|all|both|of|the|that|this|those|these|it|them|last|first|extra|added|other|my|earlier|previous|\d[\d.,]*\s*[a-z]+\s*\/\s*[a-z]+)\s*)*(?:(?:load|pull|push|change|increase|decrease|rise|drop|step|addition|doubling|more|less)s?\b|$|[.!?,;])|\b(?:back|return(?:s|ed)?|revert(?:s|ed)?|reset)\s+to\s+(?:the\s+|how\s+|what\s+|where\s+)*(?:stated|original|first|old|initial|previous|start\w*|solved|same|before|it|we|load)\b|\bas\s+(?:it\s+was\s+)?before\b/i;
-export const takesBack = (words: string): boolean => TAKEN_BACK.test(words.trim());
+/** The whole sentences that take back what was said of the load: "forget that", "undo the last change", "back to the stated load". One that says
+ * "before" or "drop" of anything else, "keep the steps as before", takes nothing back. */
+const LEAD_OFF = String.raw`^\W*(?:(?:no|ok(?:ay)?|sorry|actually|and|now|then|so|please|well|just|let['’]?s|let\s+us|we|i|you|can|could)\W+)*`, SHUT_OFF = String.raw`(?:\s+(?:please|again|then|now|for\s+now|instead|thanks?|altogether))*\W*$`;
+const TAKES_BACK = [
+  new RegExp(String.raw`${LEAD_OFF}(?:forget|ignore|never\s*mind|disregard|scrap|drop)(?:\s+about)?(?:\s+(?:it|this|that|all\s+(?:of\s+)?that|(?:(?:the|that|this|my)\s+)?(?:(?:last|load|extra|added|earlier|previous)\s+)*(?:change|increase|decrease|rise|step|addition|doubling)))${SHUT_OFF}`, "i"),
+  new RegExp(String.raw`${LEAD_OFF}(?:(?:go|going|come|put\s+(?:it|the\s+load)|take\s+(?:it|the\s+load)|set\s+(?:it|the\s+load)|it\s+(?:is|goes)|the\s+load\s+(?:is|goes))\s+)?(?:back|return|revert|reset)(?:\s+(?:it|the\s+load))?\s+to\s+(?:the\s+)?(?:(?:stated|original|first|old|initial|solved)(?:\s+(?:load|one|value|pull))?|load\s+(?:stated|solved|we\s+had))${SHUT_OFF}`, "i"),
+];
+export const takesBack = (words: string): boolean => TAKES_BACK.some((form) => form.test(words));
+/** A step measured from a load said or stated before, "100 N/mm less than before", "half the stated load", or that explains the one just said,
+ * "that is 50 N/mm more", "so 25 % less": it may compare that load, and is then no step on it. */
+export const compares = (words: string): boolean => ofWhole(words) || /^\W*(?:which|so)\b(?!\s+(?:then\s+|now\s+|please\s+)?(?:add|raise|increase|lower|reduce|take|put|double|halve|triple|make|drop|cut|multiply|bring)\b)/i.test(words)
+  || /^\W*(?:it|the\s+load)\s+(?:was|used\s+to\s+be|had\s+been)\b/i.test(words) || /\b(?:than|of|to|on|onto|from|off|the)\s+(?:(?:the|it|was|what|we|had|load|value)\s+)*(?:before|stated|original(?:ly)?|earlier|previous(?:ly)?|initial(?:ly)?|first|old|usual|solved|last)\b|\b(?:the\s+)?(?:stated|original|earlier|previous|initial|first|old|usual|solved|last)\s+(?:load|one|value|pull)\b/i.test(words);
 
 /** A load by itself, with no word that says it is the load: "30 N/mm", "make it 30 N/mm", which behind a change may be another amount of it. */
 const ALONE = new RegExp(String.raw`^\W*(?:(?:no|nope|oops|wait|sorry|ok(?:ay)?|and|but|so|then|now|actually|say|maybe|perhaps|rather|well|just|only|about|around|roughly|like|make|use|try|take|i\s+mean(?:t)?|(?:make|say|call|use|try)\s+(?:it|that|this)|it(?:['’]s|\s+(?:is|was|should\s+be))|that(?:['’]s|\s+(?:is|was))|not\s+${LOAD_FIGURE})\W+)*${LOAD_FIGURE}(?:\W+(?:instead|then|please|rather|now|not\s+${LOAD_FIGURE}|that\s+is|i\s+mean(?:t)?))*\W*$`, "i");
@@ -39,7 +47,9 @@ const SAYS_THE_LOAD = [
 ];
 /** Whether a load in figures, behind something said of the load, takes its place. One by itself, "300 N/mm", does where only a load stood there;
  * behind a change it may be another amount of it, unless it is the load the change came to (`restated`). */
-export const takesPlace = (words: string, changed: boolean, restated: boolean): boolean => SAYS_THE_LOAD.some((form) => form.test(words)) || ((!changed || restated) && ALONE.test(words));
+export const takesPlace = (words: string, changed: boolean, restated: boolean): boolean => SAYS_THE_LOAD.some((form) => form.test(words)) || ((!changed || restated) && ALONE.test(words) && !signedAmount(words));
+/** "+50 N/mm", "pile on 80 N/mm": an amount put to the load, whatever stands before it. */
+export const signedAmount = (words: string): boolean => /^\W*?[+](?=\s*\d)|^\W*(?:(?:and|then|now|please|we|i)\W+)*(?:pile|tack|stack|throw|heap|chuck|slap|add|plus)\b/i.test(words);
 
 const alike = (a: number, b: number): boolean => Math.abs(a - b) <= 0.005 * Math.max(Math.abs(a), Math.abs(b));
 
@@ -75,6 +85,10 @@ const MAY_SAY_MORE = /(?<![\w./-])[-+]?\d[\d.,]*(?:\s*%)?(?![\w/.-]*[a-z/°])|\b
 /** Words of number, of how many carry it and of what was said of it before: "another sixty", "each engine gives that", "two of them". */
 const COUNTS = /\b(?:that|them|those|these|each|every|both|either|per|apiece|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundreds?|thousands?|dozens?|couple|pair|several|many|few|part|rest|give\s+or\s+take|or\s+so|max\w*|min(?:imum)?|peaks?|worst|average|mean|nominal|at\s+once|together|combined|shared?s?|split|spread|total|tolerance|uncertain\w*|wrong|chang(?:e|es|ed|ing)|factor(?:s|ed)?|knock-?\s?down|dynamic|static)\b/i;
 const NO_MORE_LOAD = /\b(?:one\s+)?(?:more|less|another|one|other)\s+(?:details?|info\w*|words?|help|about|on|explanation|precise\w*|accurate\w*|questions?|things?)\b|\bonce\s+again\b|\bthanks?\b|\bthat(?:['’]s|\s+(?:is|was|looks?|sounds?|makes|helps?))\s+(?:(?:all|very|really|so|quite)\s+)?(?:right|good|great|fine|ok(?:ay)?|clear|helpful|useful|sense|correct|nice|perfect|it|for\s+now)\b|\b(?:for|about|after|before|like|of)\s+(?:that|those|these)\b/gi;
+/** Whole sentences that leave the load as it is: "keep the load", "the load is steady", "nothing else changed", "everything else as before". */
+const STANDS = /^\W*(?:(?:and|but|so|ok(?:ay)?|please|now|we|just)\W+)*(?:(?:keep|leave|hold)\s+(?:it|that|the\s+load)(?:\s+(?:there|constant|steady|fixed|as\s+(?:it\s+is|is|before)|the\s+same|like\s+that|at\s+that))?|(?:it|that|the\s+load)\s+(?:is|stays?|remains?)\s+(?:steady|static|constant|fixed|the\s+same|unchanged|applied\s+(?:slowly|once|along\s+the\s+(?:strip|fibres?)))|(?:at\s+|use\s+|keep\s+|with\s+)?(?:the\s+)?(?:same|that|this)\s+load|the\s+load\s+(?:does\s+not|doesn['’]t)\s+change|i\s+changed\s+nothing\s+else|(?:nothing|no\s+thing)\s+else\s+(?:has\s+)?chang\w*|(?:keep\s+)?(?:everything|all|the\s+rest)(?:\s+else)?\s+(?:(?:is|stays?|remains?)\s+)?(?:as\s+(?:it\s+(?:is|was)|before|is)|the\s+same|unchanged|constant))\W*$/i;
+/** A change by a bare number said with no load named before it, "add 50", "raise it to 300": the page could not read it, and it is asked about. */
+export const bareChange = (words: string): boolean => /\d/.test(words) && !OTHER_THING.test(words) && (BARE_AMOUNT.test(words) || CHANGED_SOMEHOW.test(words) || /\d\s*times\s+(?:as|what|its)\b/i.test(words) || /^\W*(?:(?:and|now|then|ok|please)\W+)*(?:make|set|put)\s+(?:it|the\s+load)\s+(?:to\s+|at\s+)?\d[\d.,]*\W*$/i.test(words));
 /** Words that say nothing: "ok", "great, thank you", "good morning". */
 const SETTLED = /\b(?:ok(?:ay)?|yes|yeah|yep|no|thank\s+you|thanks?|great|good|fine|right|nice|cool|perfect|interesting|hello|hi|hey|dear|morning|afternoon|evening|please|sure|got\s+it|understood|i\s+see|alright|well|now|and|so|then|very|much|a\s+lot|be\s+brief)\b/gi;
 /** What a sentence with no load, no change and no multiple that is read says of the load, behind something said of it: `no` nothing, `bare` that it
@@ -87,6 +101,7 @@ export function unreadStep(words: string, loadLast: boolean, asks: boolean): "no
   if (!load && other) return "no";
   if (CHANGED_SOMEHOW.test(words) && (load || loadLast)) return BARELY.test(words) ? "bare" : "some";
   if (loadLast && BARE_AMOUNT.test(words)) return "some";
+  if (STANDS.test(words)) return "no";
   const rest = words.replace(NO_MORE_LOAD, " ");
   if (asks) return loadLast && A_NUMBER.test(words) ? "some" : "no"; // "230 perhaps?"
   if (!(load || loadLast)) return "no";
@@ -95,7 +110,9 @@ export function unreadStep(words: string, loadLast: boolean, asks: boolean): "no
 /** "That is half of it": the load said is a share of the whole, or the whole is a share of it. */
 export const ofWhole = (words: string): boolean => /^\W*(?:(?:and|but|so|well|no|sorry)\W+)*(?:that|this|these|those)(?:['’]s|\s+(?:is|was|are|were|would\s+be))\b/i.test(words);
 /** Whether a multiple is of another thing than the load, "make the overlap twice as long". */
-export const ofOther = (words: string): boolean => OTHER_THING.test(words) && !LOAD_WORD.test(words) && !/\b(?:it|that|this)\b/i.test(words);
+export const ofOther = (words: string): boolean => OTHER_THING.test(words) && !LOAD_WORD.test(words);
+/** A question of a size, "what is the bondline?", behind which "halve it" is of that size. */
+export const ofSize = (words: string): boolean => /\b(?:bondline|overlaps?|lengths?|thick\w*|widths?|steps?|lay-?ups?|patch(?:es)?|holes?|radius|diameters?|modul\w*)\b/i.test(words) && !LOAD_WORD.test(words) && !/\b(?:elastic|yield\w*|hold|carry|fail\w*|break|shear|peel|stress\w*)\b/i.test(words);
 /** Whether a sentence speaks of the load (true) or of another thing of the repair (false); null where of neither. */
 export const speaksOfLoad = (words: string): boolean | null => (LOAD_WORD.test(words) ? true : OTHER_THING.test(words) ? false : null);
 /** "Double it again", as its multiple is read: `goesOn` reads the "again". */
@@ -107,9 +124,12 @@ const PERCENT_ON = [
   [new RegExp(String.raw`${LED}(?:(?:take(?:s|n)?|minus|less|down|cut\w*|reduc\w*|lower\w*|decreas\w*|drop\w*|eas\w*|knock|fall\w*|trim\w*|bring)${IT}\s+)(?:down\s+|off\s+)?(?:by\s+)?${PERCENT}${SHUT}`, "i"), "falls"],
   [new RegExp(String.raw`${LED}(?:an?\s+|another\s+)?(?:(?:extra|additional|further|another)\s+)+(\d[\d.,]*\s*(?:%|per\s?cent\b))${SHUT}`, "i"), "rises"],
 ] as const;
+const TIMES_IT = new RegExp(String.raw`${LED}(?:(?:multiply|scale|factor)(?:\s+(?:it|that|this|the\s+(?:[a-z]+\s+)?(?:load|pull|push)))?(?:\s+up)?\s+(?:by|with)|times|[x×*])\s*(\d+(?:\.\d+)?)\W*$`, "i");
 /** A percent put on the load or taken off it, "plus 20 %", "increase it by 50 %", "an extra 10 %", in the words its reader takes; any other text
  * as it stands. "Add 20 % off" and the like say both ways and are left. */
 export function percentStep(text: string): string {
+  const times = TIMES_IT.exec(text);
+  if (times) return `${times[1]} times the load`; // "multiply it by 1.25", "x1.25"
   for (const [form, way] of PERCENT_ON) {
     const m = form.exec(text);
     if (m) return /\boff\b/i.test(text) && way === "rises" ? text : `the load ${way} by ${m[1]}`;

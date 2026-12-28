@@ -402,14 +402,18 @@ Built as decided, with these additions and differences.
 - *A question's own change or multiple* is of the load the talk has come to or of the load stated. Where the two differ the page asks: "2 times which load: the 100 N/mm stated, which makes 200 N/mm, or 200 N/mm, which makes 400 N/mm?"
 - *An amount behind a load takes its place only in a closed list of whole forms* ("the load is N", "raise it to N", "it must take N"). "There is also a gust of 50 N/mm" and "it was 300 N/mm before" are asked about.
 - *Nothing said right behind a load is left out in silence.* A sentence with a number, a word of number or the word load in it that is not read is asked about. Any other is named with the answer: "Not counted in the load: “allow for the wind”." A plain "ok, thanks", a question, and a sentence of another thing of the repair are left alone. A list of the words that matter was tried first, and three fresh sets of talks in a row each held one it lacked.
-- *A change that was carried out is not put on twice.* The message behind which the load of the repair was set carries a mark (`LOAD_CHANGED`), and the talk starts again from the load solved.
-- *Taken back.* "Forget that" and "back to the stated load" return to the load solved. Behind two things said, the page asks which one is meant.
+- *A load changed on the page starts the talk again*, whoever changed it: an applied change, a plan, the form, its slider or an undo. The message sent last then carries a mark (`loadChangedAfter`, `LOAD_CHANGED`), and nothing said up to there is put on the new load.
+- *Taken back* only by a whole sentence that says so: "forget that", "back to the stated load". "Keep the steps as before" takes nothing back. Behind two things said, the page asks which one is meant.
+- *Of what a multiple is.* "The overlap is 12.5 mm", then "halve it", may be of either, and is asked about. "That is 100 N/mm less than before" compares the load just said: it is no step where it tells the same load again, and is asked about where it does not.
+- *Asked for and not carried out.* "Can you set the load to 300 N/mm?", "raise it to 300" and "+50 N/mm" are asked about, and so is a change said behind a question that named another load.
 - *Directions.* "In the width direction", "at right angles" and the like are another way of loading, with no Yes and no No (amendment 15). "Width", "each", "fuel", "air", "hydraulic" and "service" are no longer words of a load's name. "Per unit width" stays one.
 
 **Not in it.**
-- A load changed in the form, and not by the chat, does not start the talk again. "Add 50 N/mm" said before such a change still counts, and the first line shows it.
+- A talk kept only in its words has lost the mark of a load changed, so a change said and carried out in it may count again; the first line shows it.
+- A plain question behind "what happens at 300 N/mm?" is judged at the load stated or said, which the answer names.
+- Of a multiple and a later load in figures the larger is judged, as in amendment 15, on the safe side.
 - "Take off 60 N/mm" and "take away 80 N/mm" with no "the load" behind them are asked about, as amendment 15 asks.
 - "Undo that" is asked about.
 - The pages of the coupon, the plate and the wing read an earlier load by `lib/stated-level.ts`, which is unchanged. **Open.**
 
-**Evidence.** `tests/load-steps.test.ts`, `tests/repair-level.test.ts`, the question bank `tests/assistant-questions/repair.json`. Five sets of fresh talks, 290 in all, each written before it was run. The first four each found a sentence left out, and the fifth met its mark with no Yes or No at a wrong load. The 7,108 lines of the earlier sets were replayed at 100 and 280 N/mm stated: every verdict that moved lost its Yes or No, or moved to the load the talk comes to.
+**Evidence.** `tests/load-steps.test.ts`, `tests/repair-level.test.ts`, the question bank `tests/assistant-questions/repair.json`. Six sets of fresh talks, 340 in all, each written before it was run. Five of them each found a fault, which was mended, and the fifth set met its mark. The first solver review found four more, among them a load thrown away by "keep the steps as before"; its talks are run with every change. Of its 6,000 generated talks 3,515 were judged at a wrong load before this amendment and 29 are now. The 7,108 lines of the earlier sets were replayed at 100 and 280 N/mm stated.

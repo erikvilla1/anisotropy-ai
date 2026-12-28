@@ -15,7 +15,7 @@ type Reached = { name: string; load: number; at: string; /** the load the page's
 
 /** An entry of a repair's talk, as far as the factor of safety goes by it. */
 type TalkEntry = { id: number; role: string; text?: string; said?: unknown; flow?: unknown; request?: unknown; kept?: unknown;
-  outcome?: string; change?: unknown; flows?: unknown };
+  outcome?: string; change?: unknown; flows?: unknown; /** the load of the repair was changed behind it, by any hand (`loadChangedAfter`) */ loadSet?: boolean };
 /** An entry kept in the words it had (an older form, or another page's): who said it, and what it said. */
 function keptWords(entry: TalkEntry | undefined): { role: string; text: string } | null {
   if (entry?.role !== "kept") return null;
@@ -77,6 +77,12 @@ function markTook(messages: string[], at: readonly number[], { values, counts }:
       || (counts.includes(run.value) && COUNTED_BY.test(`${/(?:[^,.;\n](?!\band\b))*$/i.exec(text.slice(0, run.start))![0]}${/^(?:(?!\band\b)[^,.;\n])*/i.exec(text.slice(run.end))![0]}`))));
   }
 }
+/** The entries once the load of the repair was changed on the page, in the form, by its slider, from the chat or by an undo: the message sent
+ * last is marked, for the load holds from here on, and nothing said of it up to there is put on it again (amendment 17). */
+export function loadChangedAfter<E extends TalkEntry>(entries: E[]): E[] {
+  const at = entries.findLastIndex((e) => e.role === "user" || keptWords(e)?.role === "user");
+  return at < 0 || entries[at].loadSet ? entries : entries.map((e, i) => (i === at ? { ...e, loadSet: true } : e));
+}
 /** The messages the person sent in a repair's talk, oldest first: all of them, or those before the entry `id`, which an answer there goes by.
  * A reply to the page's question of the factor is said in full, so that "2" to "Which factor of safety?" states one. A message that got no
  * answer counts too, and so does one kept only in its words. "No" to "Is 3 the factor of safety?" settles that 3, and a change or a plan
@@ -98,6 +104,7 @@ export function messagesOf(entries: readonly TalkEntry[], id?: number): string[]
     const said = asked === undefined ? null : factorReply(asked, text), before = messages.length - 1;
     if (typeof asked === "number" && said === null && before >= 0 && saysNotFactor(text)) messages[before] = markTaken(messages[before], (run) => run.value === asked);
     messages.push(said ?? text); own.push(said === null);
+    if (e.loadSet) changed = messages.length - 1;
   });
   return messages.map((message, n) => (n === changed ? `${message}\n${LOAD_CHANGED}` : message));
 }
