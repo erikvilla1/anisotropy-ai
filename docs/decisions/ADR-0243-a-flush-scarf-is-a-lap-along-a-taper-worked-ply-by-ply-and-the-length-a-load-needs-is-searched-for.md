@@ -210,7 +210,7 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 
 **Evidence.** The mark was written before the code (VR-1023). 2,281 plans of about 440 statements, the reviewer's and the builder's, most with two values exchanged, were put through the approval with no scarf held. With the word rules on, none gave a number before the yes: 1,550 were asked back and 731 came back with their values. With those rules switched off, as if the words had caught nothing, 2,276 came back with their values and 5 were stopped by older checks. The 1,956 different scarves these make show different rows for every message, so no exchanged value was hidden in what is shown, and what is worked is the table that was shown. At first only a change that gives two values which could change places waited for the yes, 10 of 20 changes written before that rule; the solver reviewer then found the single value above, and every value of a side waits now. The word rules alone still pass 7 of 111 exchanged plans in two sets of remarks and brackets, and 1 of 180 in another; each now stands in front of the engineer first. Every plan was written by hand, so none of this says how often the model exchanges two values.
 
-## Amendment 9, 2026-12-28 (a strength the message lowers is asked for once more where the plan leaves it as it was; not yet confirmed by the founder)
+## Amendment 9, 2026-12-28 (a strength the message lowers is asked for once more where the plan leaves it as it was; confirmed by the founder)
 
 **Why.** Asked of the real model for the first time, "Knock the skin's strength down to 85 % for hot and wet" was planned with the strength as it stood, 540 MPa and not 459 MPa. The words were named as not used (amendment 6), before the yes and under the answer, but the load could read up to 18 % high. The planner's own words were the cause: since amendment 5 they said to list a knock-down on a strength as not read.
 
@@ -227,3 +227,18 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **What it leaves out.** A lowering in words with no number. A side that is a ply of the library, or a number that could be the laminate's or the adhesive's, where the check cannot tell what is needed. One more call to the model where a plan goes back. A number said of one side and worked into both is not refused: it reads low, and the working is shown before the yes. The strength of a patch that is what was removed: lowered alone it leaves the patch's other values to ask for, and is named.
 
 **Evidence.** `api/tests/test_scarf_unused.py`: ten wordings, each left out at first and worked in at the second try; second plans that are no better, that raise the strength, lower another one, take the other side's number or change the slope, none of which is taken; messages for which nothing goes back. The first form of this took any second plan that stood, and an independent look found 21 of 196 that read above the first, 901 N/mm where 766 stood and 651 is right (VR-1101); the comparison with the first plan is its mend. The second look found right plans refused for the adhesive's strength and for values said of both sides, an amount taken for the new strength, and a lowering of both sides worked into one and not named (VR-1108); each has a test. Every plan was written by hand. The real model has not been asked again. Before it is, the marks of the scarf's questions were mended from the second reading of the last run: each value is named, so an exchanged one fails; a long Setup line and a result not yet worked are no fault; a factor the plan counts is no longer drawn for the judge as not counted; and one question that lowers both sides was added. The marks of the two answers the product was at fault in are unchanged.
+
+## Amendment 10, 2026-12-28 (the values shown for the yes say what each side is called; not yet confirmed by the founder)
+
+**Why.** A message can name the sides first and give the values by material: "The titanium skin is repaired with a carbon patch. The titanium: 2.5 mm …". A plan with the two names on the wrong sides, each with its own values, passes every check of the words and reads 847 N/mm where 587 is right.
+
+**Decision.**
+
+- The values shown before the yes say what each side is called, in one plain line, wherever the two names differ: "The laminate is “titanium” and the patch is “carbon”. Check that these are not the other way round." It is written from the plan and never from the message, and nothing is asked back for it.
+- "Falls 20 %" is a loss of 20 %, never "to 20 %", and "fell 60 MPa" an amount taken off. "After the drop 300 MPa is left" is the value itself.
+
+**Alternatives.** Telling the exchange from the message's wording was tried three times. Each asked back right plans in some wordings and missed the exchange in others (VR-1119, VR-1121, VR-1123). A list of materials would know only those on it.
+
+**What it leaves out.** A short name, "Ti" for titanium, is not taken as the side's, so values stated plainly by it are asked of again. "Both laminates lose 15 %" worked as a rise on both sides is not asked of: the working is shown before the yes.
+
+**Evidence.** `tests/scarf.test.ts` and `tests/browser/scarf.spec.ts` for the line, `api/tests/test_scarf_unused.py` for the words.

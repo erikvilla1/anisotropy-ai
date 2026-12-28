@@ -898,3 +898,15 @@ test("a yes to the values shown is a yes only where it says nothing else", () =>
   for (const no of ["No", "no.", "wrong", "That's wrong", "not right"]) assert.equal(confirmSaid(no), "no", no);
   for (const words of ["yes?", "yes ✗", "✗ yes", "ok?", "looks good?", "go ahead with 395 MPa for the patch", "Yes, but the patch is 395 MPa", "No, the skin is 560 MPa", "swap them", "yes and what load does it carry with a factor of 1.5?"]) assert.equal(confirmSaid(words), "words", words);
 });
+
+test("the values shown for the yes say what each side is called wherever the two differ, and ask for nothing", () => {
+  const { shown } = fixture("plates") as Shown;
+  const called = (laminate?: string, patch?: string) => {
+    const side = (of: string, name?: string) => { const { name: _, ...rest } = (shown.scarf[of as keyof typeof shown.scarf] ?? {}) as Record<string, unknown>; return name ? { ...rest, name } : rest; };
+    return scarfCheck({ ...shown.scarf, laminate: side("laminate", laminate), patch: side("patch", patch) } as typeof shown.scarf, shown.confirm).called;
+  };
+  assert.equal(called("titanium", "carbon"), "The laminate is “titanium” and the patch is “carbon”. Check that these are not the other way round.");
+  assert.equal(called("carbon", "titanium"), "The laminate is “carbon” and the patch is “titanium”. Check that these are not the other way round.");
+  assert.equal(called(undefined, "CFRP"), "The patch is “CFRP”. Check that this is the right side.");
+  for (const same of [["carbon", "Carbon"], ["skin", "the patch"], ["parent laminate", undefined], [undefined, undefined]] as const) assert.equal(called(...same), null, String(same));
+});
