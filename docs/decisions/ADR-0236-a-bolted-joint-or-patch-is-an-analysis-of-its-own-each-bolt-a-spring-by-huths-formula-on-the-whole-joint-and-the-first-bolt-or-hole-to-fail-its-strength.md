@@ -482,7 +482,7 @@ Three wider versions were held by the solver review and never merged. Each read 
 - The joint's load stays the joint's: "do the bolts hold 40 kN?", "does each bolt hold at 40 kN?", "does each bolt hold 40 kN on the joint?", and a question of another size or number of bolts ("would a 10 mm bolt hold 40 kN?", "can one bolt fewer carry 40 kN?").
 - "Is each bolt strong enough for 40 kN?" can be read both ways and is asked about now. Amendment 12 took it, and "does each bolt hold 40 kN?", as the joint's.
 
-**Evidence.** `api/tests/test_load_part.py`: 49 questions of one bolt or row, 38 of them taken as the joint's before, and 32 about the joint. The reviewer's 114 wordings are all asked about, 95 before. 456 plans of our tests and 30 kept first messages are read as before. Plans written by hand; no model was asked.
+**Evidence.** `api/tests/test_load_part.py`: 49 questions of one bolt or row, 39 of them taken as the joint's before, and 32 about the joint. The reviewer's 114 wordings are all asked about, 95 before. 456 plans of our tests and 30 kept first messages are read as before. Plans written by hand; no model was asked.
 
 **Limits.** A question in other words, "is 4 kN within what a bolt can do?", may still be taken as the joint's; the line under the answer names the load.
 
