@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from anisotropy_api import scarf_planner as sp
+from anisotropy_api.assistant import Reading
 from anisotropy_api.scarf_unused import _kind
 
 from test_scarf_planner import ALIKE, ALIKE_VALUES, PLY, PLY_SAID, plan, said, step
@@ -339,3 +340,52 @@ def test_a_word_that_is_no_part_of_the_change_names_the_old_number_wherever_it_s
     for gap in range(len(pieces) + 1):
         said_so = " ".join([*pieces[:gap], "fribbled", *pieces[gap:]]).replace("_", " ") + "."
         assert any(old in quote for quote in left(said_so, PLATE_700)), said_so
+
+
+class Tries:
+    """A model that answers with the next of the plans given, None for no answer, and keeps the reasons it is given back."""
+
+    def __init__(self, *raws):
+        self.raws, self.reasons = list(raws), []
+
+    def plan(self, view, schema, system=None):
+        self.reasons.append(next((part["reasons"] for part in view.values() if isinstance(part, dict) and "reasons" in part), None))
+        return Reading(self.raws.pop(0), "model", "none")
+
+
+def raw_of(value: str | None, words: str) -> dict:
+    stated = [said(e["path"], value or e["value"], e["unit"] if not value else "") if e["path"] == LAMINATE else said("scarf.slope", "20") if e["path"] == "scarf.slope" else e for e in ALIKE_VALUES]
+    return plan(step("describe", SCARF.partition(",")[0], stated, True), step("answer", ASK, question=ASK, asks="strength"))
+
+
+def tried(words: str, *values, table: dict | None = None):
+    who = Tries(*[raw if raw is None or isinstance(raw, dict) else raw_of(raw or None, words) for raw in values])
+    return sp.make_scarf_plan(who, f"{SCARF} {words} {ASK}", table or {}, []), who.reasons
+
+
+@pytest.mark.parametrize("words, working", [one for one in LOWERED if not one[0].startswith("Divide")])
+def test_a_plan_that_leaves_a_lowered_strength_as_it_was_is_asked_for_once_more(words, working):
+    made, reasons = tried(words, "", working)
+    assert made.state == "proposed" and not made.unread and len(reasons) == 2 and "worked in" in reasons[1][0] and not re.search(r"400|1200", reasons[1][0])
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(1200, rel=1e-3)
+
+
+@pytest.mark.parametrize("second", ["", None, plan(), plan(step("answer", "no words of it", question=ASK, asks="strength"))])
+def test_where_the_second_plan_is_no_better_the_first_stands_with_the_words_named(second):
+    words = LOWERED[1][0]
+    made, reasons = tried(words, "", second)
+    assert made.state == "proposed" and len(reasons) == 2 and len(made.unread) == 1 and made.unread[0]["quote"] in words
+    assert sp.worked({}, made.steps)["report"]["strength"]["load"] == pytest.approx(1500, rel=1e-3)
+
+
+@pytest.mark.parametrize("words", ["The laminate's strength is 20 % higher when it is cold.", "The laminate's modulus is reduced by 20 %.",
+                                   "Divide the laminate's strength by 1.25.", "A strength of 80 MPa was found on another film."])
+def test_only_a_strength_said_to_be_lower_is_asked_for_again(words):
+    """Were the words read wrongly, a plan that raised a strength as it was told to would read the load too high."""
+    made, reasons = tried(words, "")
+    assert made.state == "proposed" and reasons == [None] and made.unread
+
+
+def test_a_plan_with_the_lowered_strength_in_it_is_asked_for_once():
+    made, reasons = tried(*LOWERED[3])
+    assert made.state == "proposed" and reasons == [None] and not made.unread

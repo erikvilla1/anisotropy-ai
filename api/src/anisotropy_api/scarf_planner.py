@@ -33,7 +33,7 @@ from .scarf_confirm import to_confirm
 from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, factors_said, numbers_unsaid, only_a_factor
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from .scarf_sides import misplaced, shown_anyway
-from .scarf_unused import numbers_unused, unused_needs, worked_at
+from .scarf_unused import lowers_a_strength, numbers_unused, unused_needs, worked_at
 from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
@@ -509,10 +509,30 @@ def factors_of(ask: str) -> list[dict[str, Any]]:
     return factors_said(read_sentence(ask))[0]
 
 
+def _strengths_not_lowered(checked: Checked, table: dict[str, Any]) -> list[str]:
+    """The words of a message that lower a strength, "knock the skin's strength down to 85 %", where a plan that stands states that strength as it stood (`unused_needs`).
+    A strength raised, and any other value, is left to the line that names it: were those words read wrongly here, a second plan that did as told would read the load too high."""
+    told = next((step["change"] for step in checked.steps if step["tool"] == "describe"), None)
+    after = describe_scarf(table or None, told["stated"], told["whole"]) if told and told["stated"] else table
+    return [part["quote"] for part in checked.unread if part.get("reason") == "not_used" and lowers_a_strength(part.get("needs"), after)]
+
+
 def make_scarf_plan(assistant: Any, sentence: str, table: dict[str, Any], calls: list) -> Planned:
+    """The plan for a sentence on the scarf. One that stands but leaves a strength as it was where the sentence lowers it is asked for once more, and only once: what comes
+    back is judged as any plan is, and where it does not stand the first one does, with those words named beside it as before (amendment 9)."""
     sentence = read_sentence(sentence)
-    return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(),
-                     check=lambda raw: check_scarf_plan(raw, sentence, table, shows=True), system=SPECIALIST.instructions)
+    given_back: list[str] = []
+
+    def check(raw: dict[str, Any]) -> Checked:
+        checked = check_scarf_plan(raw, sentence, table, shows=True)
+        if not given_back and checked.ok and checked.question is None:
+            given_back.extend(_strengths_not_lowered(checked, table))
+            if given_back:  # no value is written here: which strength it is, is the model's to read and the engineer's to see
+                said = " and ".join(f"“{quote}”" for quote in given_back)
+                return Checked(reasons=[f"the sentence says {said}, and the description states the strength as it was before that: "
+                                        "state it with those words worked in, its value a working, on the side and in the direction they name"])
+        return checked
+    return plan_with(assistant, calls, view=lambda refused: scarf_view(sentence, table, refused), schema=scarf_schema(), check=check, system=SPECIALIST.instructions)
 
 
 def worked(table: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:

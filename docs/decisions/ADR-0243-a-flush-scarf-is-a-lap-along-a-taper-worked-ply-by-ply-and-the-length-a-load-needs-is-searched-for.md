@@ -209,3 +209,18 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **What it leaves out.** Whether the engineer reads the values before the yes. A caller of the API that sends `confirmed` with nobody having seen the values gets the number.
 
 **Evidence.** The mark was written before the code (VR-1023). 2,281 plans of about 440 statements, the reviewer's and the builder's, most with two values exchanged, were put through the approval with no scarf held. With the word rules on, none gave a number before the yes: 1,550 were asked back and 731 came back with their values. With those rules switched off, as if the words had caught nothing, 2,276 came back with their values and 5 were stopped by older checks. The 1,956 different scarves these make show different rows for every message, so no exchanged value was hidden in what is shown, and what is worked is the table that was shown. At first only a change that gives two values which could change places waited for the yes, 10 of 20 changes written before that rule; the solver reviewer then found the single value above, and every value of a side waits now. The word rules alone still pass 7 of 111 exchanged plans in two sets of remarks and brackets, and 1 of 180 in another; each now stands in front of the engineer first. Every plan was written by hand, so none of this says how often the model exchanges two values.
+
+## Amendment 9, 2026-12-28 (a strength the message lowers is asked for once more where the plan leaves it as it was; not yet confirmed by the founder)
+
+**Why.** Asked of the real model for the first time, "Knock the skin's strength down to 85 % for hot and wet" was planned with the strength as it stood, 540 MPa and not 459 MPa. The words were named as not used (amendment 6), before the yes and under the answer, but the load could read up to 18 % high. The planner's own words were the cause: since amendment 5 they said to list a knock-down on a strength as not read.
+
+**Decision.**
+
+- The planner's words now say to state such a strength once, lowered, as its working: 700 MPa reduced by 20 % is `=700 MPa*(1-20 %)`.
+- A plan that stands but leaves a strength as it was, where the message lowers it, goes back to the model once with those words (`make_scarf_plan`). What comes back is judged as any plan is. Where it does not stand, or lowers nothing, the first plan is taken and the words are named as before, so nothing is lost by asking.
+- What goes back quotes the message and gives no value: which strength is meant is the model's to read, and the engineer sees it before the yes.
+- Only where every reading of the words makes the strength lower. A strength raised, a stiffness, and "divide by 1.25", which the check can also read as a rise, are named and not asked for: were the words read wrongly here, a plan that did as told could read the load too high.
+
+**What it leaves out.** A lowering in words with no number. A side that is a ply of the library, or a number that could be the laminate's or the adhesive's, where the check cannot tell what is needed. One more call to the model where a plan goes back.
+
+**Evidence.** `api/tests/test_scarf_unused.py`: ten wordings, each left out at first and worked in at the second try; four second plans that are no better; four messages for which nothing goes back. Every plan was written by hand. The real model has not been asked again.

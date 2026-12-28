@@ -368,6 +368,11 @@ def _at(table: dict[str, Any], path: str) -> float:
     return abs(float(next((row[key] for row in rows if isinstance(row, dict) and row.get(key) is not None), 0)))
 
 
+def lowers_a_strength(needs: dict[str, list[float]] | None, table: dict[str, Any]) -> bool:
+    """Whether what a left-out number needs (`unused_needs`) is a strength below the one the scarf has, whichever way its words are read."""
+    return bool(needs) and all(_kind(path) == "strength" and do and max(do) < _at(table, path) for path, do in needs.items())
+
+
 def _keys(read: _Read, place: Written, table: dict[str, Any]) -> list[str]:
     """The values of the scarf a number is said of, each by its path; none where the words can mean one or another."""
     sides, kinds, said = read.subject(place)

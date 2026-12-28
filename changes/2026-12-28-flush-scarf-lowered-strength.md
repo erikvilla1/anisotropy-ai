@@ -1,0 +1,1 @@
+Changed: a strength that a message about a flush scarf lowers by a number, "knocked down to 85 %", is worked lowered: the planner is told how to state it, and a plan that leaves the strength as it was is asked for once more (ADR-0243 amendment 9).
