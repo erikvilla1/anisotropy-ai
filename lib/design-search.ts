@@ -7,6 +7,7 @@ import type { PlyChange, WingChangePreview, WingSummary } from "./wing-chat";
 import type { WingDescription, WingRule } from "./wing";
 import type { RepairChangePreview, RepairSummary } from "./repair-chat";
 import type { RepairDescription } from "./repair";
+import { factorLine, type FactorSaid } from "./repair-safety";
 
 export type SearchStep = { rule: string; title: string; why: string; change: unknown };
 export type WingFound = {
@@ -46,10 +47,10 @@ export function repairFoundPreview(answer: RepairSearch, row: RepairFound): Repa
 
 /** How a repair's search is said: how many do better, each repair's changes, its first limit and its width across, the rule they are
  * ranked by and what was worked; none found, with the reason. No load is a strength. */
-export function repairSearchLines(answer: RepairSearch): SearchLines {
+export function repairSearchLines(answer: RepairSearch, factor?: FactorSaid): SearchLines & { factor: string } {
   const load = unitText(answer.units?.force ?? "N/mm"), length = unitText(answer.units?.length ?? "mm");
   const worked = `${answer.worked} repairs worked by hand in ${answer.rounds} ${answer.rounds === 1 ? "round" : "rounds"}${answer.bounds ? `, at most ${answer.bounds.tries}` : ""}${answer.capped ? "; the bound stopped the search, so there may be better ones" : ""}.`;
-  if (answer.state !== "found" || !answer.best.length) return { heading: "No repair does better than yours", basis: answer.reason, rows: [], note: worked };
+  if (answer.state !== "found" || !answer.best.length) return { heading: "No repair does better than yours", factor: factorLine(factor), basis: answer.reason, rows: [], note: worked };
   const count = answer.best.length;
   const heading = answer.past && !answer.any_carries ? `None of the repairs tried stays elastic at the load; the ${count === 1 ? "closest" : `${count} closest`}`
     : `${count} ${count === 1 ? "repair does" : "repairs do"} better than yours`;
@@ -58,7 +59,7 @@ export function repairSearchLines(answer: RepairSearch): SearchLines {
     rank: row.rank, title: chainTitle(row.changes.map((c) => c.title)),
     line: `First limit by hand ${limit(answer.before)} → ${limit(row.judged)} · ${shown(row.judged.repair_diameter)} ${length} across${answer.before.load !== null && !row.carries ? " (still past the load)" : ""}`,
   }));
-  return { heading, basis: answer.ranked_by, rows,
+  return { heading, factor: factorLine(factor), basis: answer.ranked_by, rows,
            note: `Ranked by the hand calculation: solve the slice or follow the bond once applied to confirm it. ${worked}` };
 }
 

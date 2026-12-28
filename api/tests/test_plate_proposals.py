@@ -92,7 +92,7 @@ def test_a_named_region_needs_no_click_and_a_pointed_one_needs_the_click():
      "tension has no one direction on Face: name the direction, x, y or z"),
     ({"loads": [load("Edge-Left", "force", "20", "N", "20 N on the left edge")]}, "a force needs a direction: x, y or z"),
     ({"loads": [load("Edge-Left", "force", "25", "N", "20 N on the left edge", direction="x")]}, "25 is not a number the quoted words write"),
-    ({"loads": [load("Edge-Left", "force", "5", "MPa", "5 MPa on the left edge", direction="x")]}, "MPa is not a unit of the row, which is stated in N"),
+    ({"loads": [load("Edge-Left", "force", "5", "MPa", "5 MPa on the left edge", direction="x")]}, "5 MPa is not a force this plate takes"),
     ({"loads": [load("Edge-Left", "force", "0", "N", "0 N on the left edge", direction="x")]}, "a load of zero is no load"),
     ({"loads": [load("Edge-Left", "moment", "20", "N", "20 N on the left edge", direction="x")]}, "neither a force nor a pressure"),
 ])

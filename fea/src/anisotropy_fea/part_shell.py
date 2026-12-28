@@ -98,6 +98,8 @@ from .part_solve import (
     bonds_answer,
     one_held_own,
     pressed,
+    put_otherwise,
+    ASTRAY,
     MESH_CHECK,
     MM,
     SCHEMA,
@@ -115,6 +117,7 @@ from .part_solve import (
     _same_mesh,
     _where,
     acceleration_traction,
+    astray_words,
     build_model,
     held_check,
     held_nodes,
@@ -1272,9 +1275,10 @@ def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoad
                     "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance = float(np.abs(force_sum).max()) / max(force_scale, 1e-300)
     turn = float(np.abs(moment_sum).max()) / max(moment_scale, 1e-300)
+    lost = put_otherwise(setup, loads.nodal, loads.by_load) / max(force_scale, 1e-300)
     checks = [
-        {"name": "equilibrium", "passed": bool(balance <= BALANCE),
-         "says": f"the supports' reactions balance the applied loads to {balance:.1e} of the forces added up"},
+        {"name": "equilibrium", "passed": bool(balance <= BALANCE and lost <= ASTRAY),
+         "says": f"the supports' reactions balance the applied loads to {balance:.1e} of the forces added up" + astray_words(lost)},
         {"name": "moment equilibrium", "passed": bool(turn <= BALANCE),
          "says": f"the supports' moments balance the loads' moments about the part's middle to {turn:.1e} of the moments added up"},
     ]
