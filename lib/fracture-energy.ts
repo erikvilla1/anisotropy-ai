@@ -5,7 +5,7 @@
 import { NUMBER_SOURCE } from "./numbers";
 
 /** The names of a fracture energy, and of the other values of a bond written per width. "The peel" alone names a stress as well as one. */
-const NAME = String.raw`(?:s?err|fracture\s+resistances?|energ(?:y|ies)(?:[\s-]+release(?:[\s-]+rates?)?)?|toughness(?:es)?|release\s+rates?|[gj][\s_]?\{?(?:i{1,3}|1|2|3)?\s?c\}?|g_?i{1,3}|g_f|peel\s+(?:strengths?|resistances?))`;
+const NAME = String.raw`(?:mode\s+(?:i{1,3}|1|2|3|one|two|three)\s+(?:values?|figures?|numbers?|results?)|s?err|fracture\s+resistances?|energ(?:y|ies)(?:[\s-]+release(?:[\s-]+rates?)?)?|toughness(?:es)?|release\s+rates?|[gj][\s_]?\{?(?:i{1,3}|1|2|3)?\s?c\}?|g_?i{1,3}|g_f|peel\s+(?:strengths?|resistances?))`;
 /** "GF" is glass fibre; only "Gf" as it is written in a book, or "G_f", is an energy. */
 const GF = /(?<![A-Za-z\d])Gf(?![A-Za-z\d])/g;
 const NAMES = new RegExp(String.raw`(?<![a-z\d])${NAME}(?![a-z\d])`, "gi");
@@ -30,7 +30,7 @@ const MODE_BEHIND = new RegExp(String.raw`^\s*\(?${MODE}\b`, "i");
 /** The name behind its figure: "0.3 N/mm of toughness", "a 0.3 N/mm peel fracture energy"; not "a 300 N/mm toughness panel". */
 const NAMED_BEHIND = new RegExp(String.raw`^\s*\(?(?:of\s+|as\s+(?:the\s+|its\s+)?)?(?:(?:the|its|adhesive|bond|glue|critical|strain|total|cohesive|interlaminar|delamination|mode\s+\w+|peel|shear|opening|sliding|fracture)(?:['’]s)?\s+)*${NAME}(?=\s*(?:$|[?!.,;:)])|\s+(?:in|for|of|and|or|is|does|do|will|would|with|it|the|at|to|on|instead|now)\b)`, "i");
 /** A mode is a crack's: "0.4 N/mm in mode I" is its energy, whatever it is called. "In shear" may be a load's. */
-const OF_A_MODE = /^\s*\(?(?:(?:in|for)\s+)?mode\s+(?:i{1,3}|1|2|3|one|two|three)\b/i;
+const OF_A_MODE = /^\s*\(?(?:(?:(?:in|for)\s+)?mode\s+(?:i{1,3}|1|2|3|one|two|three)\b|for\s+(?:the\s+|a\s+)?crack\w*)/i;
 const LOAD_BEHIND = /^\s*(?:of\s+)?(?:(?:the|applied|design|limit|ultimate|steady)\s+)*(?:loads?|pull|push|tension|compression)\b/i;
 
 export type EnergySpan = { start: number; end: number };

@@ -39,6 +39,8 @@ export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: reado
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}), level: { question: "", before } }, held, "number", "");
 /** The words that ask for a search. Without one a message states a load, though a range of it can also be swept: "the panel sees between 300 and 400 N/mm". */
 const SEARCHES = /\b(?:find|search\w*|sweep\w*|which|what|small\w*|short\w*|thin\w*|few\w*|largest|longest|best|try|compare|vary|scan|optimi[sz]e|minimi[sz]e)\b/i;
+/** A sentence that says what the load is stands, whatever else it holds: "the best estimate of the load is 350 N/mm". */
+const STATES_LOAD = /\b(?:loads?|loading|pull|push|tension|compression)\b[^?.;]*(?:\b(?:is|are|was|were|will\s+be|equals?|reaches)\b|[=:])\s*[^?;]*\d|\d[^?.;]*\b(?:is|are|was)\s+(?:[\w'’]+\s+){0,4}(?:loads?|pull|push|tension|compression)\b/i;
 /** What was said before a question, with the searches left out: the load of "the smallest repair that stays elastic at 60 N/mm" is what other
  * repairs are held to, and says nothing of this one's (amendment 18). Kept where the question points back to a load said before. */
 function withoutSearches(before: readonly string[], question: string): string[] {
@@ -47,7 +49,7 @@ function withoutSearches(before: readonly string[], question: string): string[] 
     if (!/\d/.test(message)) return message;
     const [text] = message.split(LOAD_CHANGED);
     last = readRepairAsk(text.trim(), "flush", last?.route === "repair-sweep" ? last : undefined);
-    return (last.route === "repair-sweep" || last.route === "repair-search") && !pointsBack(question) && SEARCHES.test(text) ? (message.includes(LOAD_CHANGED) ? LOAD_CHANGED : "") : message;
+    return (last.route === "repair-sweep" || last.route === "repair-search") && !pointsBack(question) && SEARCHES.test(text) && !STATES_LOAD.test(text) ? (message.includes(LOAD_CHANGED) ? LOAD_CHANGED : "") : message;
   });
 }
 /** A question read, with the record of the factors of safety the person stated: the question's own, else the last one of `talk`, their messages up
