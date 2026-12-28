@@ -276,12 +276,41 @@ class _Shell:
         self.element_count = len(self.elements)
 
 
+def slots(occ, apart=0.0):
+    """Two slots 5 mm deep, one in from each side edge, `apart` mm from straight opposite."""
+    low = slot(occ)
+    occ.mirror(low, 0, 1, 0, 0)
+    occ.translate(low, apart, 0, 0)
+    return slot(occ) + low
+
+
+def half_round(occ):
+    """A wide round notch in from each side edge: less deep than it is wide."""
+    return [(2, occ.addDisk(0, y, 0, 5, 5)) for y in (-20, 20)]
+
+
 @pytest.mark.parametrize(("cut", "angles", "half", "checked"), [
     (hole(5.0), (0, 90, 90, 0), (100.0, 20.0), True), (hole(5.0), (0, 90, 90, 0), (110.0, 20.0), False),
     (hole(5.0), (0, 0, 0, 0), (50.0, 20.0), True), (hole(5.0), (0, 0, 0, 0), (60.0, 20.0), False),
-    (hole(5.0), (90, 90, 90, 90), (30.0, 20.0), False), (slot, (0, 90, 90, 0), (30.0, 20.0), False),
+    (hole(5.0), (90, 0, 0, 90), (30.0, 20.0), True), (hole(5.0), (0, 0, 90, 90), (30.0, 20.0), False),
+    (hole(5.0), (90, 90, 0, 90, 90), (30.0, 20.0), False), (hole(5.0), (90, 90, 90, 90), (30.0, 20.0), False),
+    (slots, (0, 90, 90, 0), (30.0, 20.0), True), (lambda occ: slots(occ, 8.0), (0, 90, 90, 0), (30.0, 20.0), False),
+    (half_round, (0, 90, 90, 0), (30.0, 20.0), False), (slot, (0, 90, 90, 0), (30.0, 20.0), False),
     (lambda occ: hole(4.0, x=-20.0)(occ) + hole(4.0, x=20.0)(occ), (0, 90, 90, 0), (50.0, 20.0), False)])
 def test_only_the_kinds_of_plate_held_against_a_calculation_are_said_to_read_so_close(tmp_path, cut, angles, half, checked):
     path, found, setup = plate(tmp_path, cut, angles=angles, half=half)
     rows = model_of(path, found, setup).along
     assert len(rows) == 1 and next(iter(rows.values())).checked is checked
+
+
+def test_a_plate_pressed_along_and_loaded_in_another_way_too_is_not_said_to_read_so_close(tmp_path):
+    """Pulled across as well, bent, or with a second support, no plate was held against a calculation."""
+    path, found, setup = plate(tmp_path, hole(5.0))
+    main, held = setup["loads"][0], setup["supports"][0]
+    side = [{"wall": w["id"], "edge": e["id"]} for w in found["walls"] for e in w["edges"] if abs(e["centre_mm"][1] - 20) < 1e-6]
+    for more in ({"loads": [main, {"id": "L2", "is": "edge force", "on": side, "force_N": [0, 1440, 0]}]},
+                 {"loads": [main, {"id": "L2", "is": "pressure", "on": [w["id"] for w in found["walls"]], "pressure_kPa": 0.001, "pushes_on": "side_a"}]},
+                 {"loads": [{**main, "force_N": [-2400, 100, 0]}]},
+                 {"supports": [held, {"id": "S2", "on": side, "holds": "held", "freedoms": ["z"]}]}):
+        rows = model_of(path, found, {**setup, **more}).along
+        assert rows and not any(one.checked for one in rows.values()), more

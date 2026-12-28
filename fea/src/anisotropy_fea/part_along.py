@@ -41,8 +41,8 @@ HIGHER, GROWTH = 0.15, 0.1  # away from the holes each row is higher than the on
 FAR = 1.5  # up to the solve's element size, or this many times what a split softens over where that is less: a split that runs there is under way
 SLIM = 12.0  # and no element is longer than this many times the lowest row's height
 CORNER = 0.25  # a line across a corner of the wall's outline, this share of a strip or less from it, is moved to it: no element is squeezed between
-# The longest walls, mm along the rows, whose breaking loads were held against an independent calculation, pressed, with one hole or two
-# slots opposite: with plies across the load, and with every ply along it. A plate of 200 mm with every ply along it read 24 % high
+# The longest plates, mm along the rows, whose breaking loads were held against an independent calculation (`of_a_checked_kind`): with
+# plies across the load, and with every ply along it. A plate of 200 mm with every ply along it read 24 % high
 LONGEST_CHECKED = (200.0, 100.0)
 
 ODD_STRIP = "the wall's outline leaves a strip between the rows that is not four-sided"
@@ -68,7 +68,7 @@ class Rows:
     tips: tuple[Tip, ...] = ()
     places: tuple[tuple[float, float], ...] = ()
     high: float = 0.0  # the rows' height beside a tip
-    checked: bool = False  # whether the wall is of a kind whose breaking load was held against an independent calculation (`LONGEST_CHECKED`)
+    checked: bool = False  # whether the wall is of a kind whose breaking load was held against an independent calculation (`of_a_checked_kind`)
 
     def long(self, at: float) -> float:
         """The elements' length at a place along the rows."""
@@ -278,9 +278,7 @@ def rows_of(wall: dict, plies, zero: np.ndarray, pull: np.ndarray, size_mm: floa
         even.append((low - 2 * long * math.ceil((low - tip.spans[0] + margin) / (2 * long)),
                      top + 2 * long * math.ceil((tip.spans[1] + margin - top) / (2 * long))))
     places = _lengths(even, long, max(long, min(size_mm, FAR * softens_mm / finer, SLIM * high)), reach)
-    one_way = int(np.ptp([ply.angle_deg % 180.0 for ply in plies]) < SAME)
-    checked = bool(len(tips) == 2 and abs(float(along @ pull)) > 0.99 * float(np.linalg.norm(pull)) and float(np.ptp(corners @ along)) <= LONGEST_CHECKED[one_way] + 1e-6)
-    return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high, checked)
+    return Rows(wall["id"], origin, along, across, np.array(lines), long, reach, tuple(tips), places, high)
 
 
 def _lengths(even: list[tuple[float, float]], first: float, most: float, reach: float) -> tuple[tuple[float, float], ...]:
@@ -332,6 +330,32 @@ def _steps(gap: float, first: float, from_hole: bool, to_hole: bool, most: float
             rows.append(min(rows[-1] * (1 + HIGHER)**2, most * first))
         rows = np.array(rows if from_hole else rows[::-1])
     return rows * gap / rows.sum()
+
+
+def of_a_checked_kind(rows: Rows, wall: dict, plies) -> bool:
+    """Whether a wall laid in `rows` is of a kind whose breaking load was held against an independent calculation, pressed along the rows and
+    by nothing else: one hole, or two slots straight opposite; a stack that reads the same from both sides, its plies all along the load or
+    as much of it across the load as along; and no longer than those plates were (`LONGEST_CHECKED`)."""
+    tips = rows.tips
+    if len(tips) != 2:
+        return False
+    one, other = tips
+    opposite = abs(one.begins - other.begins) <= rows.length and abs(one.ends - other.ends) <= rows.length and one.beyond != other.beyond
+    ends = np.array([p[end] for loop in wall["loops"] for p in loop["pieces"] for end in ("from_mm", "to_mm") if end in p], dtype=float) - rows.origin
+    at = ends @ rows.across
+    if wall.get("holes"):
+        shaped = len(wall["holes"]) == 1
+    else:  # slots: each cut in from its edge by more than it is wide
+        shaped = all(tip.spans[1] - tip.spans[0] < (tip.height - at.min() if tip.beyond > 0 else at.max() - tip.height) for tip in tips)
+    if not (opposite and shaped):
+        return False
+    turn = [float(ply.angle_deg) - float(plies[0].angle_deg) for ply in plies]
+    thick = [float(ply.thickness_m) for ply in plies]
+    square = [int(round(t / 90.0)) % 2 for t in turn]
+    same = all(square[k] == square[-1 - k] and abs(thick[k] - thick[-1 - k]) <= 1e-6 * thick[k] for k in range(len(plies)))
+    odd = sum(t for t, way in zip(thick, square, strict=True) if way)
+    crossed = abs(2 * odd - sum(thick)) <= 1e-6 * sum(thick)
+    return same and (crossed or odd == 0.0) and float(np.ptp(ends @ rows.along)) <= LONGEST_CHECKED[0 if crossed else 1] + 1e-6
 
 
 def beside_a_tip(rows: Rows, at_mm) -> bool:

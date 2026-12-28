@@ -145,7 +145,7 @@ import tempfile
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -1834,8 +1834,19 @@ def _fibre_rows(walls: dict[str, dict], setup: Setup, size_mm: float, round_a_ho
         rows = part_along.rows_of(wall, region.plies, region.zero, pull, size_mm, softens,
                                   round_a_hole / ROUND_A_HOLE, _met(wall, walls))
         if rows is not None:
-            out[wall_id] = rows
+            alone = len(walls) == 1 and _pushed_along(setup, rows.along) and not region.offset_m
+            out[wall_id] = replace(rows, checked=alone and part_along.of_a_checked_kind(rows, wall, region.plies))
     return out
+
+
+def _pushed_along(setup: Setup, along: np.ndarray) -> bool:
+    """Whether the part has one load, an even force on one edge along this direction, and one support, which does not move."""
+    if len(setup.loads) != 1 or len(setup.supports) != 1 or setup.loads[0].kind != "edge force" or len(setup.loads[0].on) != 1:
+        return False
+    if setup.loads[0].moment_Nm is not None or setup.supports[0].moves_m is not None:
+        return False
+    force = np.asarray(setup.loads[0].force_N, dtype=float)
+    return abs(float(force @ along)) > (1 - 1e-9) * float(np.linalg.norm(force)) > 0
 
 
 def notched(wall: dict) -> bool:
