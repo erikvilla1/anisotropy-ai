@@ -11,6 +11,7 @@ from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.repair.ply_failure import ply_limits
 from anisotropy_engine.repair.taper_lap import State, first_largest
 from anisotropy_engine.scarf import Scarf, scarf_from_dict, scarf_missing, scarf_report
+from anisotropy_engine.scarf_description import compare_scarf
 
 PLY = dict(E1=160e3, E2=9e3, G12=5e3, nu12=0.32, ply_thickness=0.125, F1t=2500, F1c=1500, F2t=64, F2c=280, F6=90)
 GLUE = dict(shear_modulus=800, thickness=0.15, shear_strength=35, plastic_strain=0.4)
@@ -233,3 +234,14 @@ def test_each_side_contracting_on_its_own_is_said_where_a_bond_of_plies_yields()
     said = lambda table: any("contract across the width on their own" in line for line in scarf_report(Scarf(table))["assumptions"])  # noqa: E731
     elastic = _plied(adhesive={key: value for key, value in GLUE.items() if key != "plastic_strain"})
     assert said(_plied()) and not said(elastic) and not said(_plate())
+
+
+def test_every_answer_says_that_no_factor_of_safety_is_applied_and_how_its_load_read_against_tests():
+    """Read from the raw report or a comparison's row, with no page to say it: first in the list, and once each."""
+    glue = {key: GLUE[key] for key in ("shear_modulus", "thickness")}
+    answers = [scarf_report(Scarf(_plied())), scarf_report(Scarf(_plate(scarf={}, applied={"load": 900}))), *compare_scarf(_plate(), "scarf.slope", [10, 20])["rows"]]
+    for one in answers:
+        assert one["not_checked"][0].startswith("a factor of safety: none is applied") and "upper estimate" in one["not_checked"][1]
+        assert sum("factor of safety" in line or "upper estimate" in line for line in one["not_checked"]) == 2
+    unworked = scarf_report(Scarf(_plate(adhesive=glue, applied={"load": 100})))["not_checked"]  # the bond's shear alone, no load it carries
+    assert unworked[0].startswith("a factor of safety: none is applied") and not any("upper estimate" in line for line in unworked)
