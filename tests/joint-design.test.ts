@@ -107,3 +107,11 @@ test("what would lower the largest stress, or raise the load, says that no facto
   assert.deepEqual(said("limit", 1.5), ["The factor of safety of 1.5 is not in these loads. The order of the changes is the same with it."]);
   assert.equal(improvedUnder(found, "factor")[0], "Part of what you wrote is not counted in this. To settle it, state the factor of safety.");
 });
+
+test("the joint's own shear is compared with the bond laid out for it, in words that name the kind", () => {
+  const found = readBondDesign(change(DESIGN.design.plan, "design"))!;
+  const under = (load: number, met: boolean) => { const view = bondDesignView({ ...found, need: { load, kind: "shear", met, any: met, stated: true, factor: 2, needs: 2 * load } }); return [view.lead, view.second, ...view.rest].join(" "); };
+  const past = Math.ceil(found.chosen.load);
+  assert.match(under(past, false), new RegExp(`is below the ${shown(2 * past)} N/mm of in-plane shear needed, the ${shown(past)} N/mm stated with the factor of safety of 2: nothing tried carries it`));
+  assert.match(under(1, true), /is above the 2 N\/mm of in-plane shear needed, the 1 N\/mm stated with the factor of safety of 2/);
+});

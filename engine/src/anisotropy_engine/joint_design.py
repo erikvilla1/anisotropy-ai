@@ -419,9 +419,10 @@ def design_joint(data: dict | None, stated: list[dict], options: list[dict] | No
     if not rows:
         raise ValueError(refused or "No bond could be laid out within the limits stated")
     # a load stated with the joint and none asked of the bond is held against the bond all the same; it does not choose the layout by itself
-    applied = (rows[0]["table"].get("applied") or {}).get("load")
-    own = not asked and bool(applied)
-    need = abs(applied) if own else asked.get(kind)
+    applied = rows[0]["table"].get("applied") or {}
+    own = None if asked else next((one for one in _HELD_KINDS if applied.get(one)), None)  # along the joint or in its plane: never both, which is refused
+    kind = own or kind
+    need = abs(applied[own]) if own else asked.get(kind)
     factor = factor_of(rows[0]["table"])
     carries = [row for row in rows if need is not None and keeps(row["load"], need * factor)]
 

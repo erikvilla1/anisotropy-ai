@@ -993,7 +993,7 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 
 **Decision.**
 
-- A load asked of a bond is along the joint (`design.load`) or a shear in its plane (`design.shear`). The engine holds it only against a limit of its own kind, and gives the kind with it.
+- A load asked of a bond is along the joint (`design.load`) or a shear in its plane (`design.shear`). The engine holds it only against a limit of its own kind, and gives the kind with it. A shear stated with the joint, with none asked of the bond, is held against the bond laid out as the joint's own pull is (amendment 50): it was compared with nothing, so a load past what the bond allows went unsaid.
 - A bond is refused, in the words of amendment 59, where the joint's own loads, those held on it and those asked of the bond are of both kinds, and where a message writes one number plainly as both and the plan states it once.
 - One number said twice, once of a pull or of a load with no kind and once of a shear that no plain word puts in the plane ("a pull of 200 N/mm and a shear of 200 N/mm"), may be one load or two. It is asked, also where the plan states just one of them: "one load along the joint or a shear load in its plane, or are they two loads at once?". "Both" is refused as two loads.
 - A word of the other kind with no number on it asks at most. It never refuses a plan that states the pull.

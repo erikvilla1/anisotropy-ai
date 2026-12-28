@@ -383,6 +383,19 @@ def test_a_load_asked_is_held_against_the_limit_of_its_own_kind(asked, modulus):
     assert found["table"].get("applied") == ({"shear": 120} if asked == "shear" else None)
 
 
+@pytest.mark.parametrize("kind, modulus", [("load", 70000), ("shear", 26000)])
+@pytest.mark.parametrize("load, factor", [(60, None), (60, 2), (120, 2), (900, None), (-60, 2), (-900, None)])
+def test_the_joints_own_load_is_held_against_the_bond_laid_out_whichever_kind_it_is(kind, modulus, load, factor):
+    """A shear stated with the joint and not asked of the bond was compared with nothing: 100 N/mm with a factor of 2 passed beside a bond of 142."""
+    found = design_joint(None, _kind_lap((f"applied.{kind}", load)) + ([] if factor is None else [{"path": "safety.factor", "value": factor, "unit": None}]) + [state(f"adherends.{side}.compression_strength", 310) for side in ("load_in", "load_out")])
+    lam = (1200 / 0.2 * 2 / (modulus * 3)) ** 0.5
+    by_hand, needed = 35 * 2 * math.tanh(lam * found["chosen"]["overlap"] / 2) / lam, abs(load) * (factor or 1)
+    assert found["chosen"]["load"] == pytest.approx(by_hand, rel=1e-6)
+    need = found["need"]
+    assert (need["kind"], need["load"], need["stated"], need.get("needs", abs(load))) == (kind, abs(load), True, needed)
+    assert need["met"] == need["any"] == (by_hand >= needed) and found["aim"] == "strongest"
+
+
 def test_a_pull_asked_of_adherends_with_their_shear_modulus_alone_needs_the_other():
     stated = [entry for entry in _kind_lap() if not entry["path"].endswith("load_in.modulus") and not entry["path"].endswith("load_out.modulus")]
     with pytest.raises(MissingValues, match="modulus along the load"):
