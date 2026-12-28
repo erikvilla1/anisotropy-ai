@@ -227,16 +227,36 @@ def _paired(text: str, said: list[Said], at: int) -> bool:
     return any({a.kind, b.kind} in ({ALONG, OPEN}, {ALONG, SHEAR}) and (_PAIRED_OF.fullmatch(text[a.stop - at:b.start - at]) or _PAIRED.fullmatch(text[a.stop - at:b.start - at])) and re.search(r"and|plus|&|/|,|or|then", text[a.stop - at:b.start - at], re.I) for a, b in zip(said, said[1:], strict=False))
 
 
-# from a shear said of the bond to a pull said of the same bond: no other part is named between them
-_THE_BONDS_TOO = re.compile(rf"(?!.*\b(?:because|so|that\s+is)\b)[^.;:?!]*?(?:\b(?:and|plus|with|besides|then)\b|\bas\s+well\s+as\b)(?P<rest>[^.;:?!]*)|[^.;:?!]*[.;]\s*(?:it|the\s+(?:same\s+)?(?:bond|glue|adhesive|paste|joint|lap))\s+(?P<it>[^.;:?!]*)|[^.;:?!]*[.;]\s*(?P<its>{_PULL})\s+(?:of|on|in)\s+(?:the\s+|this\s+)?(?:bond|glue|adhesive|paste|joint|lap)\s*(?:is|=|:)?\s*", re.I)
-_NO_OTHER_PART = re.compile(rf"\s*,?\s*(?:(?:also|too|then|it|from|must|has|have|to|is|can|should|by|in|of|under|with|for|at|a|an|the|its|up|equal|same|another|further|end|take|takes|carry|carries|hold|holds|see|sees|resist|resists|pass|passes|bear|bears|get|gets|loads?|forces?|as|well|(?:{_PULL}))\b\s*,?\s*)*=?\s*", re.I)
+# from a shear said of the bond to a pull said of the same bond, word by word: a word that joins the two, a word that adds a load, the bond itself, the whole joint, and the words that name no part. Read as a
+# list of words and not by one pattern, so that the time to read it grows with its length and no faster.
+_WORDS = re.compile(rf"\b(?:(?P<pull>{_PULL}|stretch\w*)|(?P<adds>also|too|plus|besides?|moreover|additionally|in\s+addition(?:\s+to\s+(?:that|this|it))?|on\s+top(?:\s+of\s+(?:that|this|it))?|as\s+well(?:\s+as)?)|(?P<cause>because|so|since|that\s+is)|(?P<bond>{_GLUE})|(?P<part>joints?|laps?|splices?|sheets?|plates?|panels?|skins?|str(?:ap|ip)s?|adherends?|parts?|laminates?)|(?P<it>it)|(?P<join>and|then)|(?P<and_with>with)"
+                    r"|(?P<plain>there|from|must|has|have|to|is|are|can|should|by|in|on|of|under|for|at|an?|the|its|this|up|equal|same|another|further|more|second|end|applied|tak(?:es?|ing)|carr(?:y|ies|ying)|holds?|holding|sees?|seeing|resists?|pass(?:es)?|bears?|gets?|feels?|loads?|forces?|along|together))\b|(?P<other>[^\W_]+)|(?P<equals>=)", re.I)
+_SHEARED = re.compile(r"shear(?:ed|ing)?|loads?|forces?|flows?|along|together|combined")
+_LISTED = re.compile(r"\s*(?:of\s+|in\s+)?(?:in-?plane\s+)?shear(?:\s+(?:loads?|flows?|forces?))?\s*,\s*", re.I)  # "95 N/mm of shear, 95 N/mm of tension"
+_IT_IS_THE = re.compile(r"\b(?:it|this|that)\s+(?:is|equals)\s+the\b", re.I)
+_ADDED_AFTER = re.compile(r"[^.,;:?!]*?\b(?:too|also|as\s+well|besides)\b", re.I)
 _IT_IS = re.compile(r"\b(?:it|which)\s+(?:is|comes\s+to|reaches|amounts\s+to)\s+(?:about\s+|up\s+to\s+)?$", re.I)
 
 
-def _of_the_bond_too(between: str) -> bool:
-    """Whether a pull is said of the same bond as the shear before it: "the bond carries 95 N/mm of shear and 95 N/mm of tension"."""
-    m = _THE_BONDS_TOO.fullmatch(re.sub(r"[()]", " ", between))
-    return bool(m and (m["its"] or _NO_OTHER_PART.fullmatch(m["rest"] if m["rest"] is not None else m["it"])))
+def _of_the_bond_too(between: str, after: str) -> bool:
+    """Whether a pull is said of the same bond as the shear before it: "the bond carries 95 N/mm of shear and 95 N/mm of tension". A pull said of the lap, the joint or the sheets is
+    the one that shears the bond, and so the same load, unless a word adds it ("the lap is also pulled with 95 N/mm", "... too"), whose words may also stand `after` its number."""
+    clauses = re.split(r"[.;:?!]", between)
+    if len(clauses) > 2 or _LISTED.fullmatch(between):
+        return len(clauses) == 1
+    words = [(m.lastgroup, m[0].lower()) for m in _WORDS.finditer(clauses[-1])]
+    kinds = [kind for kind, _ in words]
+    if "cause" in kinds or _IT_IS_THE.search(clauses[-1]):  # "and it is the pull of 95 N/mm"
+        return False
+    adds = "adds" in kinds or bool(_ADDED_AFTER.match(after))
+    if len(clauses) == 1:  # one sentence: what follows the last word that joins the two
+        joins = [n for n, (kind, _) in enumerate(words) if kind in ("join", "adds") or kind == "and_with" and (not n or _SHEARED.fullmatch(words[n - 1][1]))]
+        if not joins:
+            return False
+        kinds = kinds[joins[-1] + 1:]
+    elif not adds and (not {"it", "bond"} & set(kinds) or "it" in kinds and "bond" not in kinds and any(kind == "pull" and word.endswith("ed") for kind, word in words)):
+        return False  # "The pull is 95 N/mm", and "It is pulled with 95 N/mm", which is said of the lap
+    return "other" not in kinds and (adds or "part" not in kinds)
 
 
 class Mention(NamedTuple):
@@ -267,7 +287,7 @@ def _written_as(entry: dict[str, Any], sentence: str, said: list[Said]) -> list[
             kinds = {OTHER}
         if not kinds and _IT_IS.search(sentence[:place.start]) and (named := [one for one in said if one.stop <= place.start]):
             kinds = {named[-1].kind}  # "the shear cannot be ignored; it is 95 N/mm"
-        if out and out[-1].glue and kinds == {ALONG} and _of_the_bond_too(sentence[last:place.start]):
+        if out and out[-1].glue and kinds == {ALONG} and _of_the_bond_too(sentence[last:place.start], sentence[place.stop:place.stop + 60]):
             out[-1] = out[-1]._replace(kinds={OPEN}, glue=False)
         last = place.stop
         reach = _reach(sentence, place, written)
