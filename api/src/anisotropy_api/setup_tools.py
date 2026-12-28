@@ -386,6 +386,11 @@ def read_setup(content: dict[str, Any]) -> dict[str, Any]:
 
 # ----------------------------------------------------------------------------------------------------- changing the setup
 
+def library() -> dict[str, str]:
+    """The library's materials a coupon or a plate may take, by id with the name the page shows (`libraryOptions`, lib/studio-form.ts)."""
+    return {str(entry["Id"]): str(entry.get("Name") or entry["Id"]) for entry in form_definition().get("library", [])}
+
+
 @dataclass
 class Changed:
     """What a set of changes makes of a setup: the content after, the lines of what changed, and the changes refused with the reason. A

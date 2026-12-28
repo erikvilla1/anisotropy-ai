@@ -1,0 +1,55 @@
+"use client";
+
+/** A flush scarf's answer in its conversation (ADR-0243 amendment 3): the words, what was checked and what was not, how the scarf was read, the loads or the
+ * bond's shear, and the lengths, the values and the assumptions folded under them. Drawn from what was kept with the answer. */
+
+import type { ReactNode } from "react";
+import { workedOut } from "@/lib/joint-card";
+import { lengthsTable, scarfAnswers, scarfCompareView, scarfGraph, scarfMethod, scarfValues, placeWords, unitsOf, type ScarfAsks, type ScarfCompared, type ScarfReport, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
+import { shown } from "@/lib/repair";
+import { CATEGORICAL } from "@/lib/studio-colors";
+import { AnswerCard } from "./answer-card";
+import { CardFigure, CardPlot } from "./card-plot";
+import { CompareCard, CompareTable } from "./compare-card";
+import { ScarfDrawing, ScarfLoads } from "./scarf-drawing";
+
+const valuesFold = ({ table, report, engine_version }: ScarfWorked, read: string[]) => ({ title: "Values", testId: "scarf-values", body: (
+  <><dl className="ac-values">{scarfValues(table, report).map((r) => <div key={r.is}><dt>{r.is}</dt><dd>{r.value}</dd></div>)}</dl>
+    {read.map((line) => <p key={line} className="ac-rest">Read from your message: {line.replace(/^(?:State|Change) the scarf(?: anew)?: /, "")}.</p>)}
+    <p className="ac-rest">Worked by our scarf solver, version {engine_version}.</p></>
+) });
+
+function BondShear({ report, table }: { report: ScarfReport; table: ScarfTable }) {
+  const { x, shear_stress, load, peak } = report.along!, unit = unitsOf(table), last = x[x.length - 1];
+  const ends = report.shape.full ? [{ x: x[0], label: "0" }, { x: last, label: shown(last, 4) }] : [{ x: x[0], label: "0" }, { x: report.shape.length!, label: `slope ends, ${shown(report.shape.length!, 4)}` }, { x: last, label: shown(last, 4) }];
+  return (
+    <CardFigure title="Shear stress in the bond" note={`${unit.stress}, at ${shown(load)} ${unit.load}`}>
+      <CardPlot testId="scarf-bond" alt={`The shear stress along the bond at ${shown(load)} ${unit.load}. Its peak is ${shown(peak.shear_stress)} ${unit.stress}, ${placeWords(peak.x, report, table)}.`}
+        series={[{ name: "Shear stress", color: CATEGORICAL[0], points: x.map((v, k) => ({ x: v, y: shear_stress[k] })) }]} bounds={ends} unit={unit.stress} across={`${unit.length} from the patch's thin edge`}
+        marks={[{ x: peak.x, y: shear_stress[x.reduce((b, v, k) => (Math.abs(v - peak.x) < Math.abs(x[b] - peak.x) ? k : b), 0)], text: shown(peak.shear_stress), under: true }]} />
+    </CardFigure>
+  );
+}
+
+/** `asked` is what each question asks for, in the order asked. */
+export function ScarfAnswerCard({ worked, report, asked, read = [], old, actions }: { worked: ScarfWorked; report: ScarfReport; asked: ScarfAsks[]; read?: string[]; old?: ReactNode; actions?: ReactNode }) {
+  const { table } = worked, answers = scarfAnswers(asked, report, table).map((a, k) => (k ? a : { ...a, rest: [...a.rest, ...workedOut(read)] }));
+  const graphs = [...new Set(asked.map((a) => scarfGraph(a, report)))].filter((g) => g !== null), draws = asked.some((a) => a !== "outside"), lengths = lengthsTable(report, table);
+  return (
+    <AnswerCard testId="scarf-card" answers={answers} method={scarfMethod(report)} old={old} actions={actions}
+      figures={draws ? <>{report.shape.length ? <CardFigure title="How I read it" note={`${unitsOf(table).length}, thickness drawn larger`}><ScarfDrawing report={report} table={table} /></CardFigure> : null}
+        {graphs.map((graph) => graph === "bond" ? <BondShear key={graph} report={report} table={table} /> : <CardFigure key={graph} title="Load each gives out at" note={unitsOf(table).load}><ScarfLoads report={report} table={table} /></CardFigure>)}</> : null}
+      folds={[
+        ...(lengths ? [{ title: "Lengths", testId: "scarf-lengths", body: <CompareTable table={lengths} /> }] : []),
+        valuesFold(worked, read),
+        { title: "Assumptions", testId: "scarf-assumptions", body: <><ul>{report.assumptions.map((line) => <li key={line}>{line}</li>)}</ul><p className="ac-rest">Not checked:</p><ul>{report.not_checked.map((line) => <li key={line}>{line}</li>)}</ul></> },
+      ]} />
+  );
+}
+
+/** The scarf at several values of one input, beside the answer or as the whole of it. */
+export function ScarfCompareCard({ compared, worked, old, read = [] }: { compared: ScarfCompared; worked: ScarfWorked; old?: ReactNode; read?: string[] }) {
+  const view = scarfCompareView(compared, worked.table, worked.report);
+  if (!view) return <div className="ac-gap" data-testid="scarf-gap"><p><strong>These values could not be compared</strong></p>{compared.refused || compared.rows?.[0]?.refused ? <p>{compared.refused ?? compared.rows![0].refused}</p> : null}</div>;
+  return <CompareCard testId="scarf-compare" view={view} old={old} folds={[valuesFold(worked, read)]} />;
+}
