@@ -1,0 +1,4 @@
+Added: A part drawn from words is shown at once with the chat beside it, a damaged part is worked again with the approval that changes its layup or material, and sizes written in inches come back in inches first (ADR-0237 amendment 8, proposed).
+Fixed: A damaged part's run asked for after a reload keeps the unit of the runs before it, and plies added of the same material are no longer listed as a change of material (ADR-0237 amendment 8, proposed).
+Fixed: On a damaged part, an answer followed by a later run says so, colours that top out beside a support say that the loads leave it out, and a patch width the engineer stated is no longer called our rule (ADR-0237 amendment 8, proposed).
+Added: A plan that adds plies to a wall whose damage goes part of the way through says how many of the added and of the old plies the damage then takes in (ADR-0237 amendment 8, proposed).

@@ -4,6 +4,7 @@
  * a row of its own (drawn dashed), and what a solve still needs is listed in words. `partTree` reads a part's map, setup and check into
  * it; a reader for each other record follows. Nothing here computes a result (ADR-0001). Pure, so `tests/one-tree.test.ts` holds it.
  */
+import { inchesFirst } from "./part-inches";
 import { setupRows, wallList } from "./part-page";
 import { REBUILT_WITHIN_MM, rebuiltAxes } from "./rebuilt-part";
 import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
@@ -126,6 +127,8 @@ export type PartModel = {
   design?: TreeDesign | null;
   /** damage stated on a wall and the patch solved for it (ADR-0237), and the damage a plan still waiting proposes */
   damage?: readonly TreeRow[];
+  /** whether the engineer writes in inches, so the part's own line says them first (ADR-0237 amendment 8) */
+  inches?: boolean;
 };
 /** A library design on a model, as the tree lists it: its name, each named size with what it is and whether the file's shape gave
  * its value, and whether it still waits for the engineer's word. */
@@ -252,7 +255,7 @@ export function partTree(model: PartModel): OneTree {
     const all = [...found[id], ...(proposed[id] ?? [])];
     if (!all.length) continue;
     groups.push({ id, title: GROUP_TITLES[id], caption: id === "geometry" ? model.fileName ?? "The part" : null,
-      says: id === "geometry" ? `${capital(map.kind.says)}.` : null, rows: all });
+      says: id === "geometry" ? `${inchesFirst(capital(map.kind.says), model.inches === true)}.` : null, rows: all });
   }
   return { groups, needed: needed(model) };
 }

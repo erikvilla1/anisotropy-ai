@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
-import { damageSaidIn, readDamageAsk } from "@/lib/part-damage";
+import { inchesFirst } from "@/lib/part-inches";
+import { damageWorked, EARLIER_RUN, gaveLoads, saidBefore, worksAgain } from "@/lib/damage-again";
+import { changedSince, damageSaidIn, readDamageAsk } from "@/lib/part-damage";
 import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, unreadWords, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, drawnAsSolid, partReferenceAnswer, readPartAsk, SOLID_FIRST } from "@/lib/part-chat";
@@ -57,6 +59,12 @@ function solidRefused(entry: Entry): string | null {
 /** Whether an entry comes back as it was: a message, or a plan or a request still waiting. */
 const goesOn = (e: Entry): boolean => e.role === "user" || (e.role === "plan" && planWaits(e.flow)) || (e.role === "request" && requestWaits(e.request, e.flows));
 
+/** Whether an entry gives a damaged part's loads. */
+const givesLoads = (e: Entry): boolean => {
+  const solved = (flow: KindFlow) => flow.damage?.state === "done" && flow.damage.result !== null;
+  return e.role === "kept" ? e.kept.role !== "user" && gaveLoads(e.kept.said) : e.role === "plan" ? solved(e.flow) : e.role === "request" && Object.values(e.flows).some(solved);
+};
+
 /** What an entry asks back, with the sentence it was asked of; null for one that asks nothing. */
 function questionOf(e: Entry): OpenQuestion | null {
   if (e.role === "plan" && e.flow.plan.state === "question") return { ask: e.flow.plan.ask, question: customerText(e.flow.plan.question) ?? "" };
@@ -74,7 +82,7 @@ const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), da
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, startDamage, damaged, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, startDamage, damaged, runs, damageApart, inches, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -118,8 +126,9 @@ export function PartChat() {
   }, [openFile]);
   // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
   const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
-  const live = useRef({ entries, map, setup, kept_as, modelDesign, file, damaged });
-  live.current = { entries, map, setup, kept_as, modelDesign, file, damaged };
+  const live = useRef({ entries, map, setup, kept_as, modelDesign, file, damaged, worked: false, runs, inches });
+  const worked = damageWorked(runs, damageApart);
+  live.current = { entries, map, setup, kept_as, modelDesign, file, damaged, worked, runs, inches };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -172,10 +181,17 @@ export function PartChat() {
     carried.current = null;
     void planFor(statement, statement);
   }, [map, infoRead]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the drawn part's map arrives
-  // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives
+  // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives: again when its first
+  // plan or answer is there, since a short column cannot bring the message up until what is under it has grown it. A later stage's plan
+  // and a result move nothing (ADR-0237 amendment 8)
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
-  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
+  const latest = entries.at(-1);
+  const answered = latest !== undefined && latest.role !== "user" && (latest.role !== "request" || latest.problem !== null || latest.request.stages.some((s) => s.plan));
+  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, answered]);
+  // the loads of a run that another has followed say so: every answer with loads but the last (ADR-0237 amendment 8)
+  const withLoads = entries.filter(givesLoads).map((e) => e.id);
+  const earlier = (id: number) => withLoads.includes(id) && id !== withLoads.at(-1);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
 
   const setAside = (id: number, aside: boolean) =>
@@ -300,6 +316,7 @@ export function PartChat() {
     const updateFlow = (at: number, change: (flow: KindFlow) => KindFlow) => updateFlowAt(at, change, stageN);
     const plan = flow.plan;
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
+    const again = worksAgain(plan, entry?.role === "request" ? entry.request.stages : null, stageN ?? null, live.current.worked), stood = live.current.setup;
     let approved: Awaited<ReturnType<typeof approvePartPlan>>;
     try {
       approved = await approvePartPlan(apiBaseUrl, plan.id, part, live.current.setup, plan.base);
@@ -373,15 +390,17 @@ export function PartChat() {
     }
     // damage on the part, in place of a solve (ADR-0237): the damage as drawn and approved, sent as the server wrote it
     const damageStep = approved.plan.steps.find((s) => s.tool === "damage");
-    if (damageStep) {
-      if (damageStep.state !== "planned") return;
+    // or the one it has, worked again on the plies this plan changed, as the plan said before it was approved (amendment 8)
+    const same = again === "last" && live.current.damaged && changedSince(stood, approved.setup) !== null ? live.current.damaged : null;
+    if (damageStep || same) {
+      if (damageStep && damageStep.state !== "planned") return;
       try {
-        const asked = readDamageAsk(damageStep.damage);
+        const asked = damageStep ? readDamageAsk(damageStep.damage) : same;
         if (!asked) throw new StudioError("The plan does not say where the damage is. Plan it again.");
         const before = live.current.entries.flatMap((e) => (e.id === id && stageN === undefined ? []
           : (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.entries(e.flows).filter(([n]) => e.id !== id || Number(n) !== stageN).map(([, f]) => f) : []))
           .filter((f) => f.stage === "approved").map((f) => f.plan));
-        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }]), entry?.role === "request" ? entry.request.ask : plan.ask);
+        const job = await startDamage(approved.setup, asked, damageSaidIn([...before, { ...approved.plan, ask: `${entry?.role === "request" ? entry.request.ask : ""} ${plan.ask}` }], saidBefore(live.current.runs, approved.setup, live.current.inches)), entry?.role === "request" ? entry.request.ask : plan.ask);
         updateFlow(id, (f) => ({ ...f, damage: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, damageProblem: error instanceof StudioError ? error.message : "The damaged part could not be started. Try again." }));
@@ -436,7 +455,7 @@ export function PartChat() {
         return;
       }
       // a shape stated as a design of the library is named on the model with its sizes (ADR-0215)
-      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }), statedDesign(plan ?? request.stages.find((s) => s.n === n)?.plan));
+      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }), statedDesign(plan ?? request.stages.find((s) => s.n === n)?.plan), request.ask);
       // a drawn file the page could not read leaves no map: the request stays where it is, and the next part starts a new conversation
       window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
     } catch (error) {
@@ -584,7 +603,7 @@ export function PartChat() {
               <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div>
                 <h4>{capital(map.kind.is)}, {map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}</h4>
-                <p>{capital(map.kind.says)}.</p>
+                <p>{inchesFirst(capital(map.kind.says), inches)}.</p>
                 {libraryDesign ? (
                   // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a
                   // proposal until taken, then the part's own named sizes, which a sentence can change
@@ -621,7 +640,7 @@ export function PartChat() {
           ) : <p className="studio-muted" data-testid="part-chat-empty">{stages
             ? "Bring a part as a STEP file, or describe it with its sizes, then tell me what to do with it."
             : "Bring a part as a STEP file, then tell me what to do with it."}</p>}
-          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : e.role === "user"
+          {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} note={earlier(e.id) ? EARLIER_RUN : null} /> : e.role === "user"
             ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="part-chat-answer" data-kind={e.role}>
@@ -631,12 +650,12 @@ export function PartChat() {
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       onRound={(n) => void roundFor(e.id, n)} onChange={(n) => beginChange(e.id, n)} comparing={comparing?.id === e.id ? comparing.n : null}
                       planOf={(stage) => (e.flows[stage.n] ? (
-                        <PartPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                        <PartPlanCard flow={e.flows[stage.n]} earlier={earlier(e.id)} again={worksAgain(e.flows[stage.n].plan, e.request.stages, stage.n, worked)} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
                           onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}
                           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
                       ) : null)} />
                   ) : e.role === "plan" ? (
-                    <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
+                    <PartPlanCard flow={e.flow} earlier={earlier(e.id)} again={worksAgain(e.flow.plan, null, null, worked)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
                   : e.role === "checks" ? (

@@ -202,13 +202,16 @@ export const NO_WORDS: DamageSaid = { reference: null, inches: false };
 /** Whether a sentence gives its sizes or its loads in inches, pounds or psi: "3.5 in hole", "10,000 lb/in", "2 psi", "24\" wide". */
 export const saysInches = (text: string): boolean => /\d\s*(?:in|inch|inches)\b(?!\s+(?:the|a|an|its|this|that|my|our|total|all)\b)|\d\s*["”]|\b(?:lbf?|lbs|pounds?|kips?|psi|ksi)\b/i.test(text);
 
+/** A length in millimetres, centimetres or metres. */
+export const METRIC_LENGTH = /\d\s*(?:mm|cm|m)\b/;
 const METRIC = /\d\s*(?:mm|cm|m|N|kN|MN|kPa|MPa|Pa|bar)\b/;
 const LOADING: ReadonlySet<unknown> = new Set(["force", "point force", "moment", "pressure", "acceleration", "unload"]);
 
 /** How the loads the part holds were written, from the conversation's plans in their order, the last the one being approved: the reference
- * load of the last plan that stated a load, if it stated one, and the units of the last sentence that gave any. */
-export function damageSaidIn(plans: readonly { ask: string; steps: readonly { change: Record<string, unknown> | null }[] }[]): DamageSaid {
-  let out = NO_WORDS;
+ * load of the last plan that stated a load, if it stated one, and the units of the last sentence that gave any. `before` is what holds
+ * where no plan here says: a part opened again has its conversation no more, and its last run still says how it was asked. */
+export function damageSaidIn(plans: readonly { ask: string; steps: readonly { change: Record<string, unknown> | null }[] }[], before: DamageSaid = NO_WORDS): DamageSaid {
+  let out = before;
   for (const plan of plans) {
     if (plan.steps.some((s) => LOADING.has(s.change?.action))) out = { ...out, reference: referenceLoad(plan.steps) };
     if (saysInches(plan.ask)) out = { ...out, inches: true };
@@ -292,12 +295,17 @@ export function damageSaid(ask: PartDamageAsk["damage"], map: PartMap | null, in
 /** What of a setup changed since a damaged part was worked on it, in the page's words, or null when nothing its loads hang on did
  * (amendment 1). A point where a displacement is read moves no load, so it does not count; anything not named here does, as the setup. */
 export function changedSince(before: PartSetup, now: PartSetup): string | null {
-  const materials = (s: PartSetup) => [s.regions.map((r) => r.plies.map((p) => p.material)), s.materials ?? []];
   const layup = (s: PartSetup) => s.regions.map((r) => ({ ...r, plies: r.plies.map(({ material: _material, ...ply }) => ply) }));
   const rest = ({ regions: _regions, materials: _materials, supports: _supports, loads: _loads, criterion: _criterion, probes: _probes, ...others }: PartSetup) => others;
   const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
+  // plies added or taken out of the same materials change the layup and no material
+  const kinds = (r: PartSetup["regions"][number]) => [...new Set(r.plies.map((p) => p.material))].sort();
+  const sameMaterials = same(before.materials ?? [], now.materials ?? []) && before.regions.length === now.regions.length && before.regions.every((r, i) => {
+    const other = now.regions[i];
+    return r.plies.length === other.plies.length ? same(r.plies.map((p) => p.material), other.plies.map((p) => p.material)) : same(kinds(r), kinds(other));
+  });
   const names = [
-    ...(same(materials(before), materials(now)) ? [] : ["material"]), ...(same(layup(before), layup(now)) ? [] : ["layup"]),
+    ...(sameMaterials ? [] : ["material"]), ...(same(layup(before), layup(now)) ? [] : ["layup"]),
     ...(same(before.supports, now.supports) ? [] : ["supports"]), ...(same(before.loads, now.loads) ? [] : ["loads"]),
     ...(same(before.criterion ?? null, now.criterion ?? null) ? [] : ["failure criterion"]), ...(same(rest(before), rest(now)) ? [] : ["setup"])];
   return names.length ? (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`) : null;
@@ -324,6 +332,16 @@ export function apartWords(apart: DamageApart, map: PartMap | null): string {
   return `The damage is left out of this answer: ${across} on ${wall}. What is shown is the part without it. ${ASK_DAMAGED}`;
 }
 
+/** The patch's steps and width with whose they are: one line where both are the engineer's or both our rule's, else the stated one apart. */
+function patchRows(patch: DamagePatch, inches: boolean): [string, string, string, "said" | "rule"][] {
+  const across = `${said(lengthShown(patch.across, inches))} across`, steps = `${patch.steps} ${patch.steps === 1 ? "step" : "steps"}`;
+  const ours = (...names: string[]) => names.some((name) => name in patch.suggested);
+  // a width that follows from the stated length of the steps is no choice of ours, nor is a number of steps that follows from the plies stated for each
+  const width = ours("across", "step_length") ? "rule" as const : "said" as const, count = ours("steps", "plies_per_step") ? "rule" as const : "said" as const;
+  return width === count ? [["patch", "Step patch", `${steps}, ${across}`, width]]
+    : [["patch", "Step patch", across, width], ["patch steps", "Its steps", steps, count]];
+}
+
 /** The damage and its patch as the model tree lists them: the damage approved with the patch once solved, and the damage a waiting plan
  * proposes. */
 export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | null; inches: boolean; note?: string | null } | null, waiting: { asked: PartDamageAsk; inches: boolean } | null, map: PartMap | null): TreeRow[] {
@@ -333,7 +351,7 @@ export function damageTree(held: { asked: PartDamageAsk; result: DamagedPart | n
   const patch = held?.result?.patch;
   return [
     ...(held ? [row("damage", where(held.asked.damage), size(held.asked.damage, held.inches), { detail: held.note ?? null })] : []),
-    ...(patch ? [row("patch", "Step patch", `${patch.steps} ${patch.steps === 1 ? "step" : "steps"}, ${said(lengthShown(patch.across, held!.inches))} across`, { source: Object.keys(patch.suggested).length ? "rule" : "said" })] : []),
+    ...(patch ? patchRows(patch, held!.inches).map(([id, label, value, source]) => row(id, label, value, { source })) : []),
     ...(waiting ? [row("damage proposed", "Proposed", `${damageSaid(waiting.asked.damage, map, waiting.inches)}`, { proposed: true })] : []),
   ];
 }
@@ -436,6 +454,14 @@ export function materialValueLines(result: DamagedPart): string[] {
       ...(strong.length ? [`Strengths, in MPa: ${strong.join(", ")}.${Object.values(m.strengthBasis).some((b) => /\bmean\b/i.test(b)) ? " A mean is not a design allowable." : ""}`] : []),
       ...(m.source ? [`Source: ${m.source}.`] : [])].join(" ")];
   });
+}
+
+/** Beside a state's colours where their top is not the first crack the table gives: the loads leave the supports and the loaded edges out. */
+export const AT_SUPPORT = "The largest strength used is beside a support or a loaded edge, where the stress belongs to how the edge is held in the model. The loads of the table are read away from there.";
+/** Whether a state's colours reach higher than its first crack allows: `lowestRatio` is the field's, at the load the damaged part carries. */
+export function topAtSupport(result: DamagedPart, state: DamagedStateName, lowestRatio: number | null): boolean {
+  const starts = stateOf(result, state)?.starts.factor ?? null, carries = stateOf(result, "damaged")?.carries.factor ?? null;
+  return starts !== null && carries !== null && carries > 0 && lowestRatio !== null && lowestRatio < 0.99 * (starts / carries);
 }
 
 /** The materials whose strengths the answer rests on, said as what they are: the library's own values or the engineer's, not the part's. */
@@ -588,10 +614,11 @@ export function circlePoints(at: readonly number[], normal: readonly number[], d
   });
 }
 
-/** The damage of the last plan still waiting for the engineer's word, as it says it. */
-export function damageWaiting(proposals: readonly Plan[]): { asked: PartDamageAsk; inches: boolean } | null {
+/** The damage of the last plan still waiting for the engineer's word, as it says it; a sentence that gives no size ("work it again") is
+ * said in the unit the part was described in, `inches`. */
+export function damageWaiting(proposals: readonly Plan[], inches = false): { asked: PartDamageAsk; inches: boolean } | null {
   return proposals.flatMap((plan) => plan.steps.flatMap((s) => {
     const asked = s.tool === "damage" ? readDamageAsk(s.damage) : null;
-    return asked ? [{ asked, inches: saysInches(plan.ask) }] : [];
+    return asked ? [{ asked, inches: saysInches(plan.ask) || (inches && !METRIC.test(plan.ask)) }] : [];
   })).at(-1) ?? null;
 }

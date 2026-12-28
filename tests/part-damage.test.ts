@@ -9,7 +9,7 @@ import { partTree } from "../lib/one-tree";
 import { setupMarks } from "../lib/part-links";
 import { bucklingLoadWords } from "../lib/part-page";
 import { displays, markWords, probeLines, readField, scaleOf } from "../lib/part-field";
-import { notReadAgain, readKeptDamage,
+import { notReadAgain, readKeptDamage, topAtSupport,
   apartWords, changedSince,
   circlePoints, damageAnswer, damagedLine, damageRows, damageSaid, damageSaidIn, damageStands, damageTree, damageVerdict, damageWaiting, damageWords, drawnAsk, drawnResult, loadName, loadShown, loadsShown, readsHigh,
   readDamageAsk, readDamagedPart, said, saysInches, stateOf, suggestedRows, type DamagedPart, type DamageSaid, type PartDamageAsk, type PartDamageJob,
@@ -82,6 +82,9 @@ test("the loads are said in the engineer's own units: the sentence's inches and 
   for (const not of ["a 24 mm hole in the middle", "put 2 in the wall", "4 plies in from side A", "clamped at x = 0 in the plan"]) assert.equal(saysInches(not), false, not);
   const follow = readPlanOutput({ ...fixture("planner/part-plan-damage"), ask: "Use 3 steps of 0.25 in", steps: fixture("planner/part-plan-damage").steps.slice(3) });
   assert.deepEqual(damageSaidIn([PROPOSED, follow]), { reference: SAID.reference, inches: true }, "a follow-up keeps the load of the plan before and takes the units it writes");
+  const again = { ask: "Work the damaged panel and its patch again", steps: [{ change: null }] };
+  assert.deepEqual(damageSaidIn([again], IN_POUNDS), IN_POUNDS, "after a reload a sentence with no unit is said as the last run was");
+  assert.equal(damageSaidIn([{ ...again, ask: "Make the patch 300 mm across" }], IN_POUNDS).inches, false);
 });
 
 test("the three states stand side by side, each number the answer's own", () => {
@@ -197,6 +200,23 @@ test("the model tree lists the damage proposed, then the damage held with its pa
   assert.deepEqual(rows(damageTree({ asked, result: SHALLOW, inches: false }, null, MAP)), [["On W1 (Skin panel)", "24 mm across, 4 plies deep", false, "said"], ["Step patch", "4 steps, 60 mm across", false, "rule"]]);
 });
 
+test("the tree says the patch's width is the engineer's where they stated it, and only the steps our rule's", () => {
+  const asked = PANEL.asked as PartDamageAsk, { across: _across, step_length: _length, ...why } = HOLE.patch!.suggested;
+  const rows = (suggested: Record<string, string>) => damageTree({ asked, result: { ...HOLE, patch: { ...HOLE.patch!, suggested } }, inches: false }, null, MAP).slice(1).map((r) => [r.label, r.source]);
+  assert.deepEqual(rows(HOLE.patch!.suggested), [["Step patch", "rule"]], "nothing stated of it");
+  assert.deepEqual(rows(why), [["Step patch", "said"], ["Its steps", "rule"]]);
+  const { steps: _steps, plies_per_step: _per, ...rest } = why;
+  assert.deepEqual(rows(rest), [["Step patch", "said"]], "an adhesive nobody named makes neither size ours");
+});
+
+test("the colours of a state say where their top is only when it is higher than the state's first crack allows", () => {
+  const at = (name: "undamaged" | "damaged") => HOLE.states.find((s) => s.is === name)!.starts.factor! / HOLE.states.find((s) => s.is === "damaged")!.carries.factor!;
+  assert.equal(topAtSupport(HOLE, "undamaged", at("undamaged")), false);
+  assert.equal(topAtSupport(HOLE, "undamaged", at("undamaged") / 1.5), true); // the demo's panel: 112 % at the clamped corner, 74 % at its first crack
+  assert.equal(topAtSupport(HOLE, "damaged", at("damaged")), false);
+  assert.equal(topAtSupport(HOLE, "undamaged", null), false);
+});
+
 test("the damage is drawn where it was stated before anything is solved, and each step's ring once the patch is", () => {
   const asked = PANEL.asked as PartDamageAsk;
   assert.deepEqual(drawnAsk(asked, MAP), { wall: "W1", at: [100, 40, 0], normal: [0, 0, 1], diameter: 24, through: false, circles: [], steps: [] });
@@ -246,7 +266,8 @@ test("what changed since a damaged part was worked is named by what of the setup
   assert.equal(changedSince(HELD, { ...HELD, probes: [{ id: "P1", wall: "W1", at_mm: [1, 2, 0] }] }), null);
   assert.equal(changedSince(HELD, plied({ material: "as4-8552" })), "material");
   assert.equal(changedSince(HELD, plied({ thickness_mm: 0.2 })), "layup");
-  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, r.plies[0]] })) }), "material and layup");
+  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, r.plies[0]] })) }), "layup", "a ply more of the same material is no other material");
+  assert.equal(changedSince(HELD, { ...HELD, regions: HELD.regions.map((r) => ({ ...r, plies: [...r.plies, { ...r.plies[0], material: "as4-8552" }] })) }), "material and layup");
   assert.equal(changedSince(HELD, { ...HELD, supports: [], loads: [] }), "supports and loads");
   assert.equal(changedSince(HELD, { ...HELD, criterion: "tsai_wu" }), "failure criterion");
   assert.equal(changedSince(HELD, { ...HELD, temperature_C: 80 }), "setup", "a value nobody named here still counts");

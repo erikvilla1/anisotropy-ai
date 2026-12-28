@@ -5741,7 +5741,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         else:
             made = next(effect)
             if tool in part_stack.TOOLS:
-                typed.line = part_stack.line(typed, *_around(offer.setup, changes, typed.change), sentence, offer)
+                around = _around(offer.setup, changes, typed.change)
+                typed.line = (part_stack.line(typed, *around, sentence, offer)
+                              + part_stack.damage_words(typed.change, around[0], offer.damaged, damage))
             kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made) + part_stack.gone_words(made), quote=quote, regions=typed.walls,
                               change={**typed.change, "effect": made}))
     for n, step in enumerate(kept, start=1):

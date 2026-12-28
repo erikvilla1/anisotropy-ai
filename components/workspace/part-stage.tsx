@@ -9,7 +9,8 @@ import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resu
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
-import { apartWords, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
+import { inchesFirst } from "@/lib/part-inches";
+import { apartWords, AT_SUPPORT, topAtSupport, damageSaid, damageStands, damageVerdict, damageWaiting, drawnAsk, drawnResult, loadShown, loadsShown, notSince, said as both, stateOf, STATE_WORDS } from "@/lib/part-damage";
 import { changesOf, loadsBefore } from "@/lib/part-changes";
 import { PartChanges } from "./part-changes";
 import { PartReportButton } from "./part-report";
@@ -141,12 +142,13 @@ function useResultField(apiBaseUrl: string, job: string | null, sample: number |
 
 /** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
  * element drawn, their bands and what was left out of them. */
-function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
+function Legend({ map, result, field, atSupport = false }: { map: PartMap; result: PartResult | null; field: PartField | null; atSupport?: boolean }) {
   const tones = roleTones(map);
   if (field) {
     return (
       <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
         <SceneKey />
+        {atSupport ? <div className="cv-legend-note" data-testid="part-field-at-support">{AT_SUPPORT}</div> : null}
         <div className="cv-legend-note">{(field.elements.length / 4).toLocaleString("en-US")} elements</div>
         {leftOutWords(field).map((line) => <div key={line} className="cv-legend-note" data-testid="part-field-left-out">{line}</div>)}
       </div>
@@ -182,7 +184,7 @@ function Legend({ map, result, field }: { map: PartMap; result: PartResult | nul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, runs, damageApart, proposals, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, runs, damageApart, inches, proposals, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -197,7 +199,7 @@ export function PartStage() {
   const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
   // damage on the part (ADR-0237): as a waiting plan says it, drawn before anything is solved; as the run has it; and once solved, the
   // patch or one of the three states, the one picked
-  const waiting = useMemo(() => damageWaiting(proposals), [proposals]);
+  const waiting = useMemo(() => damageWaiting(proposals, inches), [proposals, inches]);
   // an answer worked before the setup changed is no longer the part's: the damage is drawn as one not solved (amendment 1)
   const changed = damageApart?.is === "changed" ? damageApart.what : null;
   const worked = damage?.job.state === "done" && !changed ? damage.job.result : null;
@@ -285,7 +287,7 @@ export function PartStage() {
         <div className="st-view" data-testid="part-card-views">
           <StageTools testId="part-tools">{answered && damage ? <DamageViews result={answered} view={damageShown} onView={(view) => setDamageView({ job: damage.job.job_id, view })} /> : null}<SceneTools /></StageTools>
           <div className="st-key">
-            <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} />
+            <Legend map={map} result={placeSaid || answered ? null : result} field={drawnField} atSupport={!!answered && damageShown !== "patch" && topAtSupport(answered, damageShown, damageField?.used?.lowestRatio ?? null)} />
             {placeSaid ? (
               <p className="cv-legend-note part-ring-note" data-testid="part-damage-note" data-state={placeSaid.state}><span className="part-ring-swatch part-damage-swatch" aria-hidden="true" />
                 {placeSaid.words}{placeSaid.state === "proposed" ? ". Not solved yet: approve the plan if this is the damage." : damage ? `. ${changed && damage.job.state === "done" ? notSince(changed) : damageStands(damage.job)}` : ""}</p>
@@ -309,7 +311,7 @@ export function PartStage() {
           : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} asks stale={applied === design?.job_id ? stale : designedOn !== null && designedOn !== JSON.stringify(setup)} />
           : result ? <CardVerdictLine verdict={partVerdict(result, map, units)} asks stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
-            <span>{capital(map.kind.says)}.</span></p>}
+            <span>{inchesFirst(capital(map.kind.says), inches)}.</span></p>}
         {answered && damage ? <DamageCard result={answered} said={damage.said} before={loadsBefore(changesOf(runs), damage.job.job_id)} />
           : repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
@@ -374,7 +376,8 @@ export function PartStage() {
         ) : (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
             <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} {map.walls.length === 1 ? "wall" : "walls"}: {roles.join(", ")}.</p>
-            {changed ? null : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
+            {changed ? null : placeSaid?.state === "proposed" && runs.length ? <p className="cv-answer-note" data-testid="part-damage-waits">The changed damage is not solved yet: approve the plan to work it.</p>
+              : <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>}
             {/* after a change not solved, or a run that failed, the runs before it stay in reach: their list says what they do not hold */}
             {runs.length ? <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}<PartReportButton /></div> : null}
           </section>

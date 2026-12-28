@@ -8,7 +8,9 @@ import { kindReports, kindViews, PART_RUNS, readyToAnswer, refusalLines, waiting
 import { partPlanAnswer, refusedWords } from "@/lib/part-page";
 import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
 import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, type PartRepairJob } from "@/lib/part-repair";
-import { ASK_DAMAGED, changedSince, damageAnswer, damageRefusedWords, ESTIMATE, NO_WORDS, readsHigh, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
+import { inchesFirst } from "@/lib/part-inches";
+import { EARLIER_RUN } from "@/lib/damage-again";
+import { ASK_DAMAGED, METRIC_LENGTH, saysInches, changedSince, damageAnswer, damageRefusedWords, damageWords, ESTIMATE, NO_WORDS, readsHigh, STATE_WORDS, suggestedRows, type DamageSaid, type PartDamageJob } from "@/lib/part-damage";
 import { beginWith } from "@/lib/conversation";
 import { makeId } from "@/lib/project-store";
 import { keepUnits } from "@/lib/number-format";
@@ -25,8 +27,12 @@ import { usePart } from "./part-context";
  * repair on a wall (amendment 3), or the damaged part (ADR-0237), with the file it holds, follows it stage by stage, reports it with its job as it starts and as it ends,
  * and gives each answer step from the result (a design's from its verifying solve, a repair's from the repair or the part solved for it).
  * A design done is answered here, with Apply and Keep; a repair done, with Open in the repair page. */
-export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
+export function PartPlanCard({ flow, again, earlier = false, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
   flow: KindFlow;
+  /** whether approving it also works the damaged part again (ADR-0237 amendment 8) */
+  again: "last" | "later" | null;
+  /** another run of the damage has followed this plan's */
+  earlier?: boolean;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
@@ -35,7 +41,7 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
    * stage card once every step has ended and been reported, so the request can go on */
   stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
-  const { apiBaseUrl, solve, design, repair, damage, map, check } = usePart();
+  const { apiBaseUrl, solve, design, repair, damage, map, check, inches: writes } = usePart();
   const { plan, stage } = flow;
   const run = plan.steps.find((s) => PART_RUNS.has(s.tool))?.tool ?? null;
 
@@ -124,13 +130,17 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
   const damageDone = flow.damage?.state === "done" && flow.damage.result ? flow.damage : null;
   // a run that did not end done says why once, as the answer under the steps, not again on its step; nor does a design or a repair
   // done, whose answer follows the steps
+  // a size nobody stated again in this sentence is said in the unit the part was described in, inches first (ADR-0237 amendment 8)
+  const inches = saysInches(plan.ask) || (writes && !METRIC_LENGTH.test(plan.ask));
   const shown = views.map((v) => ((v.tool === "solve" && v.state === "failed") || (v.tool === "design" && (v.state === "failed" || (v.state === "done" && designed)))
     || (v.tool === "repair" && (v.state === "failed" || (v.state === "done" && repairDone)))
-    || (v.tool === "damage" && (v.state === "failed" || (v.state === "done" && damageDone))) ? { ...v, note: null } : v));
+    || (v.tool === "damage" && (v.state === "failed" || (v.state === "done" && damageDone))) ? { ...v, note: null } : v)).map((v) => ({ ...v, line: inchesFirst(v.line, inches) }));
+  // the damaged part worked again on the plies this plan changed: a run of the page's own, beside the plan's steps and never reported as one
+  const rerun = run === null && (flow.damage || flow.damageProblem) ? { state: damageDone ? "done" as const : damageRefused || flow.damageProblem ? "failed" as const : "running" as const } : null;
   return (
     <PlanFrame plan={plan} stage={stage} views={shown} problem={flow.problem} blocked={blocked} reasons={reasons.length ? reasons : undefined}
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
-      approveLabel={inStage && run !== "damage" ? "Approve" : run === "solve" ? "Approve and solve" : run === "design" ? "Approve and design" : run === "repair" ? "Approve and repair" : run === "damage" ? "Approve and solve" : "Approve"}
+      approveLabel={inStage && run !== "damage" ? "Approve" : run === "solve" ? "Approve and solve" : run === "design" ? "Approve and design" : run === "repair" ? "Approve and repair" : run === "damage" || again === "last" ? "Approve and solve" : "Approve"}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}>
       {/* a part the solve refused, its sentence as the chat's answer (ADR-0170) */}
       {refused || flow.solveProblem ? (
@@ -151,6 +161,8 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
         </div>
       ) : null}
       {repairDone ? <RepairAnswerBlock job={repairDone} /> : null}
+      {again && stage === "proposed" ? <p className="chat-note" data-testid="part-damage-again">Approving this also works the damaged part again on the changed plies{again === "later" ? ", once every step is done" : ""}: the same damage and patch as last time.</p> : null}
+      {rerun?.state === "running" ? <p className="chat-note" role="status" data-testid="part-damage-again-running">Working the damaged part again on the changed plies. {damageWords(flow.damage!)}.</p> : null}
       {/* what the drawing on the model is for, while the plan waits (ADR-0237): the engineer says it is the damage meant */}
       {run === "damage" && stage === "proposed" ? <p className="chat-note" data-testid="part-damage-confirm">The damage is drawn on the model. Is that the right place and size?
         Nothing is solved until you approve; to change it, say so here.</p> : null}
@@ -159,7 +171,7 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
           <p className="plan-answer-heading"><strong>{damageRefused ? damageRefusedWords(damageRefused) : flow.damageProblem}</strong></p>
         </div>
       ) : null}
-      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} on={flow.left} /> : null}
+      {damageDone ? <DamageAnswerBlock job={damageDone} said={damageSaid} on={flow.left} earlier={earlier} /> : null}
       {flow.withoutDamage && (flow.solve || flow.design || flow.repair) ? <p className="chat-note studio-alert" data-testid="part-damage-without">Without the damage: this run is of the part as undamaged. {ASK_DAMAGED}</p> : null}
       {flow.solve?.state === "done" ? <p className="chat-note" data-testid="plan-run-solve">The results panel shows the solved part, each wall coloured by its strength used.</p> : null}
       {designed ? <DesignAnswerBlock job={designed} choice={flow.choice ?? null} onChoice={(choice) => onFlow((f) => ({ ...f, choice }))} /> : null}
@@ -248,7 +260,7 @@ function RepairAnswerBlock({ job }: { job: PartRepairJob }) {
 /** A damaged part's answer in the chat (ADR-0237), short and plain first: the load it carries with the damage and its share of the
  * undamaged part's, what a step patch gives as an estimate, the three states side by side, what gives first in each, and the patch with
  * why each suggested size was chosen, every one of which can be changed by saying so. */
-function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said: DamageSaid; on: string | null }) {
+function DamageAnswerBlock({ job, said: words, on, earlier }: { job: PartDamageJob; said: DamageSaid; on: string | null; earlier: boolean }) {
   const { map, setup, damageApart } = usePart();
   // `on` is the setup the plan left, which its run was of: once the part's is another, or its shape is, these loads are said to be old
   const changed = useMemo(() => (on === null ? null : changedSince(JSON.parse(on) as PartSetup, setup)), [on, setup]);
@@ -257,7 +269,8 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
   const answer = damageAnswer(result, map, words);
   return (
     <div className="plan-answer part-damage-answer" data-testid="part-damage-answer" data-states={result.states.length}>
-      {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p> : null}
+      {since ? <p className="studio-alert" role="status" data-testid="part-damage-old">Worked before the change of {since}: these are not the loads of the part as it is now.</p>
+        : earlier ? <p className="chat-note" data-testid="part-damage-earlier">{EARLIER_RUN}</p> : null}
       {readsHigh(result) ? <p className="studio-alert" role="status" data-testid="part-damage-high">{keepUnits(readsHigh(result)!)}</p> : null}
       <p className="plan-answer-heading" data-testid="part-damage-heading"><strong>{keepUnits(answer.heading)}.</strong></p>
       {answer.patch ? <p data-testid="part-damage-patch">{keepUnits(answer.patch)}</p> : null}
@@ -281,7 +294,7 @@ function DamageAnswerBlock({ job, said: words, on }: { job: PartDamageJob; said:
         </>
       ) : null}
       <p className="chat-note" data-testid="part-damage-basis">{answer.patch && result.patch ? `${ESTIMATE} ` : ""}{answer.notTheStrength ? `${answer.notTheStrength} ` : ""}{answer.material}</p>
-      {since ? null : <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>}
+      {since || earlier ? null : <p className="chat-note" data-testid="plan-run-damage">The model shows {result.patch ? "the patch, and each state" : "each state"} at the load the damaged part carries.</p>}
     </div>
   );
 }

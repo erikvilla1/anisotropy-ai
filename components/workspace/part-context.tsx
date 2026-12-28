@@ -19,6 +19,8 @@ import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "@/lib/rebuilt-
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 import { changedSince, notReadAgain, type DamageApart, type DamageSaid, type KeptDamage, type PartDamageAsk, type PartDamageJob } from "@/lib/part-damage";
 import { withRun, type DamageRun, type RunRead } from "@/lib/part-changes";
+import { DRAWN_FROM, writtenInInches } from "@/lib/part-inches";
+import { showModel } from "@/lib/work-view";
 import { heldBack, type SizeLimits } from "@/lib/size-limits";
 
 /** How often a solve under way is read again. */
@@ -92,7 +94,10 @@ export type PartState = {
   /** the result the walls are coloured by: the solve's once done, or the verifying solve of a design applied */
   shownResult: PartResult | null;
   /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
-  open(file: File, stated?: StatedDesign | null): Promise<void>;
+  /** `words`: the sentence a drawn part was asked for in, kept as its source (ADR-0237 amendment 8) */
+  open(file: File, stated?: StatedDesign | null, words?: string | null): Promise<void>;
+  /** whether the part's sizes are said in inches first: as the damage it has was, else as the words it was drawn and set up from */
+  inches: boolean;
   /** the library design the model names with its sizes and the description that draws the part, as a request is sent it (ADR-0215),
    * with what the engineer lets change of the sizes once they said (ADR-0224 amendment 1); null when the model names none */
   modelDesign: { id: string; sizes: Record<string, number>; description: Record<string, unknown>; may_change?: SizeLimits } | null;
@@ -234,7 +239,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   /** A file read into the page. `kept` is the model it is opened from again: its setup and sources are taken as they were kept, and
    * nothing new is made on the server. A file brought fresh is kept as a new model once it is read, when the API keeps projects. */
   const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null; damage: KeptDamage | null; runs: DamageRun[];
-    design: ModelDesign | null; drawn: Record<string, unknown> | null } | null, stated: StatedDesign | null = null) => {
+    design: ModelDesign | null; drawn: Record<string, unknown> | null } | null, stated: StatedDesign | null = null, words: string | null = null) => {
     const n = ++opened.current;
     setProblem(null);
     if (!isStepName(next.name)) { setProblem(NOT_A_STEP_NAME); return; }
@@ -300,14 +305,17 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       // held against the design library (ADR-0215): a design that is this part is proposed, never taken for the engineer. A part
       // drawn from the engineer's own words is not held: its description is already the model's
       // a part drawn as a design of the library is the design at the sizes drawn: the model names it, with where each size came from
-      if (stated) { setNamed(stated.design); setSources(stated.sources); }
+      if (stated) setNamed(stated.design);
+      const from: Sources = { ...stated?.sources, ...(words ? { [DRAWN_FROM]: { source: "said" as const, quote: words } } : {}) };
+      setSources(from);
+      if (words) showModel(); // what was asked for is the drawing: the model shows it, with the chat beside it
       if (next.name !== DRAWN_FILE_NAME) {
         void matchPart(apiBaseUrl, found.map).then((proposal) => { if (n === opened.current && proposal) setMatch(proposal); }).catch(() => undefined);
       }
       // kept as a model of its own, with its file: a save that does not go through leaves the page as it was before models were kept
       const id = crypto.randomUUID();
       const library: ModelDesign | null = stated ? { id: stated.design.design, sizes: Object.fromEntries(stated.design.sizes.map((s) => [s.name, s.value])) } : null;
-      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: stated?.sources ?? {}, design: library, drawn: stated?.design.drawn ?? null })
+      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: from, design: library, drawn: stated?.design.drawn ?? null })
         .then(() => keepModelFile(apiBaseUrl, id, next).then(
           () => { if (n === opened.current) { setKeptAs(id); showProject(id); } },
           () => deleteModel(apiBaseUrl, id))) // a model whose file was not kept could not be opened again: it is not left behind
@@ -318,7 +326,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl, follow]);
-  const open = useCallback((next: File, stated: StatedDesign | null = null) => openWith(next, null, stated), [openWith]);
+  const open = useCallback((next: File, stated: StatedDesign | null = null, words: string | null = null) => openWith(next, null, stated, words), [openWith]);
 
   const keptNow = useRef<string | null>(null);
   keptNow.current = keptAs;
@@ -585,6 +593,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   }, []);
   const keepDesign = useCallback((job: PartDesignJob) => setKept(job.job_id), []);
 
+  const inches = useMemo(() => held?.inches ?? writtenInInches(sources), [held, sources]);
   const damagedOn = damage?.setup ?? null;
   const damageApart = useMemo<DamageApart | null>(() => {
     if (damagedOn !== null) { const what = changedSince(JSON.parse(damagedOn) as PartSetup, setup); return what ? { is: "changed", what } : null; }
@@ -617,9 +626,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const value = useMemo<PartState>(() => ({
     apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
-    design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
+    design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, inches, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
     features, featuresRead, designSizes, readFeatures,
-  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, shownResult, open, adopt,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, inches, shownResult, open, adopt,
     startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

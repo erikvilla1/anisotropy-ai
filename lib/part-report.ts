@@ -9,6 +9,7 @@ import {
   capital, changedSince, damageAnswer, ESTIMATE, handLine, lengthShown, materialLine, materialValueLines, nearLine, notSince, outOf, readsHigh, said, stateOf, suggestedRows,
   type DamageAnswer, type DamagedPart, type DamagePatch, type DamageSaid,
 } from "./part-damage";
+import { DRAWN_FROM, inchesFirst } from "./part-inches";
 import { criterionWords, setupRows } from "./part-page";
 import type { Sources } from "./one-tree";
 import type { PartMap, PartSetup } from "./studio-api";
@@ -89,11 +90,11 @@ function alongWords(v: readonly number[]): string | null {
 }
 
 /** The part's own size and where the damage is; the part is said only while it is drawn at the sizes the run was started on. */
-function placeOf(run: DamageRun, result: DamagedPart, map: PartMap | null, sizes: DamageRun["sizes"]): ReportSetupRow[] {
+function placeOf(run: DamageRun, result: DamagedPart, map: PartMap | null, sizes: DamageRun["sizes"], words: string | null): ReportSetupRow[] {
   const same = JSON.stringify(Object.entries(run.sizes ?? {}).sort()) === JSON.stringify(Object.entries(sizes ?? {}).sort());
   const [x, y, z] = result.damage.at_mm.map((v) => shown(v, 4));
   const way = same || !run.sizes ? outOf(map, result.damage.wall, "side_a") : null, out = way && alongWords(way);
-  return [...(map && (same || !run.sizes) ? [{ id: "part", name: "Part", is: capital(map.kind.says), from: "The file" }] : []),
+  return [...(map && (same || !run.sizes) ? [{ id: "part", name: "Part", is: inchesFirst(capital(map.kind.says), run.inches), from: words ? `You: “${words}”` : "The file" }] : []),
     { id: "place", name: "Damage", is: `On ${result.damage.wall}, centred at x ${x}, y ${y}, z ${z} mm in the file's axes`, from: "Your words, listed with the runs" },
     ...(out ? [{ id: "side", name: "Side A", is: `The side of ${result.damage.wall} that faces ${out} in the file's axes`, from: "Our rule: a file names no side" }] : [])];
 }
@@ -136,7 +137,7 @@ export function partReport(given: { runs: readonly RunRead[]; setup: PartSetup; 
   ];
   return {
     run: run.n, title: `Damage and repair of ${given.file?.replace(/\.(step|stp)$/i, "") || "the part"}`, result, said: words, answer: damageAnswer(result, map, words),
-    estimate: stateOf(result, "repaired") ? ESTIMATE : null, high: readsHigh(result), near: nearLine(result, words), hand: handLine(result, words), stands: standsOf(runs, changes, at, setup, sizes), setup: [...placeOf(run, result, map, sizes), ...setupOf(run.setup, setup, sources)],
+    estimate: stateOf(result, "repaired") ? ESTIMATE : null, high: readsHigh(result), near: nearLine(result, words), hand: handLine(result, words), stands: standsOf(runs, changes, at, setup, sizes), setup: [...placeOf(run, result, map, sizes, sources[DRAWN_FROM]?.quote ?? null), ...setupOf(run.setup, setup, sources)],
     rows: ["damage", "patch", "layup", "material", "mesh", "undamaged", "damaged", "repaired", "adhesive"].flatMap((id) => (rows.has(id) ? [{ id, name: id === "repaired" ? `${rows.get(id)!}, if the bond holds` : rows.get(id)! }] : [])), columns,
     runs: runs.map((r, i) => ({ n: r.n, job: r.job, at: r.at, ask: r.ask, seconds: changes[i].seconds, elements: columns[i].values?.mesh ?? null, notes: changes[i].notes, high: changes[i].high, says: changes[i].state === "solved" ? null : changes[i].says })),
     assumed: groups.filter((g) => g.lines.length), notWorked: each((s) => s.result.notWorked), dropped: runs[0].n - 1,
