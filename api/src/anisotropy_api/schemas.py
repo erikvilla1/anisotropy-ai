@@ -1114,7 +1114,8 @@ class LoadProposal(Contract):
     """A load the engineer's words or click hold (ADR-0101): a force along a direction (1 to 3), the total over the region, or a pressure
     on an area; the value as the plate takes it, signed, and as written. `sense` says a force was stated as tension or compression, so
     its direction and sign came from the edge. `distribution` is "sine" for a pressure spread as a double half-sine, the value the one
-    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out."""
+    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out. `working` says how a load per length became the total over its edge
+    (amendment 20); a load given as a total leaves it out."""
 
     region: PlateRegion
     kind: Literal["force", "pressure"]
@@ -1126,6 +1127,7 @@ class LoadProposal(Contract):
     sense: Literal["tension", "compression", "as_signed"] | None
     quote: str
     distribution: Literal["sine"] | None = None
+    working: str | None = None
 
 
 class FactorStated(Contract):
@@ -1399,7 +1401,7 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve", "damage")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
@@ -1463,6 +1465,15 @@ def model_problem(content: dict[str, Any]) -> None:
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
+    damage = model.get("damage")
+    if damage is not None:
+        run = damage.get("run") if isinstance(damage, dict) else None
+        if not (isinstance(damage, dict) and set(damage) == {"asked", "inches", "run"} and isinstance(damage["asked"], dict)
+                and isinstance(damage["inches"], bool) and (run is None or (
+                    isinstance(run, dict) and set(run) == {"job", "setup", "reference"} and isinstance(run["job"], str)
+                    and isinstance(run["setup"], dict) and isinstance(run["reference"], (dict, type(None)))))):
+            raise ValueError("a model's `damage` is the damage its part has: `asked` as the run takes it, whether its sentence was in `inches`, and the "
+                             "`run` that works it (its `job`, the `setup` it was started on and the `reference` load it was asked for, or null), or null (ADR-0237 amendment 2)")
 
 
 class ModelFileInput(Contract):
@@ -3702,6 +3713,35 @@ class RepairSweepAnswer(Contract):
     answer: list[str]
     cautions: list[str]
     check: dict[str, Any] | None = None
+
+
+class RepairSafetyRequest(Contract):
+    """Loads a repair reaches, held against a factor of safety (ADR-0136 amendment 14): each by its name on the page, in one unit, the
+    `factor` as stated, and in the same unit the load `stated` for the repair, null where none is."""
+
+    factor: float
+    stated: float | None = None
+    loads: Annotated[dict[Annotated[str, Field(max_length=40)], float], Field(min_length=1, max_length=24)]
+
+
+class RepairSafetyLoad(Contract):
+    """One load held against the factor: the `load` reached, the one the factor `allows` (its size over the factor) and, beside a load
+    stated, the `margin` of safety with the factor in it and whether the factor is `kept` there."""
+
+    load: float
+    allows: float
+    margin: float | None = None
+    kept: bool | None = None
+
+
+class RepairSafetyAnswer(Contract):
+    """What a factor of safety allows of each load sent, as the engine's `safety_factor.factored` works it."""
+
+    run_id: str | None = None
+    engine_version: str
+    factor: float
+    stated: float | None
+    loads: dict[str, RepairSafetyLoad]
 
 
 class RepairShapeAnswer(Contract):

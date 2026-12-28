@@ -211,6 +211,10 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   const box = chat.getByLabel("Message the wing assistant");
   const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
   const part = page.getByTestId("wing-part");
+  // the verdict beside the model and in the chat says what was checked (ADR-0099 amendment 23)
+  await expect(page.getByTestId("wing-card-checked")).toHaveText(/^Checked: the ply strength of the skins between the spars and the spar webs and the buckling .* Not checked: the skin ahead of and behind the spars, and any other way of failing, /);
+  await expect(await ask("does it hold?")).toContainText("Not checked: the skin ahead of and behind the spars, and any other way of failing, such as the core of the skins in shear, a rib breaking");
+  await expect(await ask("does it fail in peel?")).toContainText("Peel is not checked for this wing"); // neither yes nor no (ADR-0099 amendment 24)
 
   // the founder's question: the spar's ply stress nearest its strength, its steps, the web marked on the model with its numbers
   const spar = ANSWER.report.cases[5].checks["spar plies"];
@@ -642,7 +646,7 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toBeTruthy();
   const previewed = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(previewed.getByTestId("wing-preview-words")).toHaveText(PREVIEW.words);
-  await expect(previewed.getByTestId("wing-preview-basis")).toHaveText("Margins at ultimate load, on B-basis strengths.");
+  await expect(previewed.getByTestId("wing-preview-basis")).toHaveText(/^Margins at ultimate load, on B-basis strengths\. Checked: the ply strength of the skins between the spars, the spar caps and the spar webs /);
   expect(changes.at(-1)?.change).toEqual({ action: "add_plies", part: "spar_caps", angle: 0, count: 2, start: 0, end: 0.4, placement: "beside" });
   const table = previewed.getByTestId("wing-preview-table");
   await expect(table.locator("tbody tr").first()).toContainText("Lowest margin");
@@ -764,4 +768,24 @@ test("the wing workspace names no tool, no machinery and no record, with every p
     return [document.title, main.textContent ?? "", ...attributes, ...hrefs].join("\n");
   });
   expect(bannedIn(words)).toEqual([]);
+});
+
+test("where the newest steps cannot be worked, an answer is said of the wing it was worked from (ADR-0128 amendment 5)", async ({ page }) => {
+  await playWings(page, (body) => ((body.wing?.envelope as Record<string, unknown> | undefined)?.gross_weight === 27000
+    ? { status: 422, body: { detail: "The wing is too heavy to be worked." } } : { status: 200, body: ANSWER }));
+  await page.goto("/workspace/wing");
+  const chat = page.getByTestId("wing-chat"), box = page.getByLabel("Message the wing assistant"), answers = chat.getByTestId("wing-chat-answer");
+  const ask = async (message: string) => { const n = await answers.count(); await box.fill(message); await box.press("Enter"); await expect(answers).toHaveCount(n + 1); return answers.last(); };
+  await expect(page.getByLabel("Gross weight")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  await expect(await ask("What is the lowest margin?")).not.toContainText("The steps have changed since");
+  await page.getByTestId("wing-rail").locator("details").evaluateAll((all) => all.forEach((el) => { (el as HTMLDetailsElement).open = true; }));
+  const weight = page.getByLabel("Gross weight");
+  await weight.fill("27000");
+  await weight.blur();
+  await expect(page.getByText("The wing is too heavy to be worked.").first()).toBeVisible();
+  const said = await ask("What is the lowest margin?");
+  await expect(said).toContainText("The steps have changed since");
+  await expect(said).not.toContainText("27000");
+  await expect(said).not.toContainText("27,000");
 });

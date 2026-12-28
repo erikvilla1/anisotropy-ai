@@ -100,7 +100,7 @@ def _worked(data: dict, path: str, value: float, current: bool, bending: bool = 
     """The joint worked with the value at the path, or the reason it is refused; `answers`, the report's own, until the rows are read (`_read`)."""
     row = {"value": value, "current": current, "refused": None}
     try:
-        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}])), bending=bending)
+        report = joint_report(joint_from_dict(describe_joint(data, [{"path": path, "value": value, "unit": None}], keep=True)), bending=bending)
     except (ValueError, ArithmeticError) as error:
         return {**row, "refused": str(error) or "It gives no solvable joint", "answers": []}
     return {**row, "answers": report["adhesives"], "safety": report.get("safety")}

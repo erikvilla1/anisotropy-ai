@@ -34,6 +34,7 @@ from .scarf_factor import SLOPE_ONE, SLOPE_TO, factor_stated, factor_unmet, fact
 from .scarf_said import COLDER_OR_WARMER, change_sign, pushed
 from .scarf_sides import misplaced, shown_anyway
 from .scarf_unused import numbers_unused, unused_needs, worked_at
+from .units_kept import unit_reason as kept_reason
 from .worked_values import is_working, plain_value, worked_entry, workings_said
 
 SPECIALIST = specialists.load("scarf")
@@ -238,7 +239,7 @@ def _entry(path: str, written: str, unit: str | None, sentence: str, held: float
         return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": named}, None)
     converted, reason = _unit(unit, sentence)
     converted = converted if reason else _spelled(converted, str(kind))
-    reason = reason or _no_unit(number, converted, sentence)
+    reason = reason or _no_unit(number, converted, sentence) or kept_reason(number, converted, sentence, takes=str(kind))
     return (None, f"{path}: {reason}") if reason else ({"path": path, "value": value, "unit": converted}, None)
 
 

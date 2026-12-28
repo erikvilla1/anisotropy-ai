@@ -16,7 +16,7 @@ It adds no value to a plan and changes none."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,7 +64,7 @@ def _measured(unit: str, number: float) -> tuple[str, float]:
         return "stress", number * _FORCE[area[1]] / _LENGTH[area[2] or {"millimet": "mm", "centimet": "cm", "met": "m"}.get(area[3], area[3])] ** 2
     if "/" in named:
         force, _, length = named.partition("/")
-        return ("line", number * _FORCE[force] / _LENGTH[length]) if length in _LENGTH else ("", number)
+        return ("line", number * _FORCE[force] / _LENGTH[length]) if force in _FORCE and length in _LENGTH else ("", number)  # "30 kgf/mm": no unit read here
     for quantity, table in (("length", _LENGTH), ("force", _FORCE), ("stress", _STRESS)):
         if named in table:
             return quantity, number * table[named]
@@ -692,17 +692,32 @@ def _is_said(use: _Use, place: Written, sentence: str) -> bool:
     return use.quantity == place.quantity and _alike(use.value, place.value) or place.quantity == "share" and not use.quantity and _alike(use.bare, place.bare / 100)
 
 
-def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[str, Any]], held: Any = None, factor: float | None = None, tried: str | None = None) -> list[tuple[Written, str]]:
+@dataclass(frozen=True)
+class Counting:
+    """What a kind of joint counts, for `left_over`: whether a number only counts, labels or places something and is no value (`counted`), and whether a value
+    under a path may be the one written at a place (`takes`)."""
+    counted: Callable[[Written], bool]
+    takes: Callable[[str, Written], bool]
+
+
+def _of_bolts(sentence: str, kept: Sequence[dict[str, Any]], held: Any) -> Counting:
+    """A bolted joint's: its plates, as many as it has, and its rows and bolts."""
+    shear = next((str(entry.get("value")).lower() for entry in kept if entry.get("path") == "shear"), str((held or {}).get("shear")).lower())
+    plates = {"single": (1, 2), "double": (1, 2, 3)}.get(shear, (2, 3))  # how many plates there are is no value of a joint, but the number has to be the joint's own
+    return Counting(lambda p: not p.quantity and (p.bare in plates and bool(_PLATES_COUNTED.match(sentence[p.stop:])) or _labelled(sentence, p, plates)),
+                    lambda path, p: path not in ("rows.count", "rows.all.bolts") or not p.quantity and _is_count(sentence, p))
+
+
+def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[str, Any]], held: Any = None, factor: float | None = None, tried: str | None = None,
+              counting: Counting | None = None) -> list[tuple[Written, str]]:
     """What of a message no step uses, each with the server's reason (ADR-0236 amendment 7): no answer says that a load is carried beside any of it. Every number has to be used up,
     by its place, by one value the plan states from it. What the number may mean is not asked, so no list of names is behind it: `NO_FACTOR` is a number that may be
     a factor, `NOT_USED` a value with a unit, `HELD_ALREADY` one the joint holds, which accounts for nothing: the message may give it anew. A factor of safety
     named with no number is left too, unless one is counted (`factor`). `raw`: the entries of the plan's steps as the model wrote them; `kept`: as they stand;
-    `tried`: a factor of safety the model stated on its first try and not on this one."""
+    `tried`: a factor of safety the model stated on its first try and not on this one. `counting`: what the joint counts, a bolted one's where none is given."""
     places, uses = _numbers_said(sentence), _uses(raw, kept)
-    shear = next((str(entry.get("value")).lower() for entry in kept if entry.get("path") == "shear"), str((held or {}).get("shear")).lower())
-    plates = {"single": (1, 2), "double": (1, 2, 3)}.get(shear, (2, 3))  # how many plates there are is no value of a joint, but the number has to be the joint's own
-    places = [p for p in places if p.quantity or p.bare not in plates or not _PLATES_COUNTED.match(sentence[p.stop:])]
-    places = [p for p in places if p.quantity or not _labelled(sentence, p, plates)]
+    bolted, counting = counting is None, counting or _of_bolts(sentence, kept, held)
+    places = [p for p in places if not counting.counted(p)]
     after = {w.start: sentence[w.stop:] for w in places}
     placed: dict[int, _Use] = {}
 
@@ -716,8 +731,7 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
 
     def take(match) -> None:
         for place in places:
-            counts = not place.quantity and _is_count(sentence, place)
-            if place.start not in placed and (use := next((u for u in uses if not u.places and (counts or u.worked or u.path not in ("rows.count", "rows.all.bolts")) and match(u, place) and not shares(u, place)), None)):
+            if place.start not in placed and (use := next((u for u in uses if not u.places and (u.worked or counting.takes(u.path, place)) and match(u, place) and not shares(u, place)), None)):
                 use.places.append(place)
                 placed[place.start] = use
 
@@ -781,11 +795,12 @@ def left_over(sentence: str, raw: Sequence[dict[str, Any]], kept: Sequence[dict[
         if factor is not None and (_NAMED.search(part[0]) or re.search(r"\bsafety\b", part[0], re.I) or factor == 1):
             continue
         out.append((Written(part.start() + m.start(), part.start() + m.end(), "", 0.0, 0.0), NO_FACTOR))
-    for m in _strengths_whole(sentence, places, placed, kept, held):  # said once where its part is said already
+    # a bonded joint has steps, a taper and halves of its own, which `joint_words` reads: these two are a bolted joint's words
+    for m in _strengths_whole(sentence, places, placed, kept, held) if bolted else []:  # said once where its part is said already
         part = next((p for p in _PARTS.finditer(sentence) if p.start() <= m.start < p.end()), None)
         if not any(o.start == m.start or part and not m.quantity and part.start() <= o.start < part.end() for o, _ in out):
             out.append((Written(m.start, m.stop, "", m.value, m.bare), NOT_USED))
-    for m in _NEVER_WORKED.finditer(sentence):  # said once where its part is said already
+    for m in _NEVER_WORKED.finditer(sentence) if bolted else []:  # said once where its part is said already
         part = next((p for p in _PARTS.finditer(sentence) if p.start() <= m.start() < p.end()), m)
         breaks = [b for b in _CLAUSE.finditer(sentence, part.start(), part.end())]
         clause = sentence[max((b.end() for b in breaks if b.end() <= m.start()), default=part.start()):min((b.start() for b in breaks if b.start() >= m.end()), default=part.end())]
@@ -992,4 +1007,11 @@ def said_left(sentence: str, left: list[tuple[Written, str]], listed: Iterable[s
     return out
 
 
-__all__ = ["HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_written", "left_over", "misread", "not_worked", "rim_open", "said_left", "sets_a_factor", "written_in"]
+def factor_tried(raw: Any) -> str | None:
+    """The factor of safety a plan states, as the model wrote it, whether or not the plan stands."""
+    steps = raw.get("steps") if isinstance(raw, dict) else None
+    entries = [entry for step in steps or [] if isinstance(step, dict) for entry in ((step.get("args") or step).get("stated") or []) if isinstance(entry, dict) and entry.get("path") == "safety.factor"] if isinstance(steps, list) else []
+    return next((f"{entry.get('value')} {entry.get('unit') or ''}".strip() for entry in entries if str(entry.get("value") or "").strip() not in ("", "1")), None)
+
+
+__all__ = ["Counting", "HELD_ALREADY", "NOT_USED", "NO_FACTOR", "PUSH_ASKED", "SIDE_ASKED", "factor_tried", "factor_written", "factored_values", "left_over", "named_factors", "misread", "not_worked", "rim_open", "said_left", "sets_a_factor", "written_in"]

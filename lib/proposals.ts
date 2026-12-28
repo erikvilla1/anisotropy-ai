@@ -196,6 +196,9 @@ export function plateOffer(form: StudioForm, lists: PlateLists, here: string[]):
     held: own(lists.supports.map((s) => s.region)), loaded: own(lists.loads.map((l) => l.region)) };
 }
 
+/** Whether a refused proposal is a load on the plate, by the key the API gives it ("load on Edge-Right"): never folded away on the card. */
+export const isPlateLoad = (key: string): boolean => /^load\b/.test(key);
+
 /** One line of the card per support and load kept (the card's own shape): what it does in the plate's words, and the words it came from. */
 export type PlateLine = { id: string; label: string; value: string; unit: string; note?: string; quote: string };
 export function plateLines(answer: Pick<ProposalAnswer, "supports" | "loads">): PlateLine[] {
@@ -205,7 +208,7 @@ export function plateLines(answer: Pick<ProposalAnswer, "supports" | "loads">): 
   return [
     ...answer.supports.map((s, i) => ({ id: `support:${i}`, label: `Hold ${s.region}`, value: s.dofs.map(dof).join(", "), unit: "", quote: s.quote })),
     ...answer.loads.map((l, i) => {
-      const notes = [written(l.written_value, l.written_unit, l.value, l.unit),
+      const notes = [l.working ?? written(l.written_value, l.written_unit, l.value, l.unit),
         l.kind === "pressure" && l.distribution === "sine" ? `the value${SINE_WORDS.replace(/its/g, "the area's")}` : null,
         l.kind === "pressure" ? "positive presses down on the plate" : l.sense === "tension" ? "tension: pulling outward from the edge"
           : l.sense === "compression" ? "compression: pushing in at the edge" : null].filter((n): n is string => n !== null);

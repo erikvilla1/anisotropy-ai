@@ -350,11 +350,11 @@ test("a question of this joint, or one that states its own values back, is answe
 });
 
 test("the page's answer is the refusal where it is given the joint, and the case is named with what was worked", () => {
-  const answer = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint);
+  const answer = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", false, LAP.joint);
   assert.equal(answer.heading, "This result is for an overlap of 32 mm");
   assert.equal(answer.lines[0], "Nothing here is worked for an overlap of 64 mm, so no number on the page answers that.");
-  assert.equal(jointAnswer("limit", LAP.report, "What is the elastic limit load with six steps?", LAP.joint).heading, "This result is for 4 steps");
-  assert.match(jointAnswer("peak", LAP.report, "What is the peak shear stress?", LAP.joint).heading, /^22\.66 MPa/);
+  assert.equal(jointAnswer("limit", LAP.report, "What is the elastic limit load with six steps?", false, LAP.joint).heading, "This result is for 4 steps");
+  assert.match(jointAnswer("peak", LAP.report, "What is the peak shear stress?", false, LAP.joint).heading, /^22\.66 MPa/);
 });
 
 test("a double lap and a doubler know their own kind", () => {
@@ -373,9 +373,9 @@ test("a plan that only answers is held to the message; one that changes the join
 });
 
 test("every answer read from the result says which joint was solved; a refusal and what is left out say nothing of it", () => {
-  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", LAP.joint);
+  const line = "Solved for: a single lap of 4 steps, overlap 32 mm, bondline 0.15 mm, load 250 N/mm.", answer = jointAnswer("limit", LAP.report, "What is the elastic limit load?", false, LAP.joint);
   assert.equal(withSolved(answer, LAP.joint).lines.at(-1), line);
-  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", LAP.joint);
+  const refused = jointAnswer("peak", LAP.report, "What is the peak shear stress if the overlap is 64 mm?", false, LAP.joint), outside = jointAnswer("outside", LAP.report, "What is the peel stress?", false, LAP.joint);
   assert.equal(withSolved(refused, LAP.joint), refused);
   assert.equal(withSolved(outside, LAP.joint), outside);
   assert.equal(withSolved(answer, undefined), answer);
@@ -534,13 +534,13 @@ const BENT_HERE = [
   "What is the peel stress for the single lap?",
 ];
 test("the peel and the bending of another joint are not answered from the one worked, and those of the one worked are", () => {
-  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint);
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, false, BENT.joint);
   for (const question of BENT_ELSEWHERE) { const found = ask(question); assert.equal(found.kind, "help", question); assert.doesNotMatch(`${found.heading} ${found.lines.join(" ")}`, /66\.63|317\.3|318\.2|298\.7|54\.1/, question); }
   for (const question of BENT_HERE) assert.equal(ask(question).kind, "answer", question);
 });
 
 test("what a bent lap leaves out, and a part's own stress, give no length or stress of it for another size", () => {
-  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, BENT.joint).kind;
+  const ask = (question: string) => jointAnswer(jointQuestion(question), BENT.report, question, false, BENT.joint).kind;
   for (const question of ["What assumptions does it make if the overlap is 50 mm?", "What is the peak tensile stress in the upper adherend if the overlap is 50 mm?"]) assert.equal(ask(question), "help", question);
   for (const question of ["What does it leave out?", "Is fatigue included?", "What are its limitations?", "What is the largest tensile stress in the lower plate?"]) assert.equal(ask(question), "answer", question);
 });
@@ -558,12 +558,12 @@ test("a stress, a peel, a strain or a force asked for at a multiple of the load 
   const asked = [["peak", "what is the peak shear at twice the load?"], ["outside", "what is the largest peel at twice the load?"], ["yielded", "how much has yielded at 3 times the load?"], ["yielded", "what is the largest shear strain at 3 times the load?"],
     ["stations", "what is the shear stress at every station at twice the load?"], ["forces", "what force does each plate carry at twice the load?"]] as const;
   for (const [asks, question] of asked) for (const kind of new Set([asks, jointQuestion(question)])) {
-    const said = jointAnswer(kind, report, question, joint);
+    const said = jointAnswer(kind, report, question, false, joint);
     const lines = [said.heading, ...said.lines].join(" ");
     assert.equal(said.kind, "help", `${question}: ${said.heading}`);
     assert.doesNotMatch(lines, /19\.82|44\.75|0\.0248|Nothing has yielded/, question);
   }
-  assert.match(jointAnswer("peak", report, "what is the peak shear?", joint).heading, /^19\.82 MPa/);
+  assert.match(jointAnswer("peak", report, "what is the peak shear?", false, joint).heading, /^19\.82 MPa/);
 });
 
 /** The bending or the peel asked to be counted: whether it holds, then a load beside the question it is without that, then what stays as it was, then other joints. */
@@ -730,7 +730,7 @@ const COUNTED_ELSEWHERE = [
 ];
 test("the bending asked to be counted is answered with the loads that have it in them, and with no load where the result has none", () => {
   const lap = held;
-  const ask = (at: { joint: JointTable; report: JointReport }, question: string, asks = jointQuestion(question)) => jointAnswer(asks, at.report, question, at.joint);
+  const ask = (at: { joint: JointTable; report: JointReport }, question: string, asks = jointQuestion(question)) => jointAnswer(asks, at.report, question, false, at.joint);
   for (const at of [BENT, lap("lap-bends-peel")]) {
     for (const question of COUNTED_HOLDS) assert.deepEqual(ask(at, question), ask(at, "Will the joint fail?"), question);
     for (const [question, plain] of COUNTED_LOADS) { assert.equal(ask(at, plain).kind, "answer", plain); assert.deepEqual(ask(at, question), ask(at, plain), question); }
@@ -745,4 +745,10 @@ test("the bending asked to be counted is answered with the loads that have it in
   for (const question of NOT_TAKEN) { const said = ask(lap("lap-bends-holds"), question); assert.ok(said.kind === "help" || !["limit", "failure", "breaks"].includes(said.asks ?? ""), question); }
   for (const name of ["double-lap", "double-lap-breaks", "example-breaks", "lap-unlike", "double-strap", "example-two-breaks"]) for (const question of [...COUNTED_HOLDS, ...COUNTED_LOADS.map(([q]) => q)])
     for (const asks of [jointQuestion(question), "limit", "failure", "breaks", "whole"] as const) { const said = ask(lap(name), question, asks); assert.ok(said.kind === "help" || said.asks === "outside", `${name}, ${asks}: ${question}`); }
+});
+
+// ADR-0184 amendment 62: a part of another joint, said without "the"
+test("a value asked for weaker, thicker or stronger parts gets no number of the joint worked, and the joint's own weaker part does", () => {
+  for (const question of [ "What is the peak shear stress for weaker adherends?", "What is the peak shear stress for stronger adherends?", "What is the peak shear stress for stiffer adherends?", "What is the peak shear stress for softer glue?", "What is the peak shear stress for thicker plates?", "What is the peak shear stress for thinner plates?", "What is the peak shear stress in weaker glue?", "What is the peak shear stress in thicker glue?", "What is the peak shear stress in thinner bondlines?", "What is the peak shear stress in longer overlaps?", "What is the peak shear stress of weaker joints?", "What is the peak shear stress of a weaker joint?", "What is the peak shear stress for shorter overlaps?", "What is the peak shear stress for wider joints?", "What is the peak shear stress between weaker adherends?", "What is the peak shear stress between thicker plates?", "What is the peak shear stress on weaker adherends?", "What is the peak shear stress at longer laps?", "What is the peak shear stress for weak adherends?", "What is the peak shear stress for thick plates?", "What is the peak shear stress for thin skins?", "What is the peak shear stress for strong glue?", "What is the peak shear stress for slightly weaker adherends?", "What is the peak shear stress for much thicker plates?", "What is the peak shear stress for some weaker adherends?", "What is the elastic limit load for weaker adherends?", "What is the elastic limit load for stronger glue?", "What is the elastic limit load for longer overlaps?", "What is the elastic limit load for thicker adherends?", "What is the elastic limit load of weaker joints?", "What is the elastic limit load with weaker adherends?", "How much load is carried for weaker plates?", "Where is the peak shear stress for weaker adherends?", "Which step is worked hardest for thicker plates?", "Which step carries the most load for weaker adherends?", "What is the average shear stress for longer laps?", "What is the average shear stress for weaker laminates?", "What margin is left for weaker adherends?", "What is the shear at the end for thinner laminates?", "Peak shear for weaker adherends", "What is the peak shear stress with thin adherends?", "What is the peak shear stress with weak adherends?", "What is the peak shear stress for short overlaps?", "Weaker adherends: what is the peak shear?" ]) assert.ok(said(question), question);
+  for (const question of [ "What is the peak shear stress in the weaker adherend?", "What is the peak shear stress for the weaker side?", "Which adherend is weaker?", "Is the bond weaker than the plates?", "Is the glue stronger than the adherends?", "Is the adhesive weaker than the laminates?", "What is the elastic limit load for this joint?", "What is the elastic limit load for the weaker adherend?", "What is the peak shear stress in the glue?", "What is the peak shear stress for the whole joint?", "What is the peak shear stress for each step?", "What is the peak shear stress for every step?", "Where is the peak shear stress for this joint?", "Which end of the bond is worked hardest?", "Which step is worked hardest?", "What is the average shear stress for the bond?", "What is the average shear stress in the overlap?", "How much load does each step carry?", "What is the peak shear stress for my adherends?", "What is the peak shear stress for these adherends?", "What is the peak shear stress for both adherends?", "What is the peak shear stress between the adherends?", "What is the shear at the thin end?", "What is the shear at the thick end?", "Does the joint fail in the weaker adherend first?", "Does it fail in the glue or in the plates?", "Is it the glue or the adherend that is weaker?", "What is the elastic limit load of the joint?", "How does the peak shear stress in this joint compare to other joints?", "Is this shear typical of good joints?", "What is the force in thin adherend?", "Why is the shear higher at the ends of the overlap?", "What is the peak shear stress in both plates?" ]) assert.equal(said(question), null, question);
 });

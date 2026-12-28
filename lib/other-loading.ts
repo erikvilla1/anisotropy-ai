@@ -7,7 +7,7 @@
 type Kind = { name: string; own: string[]; mode: boolean; said: RegExp };
 const OF_A_STRESS = String.raw`(?!\s+(?:stress|strain|strength|modul|allowable|limit|side|face|half|surface|zone|region|pl(?:y|ies)\b|layer|fail|crack|mode|index|direction|component))`;
 const KINDS: Kind[] = [
-  { name: "compression", own: ["compression"], mode: true, said: new RegExp(String.raw`\b(?:compression|compressive)\b${OF_A_STRESS}|\bcompress(?:ed|ing)?\b|\bsque+z(?:ed?|ing)\b|\bcrush(?:ed|ing)?\b`, "i") },
+  { name: "compression", own: ["compression"], mode: true, said: new RegExp(String.raw`\b(?:compression|compressive)\b${OF_A_STRESS}|\bcompress(?:ed|ing)?\b|\bsque+z(?:ed?|ing)\b|\bsquash(?:ed|ing)?\b|\bcrush(?:ed|ing)?\b`, "i") },
   // the nose of a bending test is pushed; "push the load to 30 kN" and "push it to 30 kN" raise the load
   { name: "compression", own: ["compression", "bending"], mode: false, said: /\bpush(?:ed|es|ing)?\b(?!\s+(?:(?:the|that|its)\s+(?:load|force|pull|limit)|(?:it\s+)?(?:up\s+)?to\b))/i },
   { name: "tension", own: ["tension"], mode: true, said: new RegExp(String.raw`\b(?:tension|tensile)\b${OF_A_STRESS}`, "i") },
@@ -19,7 +19,7 @@ const KINDS: Kind[] = [
   { name: "a repeated load", own: [], mode: false, said: /\bfatigue\b|\bcyclic\w*\b|\bcycl(?:es?|ed|ing)\b|\brepeated(?:ly)?\b|\bvibrat\w*\b/i },
   { name: "a pressure", own: [], mode: false, said: /\bpressur(?:e|es|ised|ized)\b/i },
   { name: "buckling", own: [], mode: false, said: /\bbuckl(?:es?|ed|ing)\b/i },
-  { name: "a load across it", own: [], mode: false, said: /\bsideways\b|\bside\s+loads?\b|\b(?:pull|load|stretch|push|hold|surviv|strong)\w*\s+(?:it\s+)?(?:enough\s+)?(?:across|transverse(?:ly)?)\b|\btransverse\s+(?:load|pull|tension|compression)\b(?!\s+(?:stress|strain|strength|fail|crack))|\bout[\s-]of[\s-]plane\s+(?:load|force|pull)/i },
+  { name: "a load across it", own: [], mode: false, said: /\bsideways\b|\bside\s+loads?\b|\b(?:pull|load|stretch|push|hold|surviv|strong)\w*\s+(?:it\s+)?(?:enough\s+)?(?:across(?!\s+(?:the\s+)?(?:top|bottom|left|right|upper|lower|(?:its\s+)?(?:whole|full))\b)|transverse(?:ly)?)\b|\b(?:hold|surviv|strong)\w*\s+(?:enough\s+)?in\s+the\s+transverse\s+direction\b|\btransverse\s+(?:load|pull|tension|compression)\b(?!\s+(?:stress|strain|strength|fail|crack))|\bout[\s-]of[\s-]plane\s+(?:load|force|pull)/i },
 ];
 /** The loadings the coupon page has no run for. */
 const NO_RUN = new Set(KINDS.filter((kind) => !kind.own.length).map((kind) => kind.name));
@@ -36,19 +36,23 @@ const OF_A_VALUE = /\b(?:stress(?:es)?|strains?|ind(?:ex|ices))\b/i;
 /** The words of a setup or of a test, not of what this result bears. */
 const OF_A_SETUP = /\b(?:to|and|i|we|you)\s+(?:run|solve|test|model|set\s+up)\b|\ba\s+(?:good|better|valid|suitable)\s+(?:test|check|choice|way)\b|\bsetup\b/i;
 
-/** Ways a ply fails in its own plane named together: "does it fail in tension or shear?" asks of each as "in shear" does. */
-const PAIRED = /\bin\s+(?:either\s+)?(?:tension|compression|shear)\s+or\s+$/i;
+/** Ways a ply fails in its own plane named together: "does it fail in tension, compression or shear?" asks of each as "in shear" does. */
+const PAIRED = /\bin\s+(?:either\s+)?(?:(?:tension|compression|shear)(?:\s*,\s*(?:or\s+)?|\s+or\s+))+$/i;
+/** "What load does the bottom edge carry in x?", "does the support push in x?", "why does it carry load in x?": a reaction of the case solved. */
+const OF_A_REACTION = /\b(?:edges?|clamps?|supports?|grips?|fixtures?|held\s+ends?)\s+(?:(?:also|still|then|to)\s+)?(?:carr(?:y|ies)|push(?:es)?|pulls?|press(?:es)?|takes?|reacts?)\b|\b(?:what|how\s+much)\s+(?:load|force)\s+(?:does|do|will)\s+the\s+(?:\w+\s+)?(?:edge|clamp|support|grip|fixture)s?\s+(?:hold|bear|resist)\b|^\s*why\s+(?:does|do)\s+(?:it|this|the\s+plate)\s+carry\b/i;
+const CASE_NAMED = /\b(?:if|when|while|once|under|with|during|after)\b/i;
+const ofAReaction = (text: string): boolean => OF_A_REACTION.test(text) && !CASE_NAMED.test(text);
 /** "Does it hold without the bending?", "does it hold with bending excluded?": the case solved, where the result holds none of it. Read only
  * where it is the whole question, so that no other case beside it is lost; "without bending" may ask whether it bends, and is not read. */
 const LEFT_OUT = /^\s*(?:(?:and|so|but|then)\s+)?(?:does|do|will|would|is|can|could)\s+(?:it|this|that|the\s+\w+)\s+(?:still\s+)?(?:hold|fail|break|survive|(?:be\s+)?(?:safe|ok|okay|fine|strong\s+enough))\s+(?:without\s+the\s+(bending|compression|tension)|with\s+(?:the\s+)?(bending|compression|tension)\s+(?:excluded|ignored|left\s+out|taken\s+out))\s*[?.!]*\s*$/i;
 /** Whether a question is only of the loading solved, with one the result holds none of left out. */
-export const leavesOut = (text: string, own: string, flat: boolean): boolean => { const said = LEFT_OUT.exec(text), name = (said?.[1] ?? said?.[2])?.toLowerCase(); return !!name && name !== own && outOfIt(name, own, flat); };
-/** The loading a question names that the result was not solved in, or null: `own` is the result's ("tension", "bending"). `flat` says its
- * laminate is symmetric, so that a pull or a push along it bends nothing. */
-export function otherLoading(text: string, own: string, flat = false): string | null {
-  if (OF_A_SETUP.test(text) || leavesOut(text, own, flat)) return null;
+export const leavesOut = (text: string, own: readonly string[], flat: boolean): boolean => { const said = LEFT_OUT.exec(text), name = (said?.[1] ?? said?.[2])?.toLowerCase(); return !!name && !own.includes(name) && outOfIt(name, own, flat); };
+/** The loading a question names that the result was not solved in, or null: `own` are the result's: a coupon's one ("tension", "bending"),
+ * or each a plate holds. `flat` says its laminate is symmetric, so that a pull or a push along it bends nothing. */
+export function otherLoading(text: string, own: readonly string[], flat = false): string | null {
+  if (ofAReaction(text) || OF_A_SETUP.test(text) || leavesOut(text, own, flat)) return null;
   for (const kind of KINDS) {
-    const said = kind.own.includes(own) ? null : kind.said.exec(text);
+    const said = own.includes(kind.name) || kind.own.some((name) => own.includes(name)) ? null : kind.said.exec(text);
     if (!said) continue;
     const before = text.slice(0, said.index), under = /\b(?:under|if|when|while|once|with|during|after)\s+(?:[\w-]+\s+){0,3}$/i.test(before);
     if (kind.name === "buckling") return kind.name;
@@ -63,10 +67,31 @@ export function otherLoading(text: string, own: string, flat = false): string | 
 }
 
 /** A loading a pull or a push along a symmetric laminate holds nothing of: bending, and the other of the two. */
-const outOfIt = (name: string, own: string, flat: boolean): boolean => flat && (own === "tension" || own === "compression") && (name === "bending" || name === "tension" || name === "compression");
+const outOfIt = (name: string, own: readonly string[], flat: boolean): boolean => flat && own.length === 1 && (own[0] === "tension" || own[0] === "compression") && (name === "bending" || name === "tension" || name === "compression");
 
-/** What is said of a loading named that no run of the coupon page is of; null where each has one. */
-export function noRunLine(named: readonly string[]): string | null {
+/** The load turned round, or along another axis than the one load a plate was solved with: "does it hold if I pull it along x?" beside a pull
+ * along y. A direction is the load's only where it stands right behind the pulling or the load: a support, a size, a movement or a reaction
+ * "in x" names no load, and neither does "no load along x". */
+const LOADED = String.raw`(?:\b(?:(?:pull|push|stretch|press|squeez|compress|carr)\w*|loaded|loading|load(?=\s+(?:it|this|the)\b))(?<!\b(?:no|not|nothing)\s+\w+)|\b(?:holds?|bears?)|\b(?:with|under|if|when|once|by|for|reverse|at|times|half|twice)\s+(?:(?:a|an|the|this|that|its|same)\s+)*(?:loads?|pull|force|pressure))`;
+const BETWEEN = String.raw`(?:\s+(?:it|this|that|the\s+(?:plate|part|coupon|panel|laminate|model|load|force|pull)|is|was|were|goes|acts|acting|applied|carried|only|instead|with|to|at|by|of|a|load|force|pull|times|twice|half|\d[\d.,]*(?:\s*[kM]?N\b)?))*`;
+const TURNED = new RegExp(String.raw`\b(?:load|loading|pull|push|force|pressure|it)\s+(?:is\s+|was\s+|were\s+|gets?\s+)?reversed\b|\brevers(?:e|ed|ing)\s+(?:(?:the|this|that|a)\s+)?(?:load|loading|pull|push|force|pressure|direction)\b|${LOADED}${BETWEEN}\s+(?:(?:in|from)\s+)?(?:the\s+)?(?:other\s+way|opposite\s+(?:way|direction|sense))\b`, "i");
+const ALONG = new RegExp(String.raw`${LOADED}${BETWEEN}\s+(?:along|in)\s+(?:the\s+)?([-+−]?[xyz])\b(?!\s*=)((?:[\s-]+direction)?(?:\s*(?:,|and|or|then)\s*(?:(?:along|in)\s+)?(?:the\s+)?[-+−]?[xyz]\b)*)`, "gi");
+export function otherDirection(text: string, axis: "x" | "y" | "z" | null, sign: 1 | -1 | 0 = 0): string | null {
+  if (ofAReaction(text) || OF_A_SETUP.test(text) || OF_A_VALUE.test(text) || OF_A_PLACE.test(text) || !(HOLDS.test(text) || FAILS.test(text) || WHOLE.test(text))) return null;
+  if (TURNED.test(text)) return "the load the other way";
+  const said = [...text.matchAll(ALONG)].flatMap((found) => [found[1], ...(found[2].replace(/direction/gi, "").match(/[-+−]?\b[xyz]\b/gi) ?? [])]).map((written) => written.toLowerCase().replace("−", "-"));
+  // the other axis, or its own with the other sign where one is written
+  const other = axis && said.find((written) => !written.endsWith(axis) || (sign !== 0 && written.length > 1 && (written[0] === "-") !== (sign < 0)));
+  return other ? `a load along ${other.replace("+", "")}` : null;
+}
+
+/** What is said of a loading named that no run of the page is of; null where each has one. A plate is loaded as the engineer sets it. */
+const NO_PLATE_RUN = new Set(["torsion", "an impact", "a repeated load", "buckling"]);
+export function noRunLine(named: readonly string[], plate = false): string | null {
+  if (plate) {
+    const none = named.filter((name) => NO_PLATE_RUN.has(name));
+    return none.length ? `A plate is solved here once and slowly, for the supports and loads set on it: there is no run for ${none.join(" or ")}.` : null;
+  }
   const none = named.filter((name) => NO_RUN.has(name));
   return none.length ? `The coupon page runs tension, compression, in-plane shear and bending, once and slowly: it has no run for ${none.join(" or ")}.` : null;
 }

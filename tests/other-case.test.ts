@@ -14,7 +14,7 @@ import { talk, type Question } from "./assistant-questions/harness";
 // amendment 18). The coupon: IM7/8552 [45/0/-45/90]s, 25 mm wide, pulled 1 mm, 16,220 N.
 const form = { ...exampleForm("2026-11-26"), library: "im7-8552" };
 const solved: SolvedCase = { sizes: { width: 25, length: 250, tab_length: 56, ply_thickness: 0.1829, thickness: 1.463, element_size: 2.5 }, angles: [45, 0, -45, 90, 90, -45, 0, 45],
-  loads: [{ dimension: "length", base: 1 }, { dimension: "force", base: 16220 }] };
+  loads: [{ dimension: "length", base: 1 }, { dimension: "force", base: 16220 }], material: "IM7 / 8552", loading: "tension" };
 const OTHER = `What is the largest stress if the width is 30 mm?
 What is the largest stress with a width of 15 mm?
 With a 15 mm width, what is the largest stress?
@@ -432,7 +432,7 @@ test("a past run or an imported model is compared with its own width, length, ta
     ["studio-bending", ["a 48 mm span"], ["a 60 mm span"]],
     ["studio-import", ["a width of 25 mm", "a 0.8 mm pull"], ["a width of 40 mm", "T300/5208"]], // it names no material, so none is known to be its own
   ] as [string, string[], string[]][]) {
-    const held = solvedCase(stored(name), {}, true);
+    const held = solvedCase(stored(name));
     for (const words of same) assert.equal(otherCase(`largest stress with ${words}`, elsewhere, held), null, `${name}: ${words}`);
     for (const words of other) assert.notEqual(otherCase(`largest stress with ${words}`, elsewhere, held), null, `${name}: ${words}`);
   }
@@ -451,10 +451,10 @@ test("a level in words is guarded as the same level in figures (ADR-0099 amendme
 
 // Another kind of loading than the result's own, and a level said in more ways (ADR-0099 amendment 20). Written by the rule's author
 const OTHER_LOADINGS: Record<string, string[]> = {
-  tension: ["Does it hold in compression?", "Would it survive in bending?", "Is it safe in shear?", "Does it hold under torsion?", "Will it hold when twisted?", "Does it survive an impact?", "Will it survive a cyclic load?",
-    "Does it buckle?", "Is it ok under pressure?", "Does it hold sideways?", "Does it hold if pulled across its width?", "What about compression, does it hold?", "Can it take the same load in compression?", "Does it fail at 16 kN in compression?",
+  tension: ["Does it hold in compression?", "Would it survive in bending?", "Is it safe in shear?", "Does it hold under torsion?", "Will it hold when twisted?", 
+    "Is it ok under pressure?", "Does it hold sideways?", "Does it hold if pulled across its width?", "What about compression, does it hold?", "Can it take the same load in compression?", "Does it fail at 16 kN in compression?",
     "Which ply fails first in bending?", "Which ply fails first under compression?", "Does it hold if I push it?", "What is the safety factor in compression?", "How strong is it in compression?", "Does it fail when bent?"],
-  compression: ["Does it hold when pulled?", "Is it safe under tension?", "What load does it take in tension?", "Does it hold in bending?", "Does it buckle?"],
+  compression: ["Does it hold when pulled?", "Is it safe under tension?", "What load does it take in tension?", "Does it hold in bending?"],
   bending: ["Does it hold in tension?", "What force does it carry if pulled?", "Is it safe in shear?"],
   shear: ["Does it hold in tension?", "Does it hold in compression?"],
 };
@@ -470,12 +470,15 @@ for (const [loading, asked] of Object.entries(OTHER_LOADINGS)) for (const text o
   assert.equal(routed.route, "other-case");
   assert.deepEqual(routed.route === "other-case" && routed.other.held, [loading]);
 });
+test("a loading that is a way of failing no result checks is said not checked first (ADR-0099 amendment 24)", () => {
+  for (const text of ["Does it survive an impact?", "Will it survive a cyclic load?", "Does it buckle?"]) assert.equal(routeMessage(text, state({ solved: { ...solved, loading: "tension" } })).route, "way", text);
+});
 for (const [loading, asked] of Object.entries(OWN_LOADINGS)) for (const text of asked) test(`beside a result in ${loading}, its own: ${text}`, () => assert.equal(otherCase(text, form, { ...solved, loading }), null));
 test("the loading compared is the result's own, not the setup's, and one no run is of is said to have none", () => {
   const now = { ...form, test: "unnotched compression" };
   assert.equal(otherCase("Does it hold in compression?", now, { ...solved, loading: "tension" })?.named[0], "compression");
   assert.equal(otherCase("Does it hold in tension?", now, { ...solved, loading: "tension" }), null);
-  assert.equal(solvedCase(stored("studio-bending"), {})?.loading, "bending");
+  assert.equal(solvedCase(stored("studio-bending"))?.loading, "bending");
   assert.match(otherCaseLines(otherCase("Does it hold under torsion?", form, solved)!, false).lines[1], /no run for torsion/);
   assert.match(otherCaseLines(otherCase("Does it hold in bending?", form, solved)!, false).lines[1], /change the setup and run it/);
 });

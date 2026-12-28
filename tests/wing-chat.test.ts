@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readPlannedAsk, readWingAsk, wingAnswer, withCheck, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
 import type { WingAnswer, WingFeReport, WingReport } from "../lib/wing";
+import { changeChecked } from "../lib/ways-of-failing";
 
 // The wing's chat (ADR-0128): what the page reads in a message by its own patterns, and how it answers from the engine's report. The reports
 // and the preview are the engine's own, written by scripts/wing-choices.py and checked against the API by api/tests/test_wings_api.py.
@@ -92,7 +93,7 @@ test("a finite element check that finds the wing short leads the answer, whateve
   const check: WingFeReport = JSON.parse(readFileSync("tests/fixtures/wing/example-check.json", "utf8"));
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const short = (margin: number): WingFeReport => ({ ...check, cases: check.cases.map((c, i) => (i === 3 ? { ...c, core: margin } : c)) });
-  const asked = (message: string, report: WingFeReport | null, of = wing) => { const ask = readWingAsk(message); return withCheck(wingAnswer(ask, EXAMPLE, of), ask, report, of); };
+  const asked = (message: string, report: WingFeReport | null, of = wing) => { const ask = readWingAsk(message); return withCheck(wingAnswer(ask, EXAMPLE, of), ask, report, of, EXAMPLE); };
   assert.equal(asked("does it pass?", check).heading, "Yes: passes the 34 cases run, at a factor of 1.5", "a check that finds nothing short changes nothing");
   const no = asked("does it pass?", short(-0.2));
   assert.equal(no.heading, "No: core shear −0.200 by the finite element check");
@@ -213,14 +214,14 @@ test("the preview's table and warnings are the engine's numbers, which way each 
   const unmet = PREVIEW.rules.filter((r) => !r.met);
   assert.equal(previewWarnings(PREVIEW).length, unmet.length);
   previewWarnings(PREVIEW).forEach((w, i) => assert.ok(w.startsWith("Spar caps") && w.endsWith(unmet[i].words), w));
-  assert.equal(previewBasis(PREVIEW), "Margins at ultimate load, on B-basis strengths.", "the basis the verdict names, under the sentence");
+  assert.equal(previewBasis(PREVIEW), `Margins at ultimate load, on B-basis strengths. ${changeChecked(PREVIEW.after.lowest, PREVIEW.wing)}`, "the basis the verdict names, under the sentence");
   assert.equal(PREVIEW.words, "Two 0° plies added to the spar caps from the root to 40 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.");
 });
 
 test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
   const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
   const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
-  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136, at a factor of 1.5"], ["Will the spar break?", "No: spar web strength +0.238, at a factor of 1.5"], ["Does the wing fail?", "No: passes the 34 cases run, at a factor of 1.5"],
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.136, at a factor of 1.5"], ["Will the spar break?", "No: web margin +0.238, at a factor of 1.5"], ["Does the wing fail?", "No: passes the 34 cases run, at a factor of 1.5"],
     ["does it pass?", "Yes: passes the 34 cases run, at a factor of 1.5"], ["is the web ok?", "Yes: web margin +0.238, at a factor of 1.5"], ["does the skin hold without buckling?", "Yes: skin buckling +0.136, at a factor of 1.5"], ["is the skin margin negative?", "No: skin margin +0.061, at a factor of 1.5"],
     ["does it pass or fail?", "Passes the 34 cases run, at a factor of 1.5"], ["does the web fail first?", "No: skin strength first, +0.061, at a factor of 1.5"],
     // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
@@ -263,6 +264,7 @@ test("a question that names no other wing, or states this one's own values back,
     ["What is the lowest margin at ultimate load?", "What is the lowest margin?"], ["how did you get 212 mm of tip deflection?", "how did you get the tip deflection?"]] as const) {
     assert.deepEqual([answered(question).kind, answered(question).heading], [answered(plainly).kind, answered(plainly).heading], question);
     assert.notEqual(answered(question).kind, "other-case", question);
+    assert.match(answered(question).solvedFor ?? "", /^Solved for: half span 2 m, chord 0\.45 m, .*limit load factor 3\.8, IM7/, "the wing it was read from is said under it");
   }
 });
 

@@ -590,19 +590,22 @@ export function feWords(report: WingFeReport): { headline: string; where: string
   };
 }
 
-/** Where the check finds less than nothing of a margin at ultimate load, its lowest: what it is of, in words, and the margin. `of` asks of
- * the skins or the webs alone, whose core the core's margins are of only where `core` says they have one. Null where nothing in it is short. */
-export function feShort(report: WingFeReport, of: "skin" | "web" | null = null, core = true): { what: string; margin: number } | null {
-  const mine = (part: string | null | undefined) => of === null || (part ?? "").toLowerCase().includes(of === "skin" ? "skin" : "spar");
-  const found: { what: string; margin: number | null }[] = [
-    ...(of !== "web" ? report.cases.map((c) => ({ what: "skin strength", margin: c.skin.fe })) : []),
-    ...(of !== "skin" ? report.cases.map((c) => ({ what: "spar web strength", margin: c.spar.fe })) : []),
-    ...(of === null ? report.cases.map((c) => ({ what: "rib strength", margin: c.rib })) : []),
-    ...(core ? report.cases.map((c) => ({ what: "core shear", margin: c.core })) : []),
-    ...report.buckling.filter((b) => mine(b.part)).map((b) => ({ what: `${b.part.toLowerCase()} buckling`, margin: b.margin_ultimate })),
+/** Where the check finds less than nothing of a margin at ultimate load, its lowest: what it is of, in words, and the margin. Null where nothing in it is short. */
+export function feShort(report: WingFeReport): WingFeShort | null {
+  return feShorts(report)[0] ?? null;
+}
+/** A margin under nothing the finite element check found: what it is, and the part it is `of` ("skin", "web", "rib", "core", or the part a
+ * panel that buckles is on, in lower case). The skin's is the skins' and the spar caps' together. */
+export type WingFeShort = { what: string; margin: number; of: string };
+/** All of them, the lowest first. */
+export const feShorts = (report: WingFeReport): WingFeShort[] => feMargins(report).filter((f) => f.margin < 0);
+/** Every margin of the finite element check, short or not, the lowest first. */
+export function feMargins(report: WingFeReport): WingFeShort[] {
+  const found: { what: string; margin: number | null; of: string }[] = [
+    ...report.cases.flatMap((c) => [{ what: "skin strength", margin: c.skin.fe, of: "skin" }, { what: "spar web strength", margin: c.spar.fe, of: "web" }, { what: "rib strength", margin: c.rib, of: "rib" }, { what: "core shear", margin: c.core, of: "core" }]),
+    ...report.buckling.map((b) => ({ what: `${b.part.toLowerCase()} buckling`, margin: b.margin_ultimate, of: `buckling of the ${b.part.toLowerCase()}` })),
   ];
-  const short = found.filter((x): x is { what: string; margin: number } => x.margin !== null && x.margin < 0);
-  return short.length ? short.reduce((a, b) => (b.margin < a.margin ? b : a)) : null;
+  return found.filter((f): f is WingFeShort => f.margin !== null).sort((a, b) => a.margin - b.margin);
 }
 
 /** The hand calculation's and the model's values side by side, as a cell prints them: a narrow cell breaks after the dot. */
