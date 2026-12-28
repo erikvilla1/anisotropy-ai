@@ -110,7 +110,10 @@ export function startWay(text: string, ask: WorkspaceAsk, says: StartSays): "par
   if (says.staged && says.modelReads && pulledToFailure(text)) return ask.route === "draft" ? "part-or-draft" : "part";
   // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16),
   // and a plate held or loaded at a point or a corner starts there on every deployment: the plate's page cannot state that place (amendment 27)
-  const onModel = plateStartsOnModel(text, ask, { platesOnModel: says.platesOnModel, plates: says.plates })
+  // and a flat panel that is only drawn, or stated with its damage, starts where damage and a patch can be set (ADR-0237 amendment 6)
+  if (says.staged && says.modelReads && damagedPanel(text)) return ask.route === "draft" ? "part-or-draft" : "part";
+  const onModel = drawsAPanel(text, ask, { plates: says.plates })
+    || plateStartsOnModel(text, ask, { platesOnModel: says.platesOnModel, plates: says.plates })
     || (says.modelReads && plateNeedsAPart(text, ask, { plates: says.plates }));
   if (says.staged && onModel) return "part-or-draft";
   if (ask.route === "draft") return "draft";
@@ -119,6 +122,51 @@ export function startWay(text: string, ask: WorkspaceAsk, says: StartSays): "par
   // a statement that names no section: where the deployment says so it is worked on the one model, or answered by the FEA assistant
   // when it is a question, and no pick of a section is shown (ADR-0206 amendment 33)
   return unplacedGoesTo(text, ask, { startOnModel: says.staged && says.startOnModel });
+}
+
+const PANEL = /\b(?:panels?|plates?|sheets?|skins?|laminates?)\b/i;
+/** Two sizes of a panel's face: "24 x 40 in", or one said wide (or tall) and one said long. */
+const FACE = new RegExp(String.raw`(?<![\w.])${NUMBER}(?:${UNIT})?\s*(?:x|×|by)\s*${NUMBER}${UNIT}`, "i");
+const WIDE = /\b(?:wide|width|tall|high|height)\b/i;
+const LONG = /\b(?:long|length)\b/i;
+const statesFace = (text: string): boolean => FACE.test(text) || (statesSizes(text) && WIDE.test(text) && LONG.test(text));
+
+/** A part asked to be made: "draw a", "can you sketch me a", "I need a". "Make the panel 400 mm long" changes one that is there. */
+const DRAWS = /^\s*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:draw|sketch|model|make|create|build|give\s+me|(?:i|we)(?:'d|’d|\s+would)?\s+(?:need|want|like))\s+(?:(?:me|us|up)\s+)*an?\b/i;
+/** Work beyond the drawing: a load, a support, a layup, a strength, a study, a run, a test, or a part no flat panel is. */
+const MORE_THAN_DRAWN = new RegExp([
+  /\b(?:load\w*|forces?|pressure|press\w*|pull\w*|push\w*|bend\w*|shear\w*|twist\w*|torque|clamp\w*|support\w*|held|hold\w*|fixed|pinned|carr(?:y|ies|ied)|tak(?:es?|ing)\s+\d)\b/.source,
+  /\b(?:pl(?:y|ies)|lay-?ups?|stacking|quasi\w*|cross-?ply|angle-?ply)\b|\[[-+±\d]/.source,
+  /\b(?:stress\w*|strain\w*|strength|strong\w*|fail\w*|break\w*|buckl\w*|deflect\w*|stiff\w*|modulus|margin|safe\w*|weigh\w*|light\w*|frequenc\w*|vibrat\w*)\b/.source,
+  /\b(?:optimi[sz]\w*|design\w*|stud(?:y|ies)|sweep|compare\w*|analy[sz]\w*|check\w*|solve\w*|run|mesh\w*|fea|report|test\w*|coupons?|specimens?|astm)\b/.source,
+  /\b(?:sandwich|honeycomb|foam|cores?|ribs?|ribbed|stiffen\w*|stringers?|flanges?|webs?|spars?|wings?|tubes?|curv\w*|patch\w*|repair\w*|bond\w*|bolt\w*|joints?)\b/.source,
+  /\b\d+(?:\.\d+)?\s*(?:k?N|lbf?|lbs|kips?|[kMG]?Pa|[kM]?psi|kg)\b/.source,
+].join("|"), "i");
+
+/** Whether a sentence only draws a flat panel: it asks for one to be made, states the two sizes of its face, and says nothing of what the
+ * panel is for (ADR-0237 amendment 6). A panel with nothing said of its work may be given any, damage and a patch among it, so it is
+ * drawn on the part's page; the plate's page takes neither. Words of other work leave a sentence where it went. */
+export function drawsAPanel(text: string, ask: WorkspaceAsk, opts: { plates: boolean }): boolean {
+  return ask.route === "draft" && ask.page === "coupon" && draftsPlate(text, opts.plates) && DRAWS.test(text) && statesFace(text) && !MORE_THAN_DRAWN.test(text);
+}
+
+/** A part said to be damaged already. Damage that is asked after ("where does damage start", "progressive damage") is a failure to find,
+ * and plies that came apart, or a blow to be simulated, are nothing a part is solved with. */
+const DAMAGED = /\bdamag(?:ed?|es|ing)\b|\bpunctur\w*|\bgouge[ds]?\b|\bdropped\s+tool\b|\b(?:took|taken|takes)\s+a\s+hit\b|\bburn(?:t|ed|s)?\b/i;
+const DAMAGE_TO_FIND = /\bprogressive\w*|\b(?:initiat|onset|evol(?:v|ut)|propagat|toleran|criteri|delaminat|simulat|first|start|begin|mechanics)\w*(?:\s+\w+){0,3}\s+damag\w*|\bdamag\w*(?:\s+\w+){0,3}\s+(?:initiat|onset|evol(?:v|ut)|propagat|toleran|criteri|first|start|begin|mechanics|model)\w*|\bdelaminat\w*/i;
+/** What a part with a hole in it is left with: "how much load does it still carry". */
+const LEFT = /\b(?:still|now)\s+(?:carry|carries|take|takes|hold|holds)\b|\bload\s+(?:is|has)\s+(?:it\s+)?left\b|\bresidual\s+strength\b/i;
+const HOLED = /\b(?:holes?|cracks?|cut)\b/i;
+/** A bond or a patch worked by hand from its own values, which the repair's page reads. */
+const BOND_STATED = /\b(?:adhesives?|glues?|bond(?:ed)?[\s-]?lines?|films?|pastes?|shear\s+modulus)\b|\b\d+(?:\.\d+)?\s*(?:kN|N|lbf?|lbs?)\s*\/\s*(?:mm|m|in)\b/i;
+
+/** Whether a statement gives a flat panel by the two sizes of its face and says it is damaged, or asks what it still carries with a hole
+ * in it (ADR-0237 amendment 6), with a third size beside the two, the damage's own: the part's page solves that panel undamaged, damaged and patched, which neither the plate's page nor
+ * the repair's does. A coupon, a wing, a bolted patch, a bonded joint, a flush scarf and a repair stated by its bond's values keep their pages. */
+export function damagedPanel(text: string): boolean {
+  if (!PANEL.test(text) || !statesFace(text) || lengthsIn(text) < 3 || DAMAGE_TO_FIND.test(text) || !(DAMAGED.test(text) || (HOLED.test(text) && LEFT.test(text)))) return false;
+  if (BOND_STATED.test(text) || readBolted(text) || readJoint(text) || readScarf(text) || /\b(?:coupons?|specimens?|astm|wings?|sandwich|honeycomb|tubes?|curved)\b/i.test(text)) return false;
+  return !isQuestion(text.trim().split(/(?<=[.!?])\s+/)[0]) || LEFT.test(text);
 }
 
 const HELD_OR_LOADED = /\b(loads?|loaded|forces?|mass(es)?|weights?|pull(s|ed)?|push(es|ed)?|press(es|ed)?|h[ua]ng(s|ing)?|carr(y|ies|ying)|held|fixed|pinned|clamped|bolted|supported|rest(s|ing)?)\b|\d\s*(k?N|lbf?|kgf?|kg)\b/i;

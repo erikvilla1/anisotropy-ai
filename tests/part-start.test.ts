@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, pulledToFailure, putPartStart, startOutcome, startWay, startsAPart, statesSizes, takePartStart, unplacedGoesTo } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, damagedPanel, drawsAPanel, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, pulledToFailure, putPartStart, startOutcome, startWay, startsAPart, statesSizes, takePartStart, unplacedGoesTo } from "../lib/part-start";
 import { readsAsPlate } from "../lib/reading";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
@@ -219,4 +219,19 @@ test("a strip or a coupon followed past its first ply failure starts as a part, 
   const coupon = "Pull a tension coupon 180 x 25 mm to failure, fracture energies 80 kJ/m2 and 0.3 kJ/m2";
   assert.notEqual(way(coupon), "draft");
   assert.equal(way(coupon, { ...says, staged: false }), "draft");
+});
+
+test("a flat panel only drawn, or stated with its damage, starts as a part; every other sentence keeps its page (ADR-0237 amendment 6)", () => {
+  const { part, stays, stays_too } = JSON.parse(readFileSync("tests/fixtures/part-page/panel-in-words.json", "utf8")) as Record<"part" | "stays" | "stays_too", string[]>;
+  const says = { modelReads: true, staged: true, platesOnModel: false, startOnModel: false, plates: true };
+  const asked = (text: string) => routeWorkspace(text, { modelReads: true, plates: true });
+  const opens = (text: string) => drawsAPanel(text, asked(text), { plates: true }) || damagedPanel(text);
+  assert.deepEqual(part.filter((text) => !opens(text) || !["part", "part-or-draft"].includes(startWay(text, asked(text), says)) || readsAsPlate(text, asked(text))), []);
+  assert.deepEqual([...stays, ...stays_too].filter(opens), []);
+  // a flush scarf has a page of its own (ADR-0243), with the panel's sizes and its damage stated too
+  const scarfs = ["A damaged flat panel 24 in wide and 40 in long with a 3.5 in hole, 19 plies, repaired with a flush scarf patch at 20 to 1",
+    "Design a flush scarf repair for a damaged panel, 600 x 400 mm, 50 mm hole through it", "Scarf a laminate 2 mm thick, 24 x 40 in, impact damage 1.5 in across"];
+  assert.deepEqual(scarfs.filter((text) => opens(text) || ["part", "part-or-draft"].includes(startWay(text, asked(text), says))), []);
+  // where the agents do not work in stages, the start is as it was
+  assert.deepEqual(part.slice(0, 10).filter((text) => startWay(text, asked(text), { ...says, staged: false }) !== "draft"), []);
 });

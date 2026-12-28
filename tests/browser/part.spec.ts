@@ -772,6 +772,46 @@ test("a question back is answered in the next message and planned again; what is
   await expect(refused.getByTestId("plan-edit")).toBeVisible();
 });
 
+test("a request of its own goes past a plan's question, which stays open through a reload until its answer is given (ADR-0237 amendment 6)", async ({ page }) => {
+  const asked = await api(page, WING, [planner("part-plan-question"), planner("part-plan-unavailable")], planner("part-approve"));
+  await keeping(page);
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const ask = "clamp the root, put 2 kPa on W2 on its side A and solve", change = "Make the patch 90 mm across";
+  await say(page, ask);
+  await expect(page.getByTestId("plan-question")).toHaveText(/^Which end of the span is the root/);
+  const open = page.getByTestId("part-still-open");
+  await expect(open).toHaveCount(0); // the question is the last thing said: the next message answers it
+  await say(page, change);
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[1].ask).toBe(change); // alone, with nothing of the sentence that waits
+  await expect(open).toContainText("Still open: Which end of the span is the root");
+  if (process.env.PART_SHOTS) await page.screenshot({ path: `${process.env.PART_SHOTS}/still-open.png` });
+  await page.reload();
+  await expect(open).toContainText("Still open: Which end of the span is the root");
+  await say(page, "Make the patch 100 mm across"); // a second one goes by it too
+  await expect.poll(() => asked.plans.length).toBe(3);
+  expect(asked.plans[2].ask).toBe("Make the patch 100 mm across");
+  await say(page, "the end at y = 0");
+  await expect.poll(() => asked.plans.length).toBe(4);
+  expect(asked.plans[3].ask).toBe(`${ask}. the end at y = 0`);
+  await expect(open).toHaveCount(0);
+});
+
+test("a question that a request went by can be left, and the next message is then its own (ADR-0237 amendment 6)", async ({ page }) => {
+  const asked = await api(page, WING, [planner("part-plan-question"), planner("part-plan-unavailable")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "clamp the root, put 2 kPa on W2 on its side A and solve");
+  await expect(page.getByTestId("plan-question")).toBeVisible();
+  await say(page, "Make the patch 90 mm across");
+  await page.getByTestId("part-still-open-leave").click();
+  await expect(page.getByTestId("part-still-open")).toHaveCount(0);
+  await say(page, "the end at y = 0");
+  await expect.poll(() => asked.plans.length).toBe(3);
+  expect(asked.plans[2].ask).toBe("the end at y = 0");
+});
+
 test("a plan read beside the engineer's past jobs names them on its card, a question back as a plan (ADR-0222 amendment 7)", async ({ page }) => {
   const beside = [{ job: "0d6f6f0c-2f0b-4c8e-9d0e-5f1f3a2b7c11", name: "Vent cover", closed: "2026-12-01" },
     { job: "7a1e9b52-64c3-4f0a-8b1d-2c9e0f4d6a22", name: "Hatch panel", closed: "2026-11-30" }];

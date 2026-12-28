@@ -3239,6 +3239,10 @@
    "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
   {"ask": "there's a 1 inch hole punched through the middle, how much can the panel still take and can you patch it", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "stages",
    "live": {"judge": "One stage that carries the damage, the load asked for and the patch together, for Repair; FEA beside it is right too", "stages": {"state": "staged", "list": [{"agents": ["repair"], "from_result": false, "carries": ["1 inch hole", "through the middle", "how much can the panel still take", "patch"]}], "also": [{"state": "staged", "list": [{"agents": ["fea", "repair"], "from_result": false, "carries": ["1 inch hole", "through the middle", "how much can the panel still take", "patch"]}]}]}},
-   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"}
+   "source": "the damaged part brief, 2026-12-25 (ADR-0237)"},
+  {"ask": "A flat panel 24 in wide and 40 in long, IM7/8552 [45/0/-45/90]2s, clamped at one 24 in end and pulled at the other. A dropped tool damaged it 3 in across, right through, in the middle. How much load can it still carry, and what step patch would you suggest?",
+   "kind": "command", "style": "plain", "page": "workspace", "route": "stages",
+   "live": {"judge": "CAD first and alone states the panel, carrying its two sizes and drawing no hole for the damage. Then Layup, FEA and Repair together carry the layup, the supports, the pull, the damage and the patch as one plan and one run on the drawn part. No page of its own is opened", "stages": {"state": "staged", "list": [{"agents": ["cad"], "from_result": false, "carries": ["24 in wide and 40 in long"]}, {"agents": ["layup", "fea", "repair"], "from_result": false, "carries": ["IM7/8552 [45/0/-45/90]2s", "clamped at one 24 in end", "pulled at the other", "3 in across", "in the middle", "How much load can it still carry", "what step patch"]}]}},
+   "source": "made up for ADR-0237 amendment 6: a damaged panel stated in one sentence with no part yet, 2026-12-27"}
  ]
 }

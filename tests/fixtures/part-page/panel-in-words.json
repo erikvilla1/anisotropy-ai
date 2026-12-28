@@ -1,0 +1,49 @@
+{
+  "about": "Sentences typed in the start box (ADR-0237 amendment 6). `part`: a flat panel only drawn, or stated with its damage, opens the part's page, where damage and a patch can be set. `stays`: every other sentence keeps the page it had. Written before the rule. `stays_too`: traps written after the first run, where damage is what is asked for and not what the panel has.",
+  "part": [
+    "Draw a flat panel 24 in wide and 40 in long",
+    "Draw a flat panel 24 in wide and 40 in long.",
+    "Sketch a rectangular sheet, 1.2 m by 0.6 m",
+    "Make me a 24 x 40 in flat plate",
+    "Can you draw a flat panel 24 in wide and 40 in long?",
+    "Draw a flat panel 24 in wide, 40 in long and 0.1448 in thick",
+    "Draw a flat panel 200 mm by 50 mm with a 10 mm hole in the middle",
+    "Create a 300 x 500 mm carbon panel",
+    "I need a panel 600 mm by 400 mm",
+    "please model a square plate 500 mm x 500 mm",
+    "Draw a 40 by 24 inch panel, I will damage it later",
+    "A 24 x 40 in composite panel has a 3.5 in damage hole in the middle. How much load does it still carry?",
+    "A flat panel 24 in wide and 40 in long is damaged: a 3.5 in hole right through the middle.",
+    "Flat panel, 600 mm wide and 1 m long, IM7/8552 [45/0/-45/90]2s, clamped at one end and pulled with 100 kN at the other. A dropped tool damaged it 40 mm across in the middle. What can it still carry?",
+    "A flat panel 24 in wide and 40 in long has a 3.5 in hole through the middle. How much load does it still carry, and what does it carry with a stepped patch 12 in across?",
+    "My 600 x 1000 mm skin panel took a hit that left a 50 mm hole. How much load can it still take, and can you suggest a patch?"
+  ],
+  "stays": [
+    "Create a 300 x 500 mm panel, layup [0/45/-45/90]s",
+    "Draw a coupon 250 mm long and 25 mm wide",
+    "Draw a wing rib 450 mm long and 60 mm tall",
+    "draw a sandwich panel 300 x 500 mm",
+    "Draw a flat panel 24 in wide and 40 in long and optimize its layup",
+    "Draw a flat plate 300 x 500 mm and press it with 5 kPa",
+    "Make a 400 x 300 mm plate that does not buckle at 20 kN",
+    "make the panel 400 mm long",
+    "make the plate 300 mm wide and 400 mm long",
+    "panel 400 x 250 mm",
+    "a 250 x 25 mm open-hole coupon, find its strength",
+    "A 400 x 300 mm panel of [0/45/-45/90]s carbon/epoxy, simply supported on all four edges under 5 kPa: centre deflection?",
+    "plate 200 mm x 180 mm x 2 mm thick, quasi-isotropic carbon, clamped on all edges, 10 kPa pressure on top",
+    "a panel 400 mm long, 100 mm wide, with a 12 mm hole, clamp one end, 8 kN on the other",
+    "patch bonded on top over a 25 mm hole in a 400 mm panel, check the bond at 250 N/mm",
+    "A 24 x 40 in panel of IM7/8552 has a 3.5 in hole. Repair it with a stepped patch, 8 steps 0.5 in long, adhesive 0.2 mm thick with G = 800 MPa, for 500 N/mm.",
+    "a patch bolted over a 30 mm hole in a 600 x 400 mm skin 2 mm thick, two rows of 5 mm bolts each side",
+    "a 2 m wing with ribs every 200 mm, one of them damaged",
+    "How do I draw a flat panel 300 x 500 mm?",
+    "Which ply of a 300 x 25 mm coupon is damaged first?"
+  ],
+  "stays_too": [
+    "At what load does damage start in a 300 x 200 mm carbon plate 2 mm thick, clamped all round?",
+    "300 x 300 x 4 mm laminate plate, find the first ply to be damaged under 20 kN",
+    "A 150 x 100 x 4 mm plate with a 30 mm delamination, what load buckles it?",
+    "low velocity impact on a 150 x 100 mm plate 4 mm thick"
+  ]
+}

@@ -281,6 +281,11 @@ test("an entry's words are read as headings, lines, items and rows, without its 
     { kind: "heading", text: "Largest shear 29.3 MPa" }, { kind: "text", text: "At both ends, 123." }, { kind: "item", text: "FEA Solve the joint" },
     { kind: "text", text: "Details" }, { kind: "row", cells: ["Step 1", "22.66 MPa"] }, { kind: "text", text: "\\tau = G\\gamma" },
   ]);
+  // a stage of a request's card holds its plan and its answer: each stays a line of its own, under the agents who worked it
+  const agent = (name: string, next?: string) => ({ ...el("SPAN", [name], "stage-agent"), nextElementSibling: next ? el("SPAN", [next], "stage-agent") : el("SPAN", []) });
+  const stage = el("LI", [el("DIV", [el("P", []), el("P", ["It carries 11 kN."])])]);
+  (stage.childNodes[0].childNodes[0].childNodes as Made[]).push(agent("Layup", "Repair") as Made, agent("Repair") as Made, el("SPAN", ["Work the part"]));
+  assert.deepEqual(saidIn(stage as unknown as Element), [{ kind: "item", text: "Layup, Repair: Work the part" }, { kind: "text", text: "It carries 11 kN." }]);
 });
 
 test("what was said in the opening chat goes on in the work it opened, once and on that page alone", async () => {
