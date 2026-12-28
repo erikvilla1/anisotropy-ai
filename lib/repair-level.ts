@@ -373,7 +373,7 @@ function talked(before: readonly string[], held: RepairHeld, counts: number | un
       if (set !== null || steps.length) { // "the load is 300 N/mm", "that is 100 N/mm less than before": the same load told again, or it asks
         const told = problem === null && at.load !== undefined && own !== undefined ? against(level, read, held, [], own)?.plain ?? null : null, again = told !== null && same(told, at.load!), other = compares(written);
         if (again && other) continue;
-        if (other || (again && !commands(written))) problem ??= `“${quote(written)}” may be of the load said, or say how it came to be. ${one}`; // "it dropped by 100 N/mm", with 400 stated
+        if (other || (again && set !== null && !commands(written))) problem ??= `“${quote(written)}” may be of the load said, or say how it came to be. ${one}`; // "it dropped by 100 N/mm", with 400 stated
       }
       said.push(written); last = level;
       if (meant !== null && at.load !== undefined && !same(meant, at.load)) problem ??= `“${quote(written)}” may be of ${shown(at.load)} ${force}, or of the ${shown(meant)} ${force} asked at before. ${one}`;
