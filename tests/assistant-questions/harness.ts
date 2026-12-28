@@ -41,6 +41,7 @@ import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, 
 import type { JointReport, JointTable } from "../../lib/joint";
 import { asksWhy, type BoltedTable } from "../../lib/bolted";
 import { asksWhy as scarfAsksWhy, type ScarfTable } from "../../lib/scarf";
+import { COUNTED } from "../../lib/scarf-factors";
 import { NO_JOINT } from "../../lib/joint-card";
 import { viewAsked } from "../../lib/work-view";
 import { NO_REPAIR, withStated } from "../../lib/repair-card";
@@ -1013,6 +1014,9 @@ function rules(question: Question, answer: Said): string[] {
   return out;
 }
 
+/** Whether a factor of safety the scarf's planner lists is one its plan counts, or compares: the scarf's page doesn't list that beside the plan as "not counted" (`factorsIn`, scarf-chat.tsx). */
+const inThePlan = (part: ProposalAnswer["unread"][number]) => part.reason === "factor_stated" && !!part.factor && (part.factor.at.includes(COUNTED) || part.factor.compared);
+
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
  * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237), or on the repair the page holds
@@ -1089,7 +1093,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       if (plan.state === "unavailable") break; // no model: the page reads the sentence as before
       // the card lists what no step takes beside a proposed or a refused plan (plan-card.tsx), and the judge reads it there too
       const unread = plan.state === "proposed" || plan.state === "refused"
-        ? unreadLines((plan.unread ?? []) as ProposalAnswer["unread"]).map((u) => `“${u.quote}”: ${u.words}`) : [];
+        ? unreadLines(((plan.unread ?? []) as ProposalAnswer["unread"]).filter((p) => !inThePlan(p))).map((u) => `“${u.quote}”: ${u.words}`) : [];
       // a plan of one case of a sentence's several names that case above its steps, as the card does (plan-card.tsx, ADR-0144 amendment 5)
       const of = plan.state === "proposed" ? planCase({ cases: plan.cases ?? [], case: plan.case ?? null }) : null;
       const lines = plan.state === "proposed" ? [...(of ? [`Case ${of.n} of ${of.of}: ${of.words}`] : []), ...plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)]
