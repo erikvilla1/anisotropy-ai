@@ -20,11 +20,26 @@ from test_plate_step import Drawn
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
-from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_axes
+from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_angles, system_axes
 from anisotropy_fea.part_solve import (
-    AXES_CHECK, MESH_CHECK, PLANE_COLUMNS, SCHEMA, Hold, PartSolveRefused, _plane_held_sets, held_groups, held_nodes, node_hold, runs,
-    solve, write_deck,
+    AXES_CHECK,
+    MESH_CHECK,
+    PLANE_COLUMNS,
+    SCHEMA,
+    Applied,
+    Hold,
+    PartSolveRefused,
+    _plane_held_sets,
+    applied_forces,
+    held_groups,
+    held_nodes,
+    loads_as_read,
+    node_hold,
+    runs,
+    solve,
+    write_deck,
 )
+from anisotropy_fea.write_abaqus import number
 
 X, Y, Z = np.eye(3)
 TURNED_BY = (0.4, 0.7, 0.3)  # the turned plate: about z, then x, then z again (radians)
@@ -321,3 +336,189 @@ def test_a_plate_simply_supported_free_in_plane_drawn_turned_is_answered_by_our_
     assert named(solved.answer, "held as a whole")["passed"]
     with pytest.raises(PartSolveRefused, match="our own shell answers it"):
         solve(path, mapped, stated, element_size_mm=10.0, shell="calculix")
+
+
+# --- loads on an edge held in its own axes (ADR-0169 amendment 24) -------------------------------------------------------------------
+
+LONG, WIDE, PULL_N = 150.0, 100.0, 1000.0  # the plate, mm, and the pull on its supported end
+
+
+def about_z(degrees: float) -> np.ndarray:
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+
+
+TURNS = {"along the axes": np.eye(3), "at 25 degrees": about_z(25), "at 30 degrees": about_z(30), "at 85 degrees": about_z(85), "in space": turn()}
+
+
+@pytest.fixture(scope="module")
+def ends(tmp_path_factory) -> dict[str, tuple]:
+    """The plate clamped at one end and simply supported at the other, drawn along the axes and turned (`TURNS`), each with its map."""
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    drawn, out = Drawn(tmp_path_factory.mktemp("ends")), {}
+    for name, R in TURNS.items():
+        def build(occ, R=R):
+            occ.addRectangle(0, 0, 0, LONG, WIDE)
+            if not np.allclose(R, np.eye(3)):
+                axis, angle = _axis_angle(R)
+                occ.rotate([(2, 1)], 0, 0, 0, *axis, angle)
+        path = drawn.write(build, f"{name.replace(' ', '-')}.step")
+        out[name] = (path, read_part_map(path))
+    return out
+
+
+def solved_at(ends, name: str, load: str, holds: str = "simply supported", shell: str | None = "calculix"):
+    """The plate drawn as `name` says, solved with `load`: its solve, and the function that turns its vectors back."""
+    (path, mapped), R = ends[name], TURNS[name]
+
+    def edge(*at) -> str:
+        return min(mapped["walls"][0]["edges"], key=lambda e: np.linalg.norm(np.asarray(e["centre_mm"]) - R @ np.array(at, float)))["id"]
+
+    end, side = [{"wall": "W1", "edge": edge(LONG, WIDE / 2, 0)}], [{"wall": "W1", "edge": edge(LONG / 2, WIDE, 0)}]
+    supports = [{"id": "S1", "on": [{"wall": "W1", "edge": edge(0, WIDE / 2, 0)}], "holds": "clamped"}, {"id": "S2", "on": end, "holds": holds}]
+    pushed = "side_a" if side_a_normal(mapped) @ R[:, 2] > 0 else "side_b"
+    loads = {"pull": {"is": "edge force", "on": end, "force_N": (R @ [PULL_N, 0, 0]).tolist()},
+             "moment": {"is": "edge moment", "on": end, "moment_N_mm": (R @ [0, PULL_N, 0]).tolist()},
+             "pull beside": {"is": "edge force", "on": side, "force_N": (R @ [0, PULL_N, 0]).tolist()},
+             "pressure": {"is": "pressure", "on": ["W1"], "pressure_kPa": 3.0, "pushes_on": pushed}}[load]
+    stated = setup(["W1"], CROSS_PLY, supports, [{"id": "L1", **loads}], zero=tuple(R[:, 0].tolist()))
+    return solve(path, mapped, stated, element_size_mm=10.0, shell=shell, plane=False), lambda v: np.asarray(v, dtype=float) @ R
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("name", list(TURNS))
+def test_a_pull_on_a_simply_supported_edge_reaches_the_clamped_end_whole_however_the_plate_is_drawn(ends, name):
+    """By statics the clamped end carries the whole pull and mid-length the pull over the section: the supported end is free across
+    itself. Until amendment 24 the load was written along the part's axes at nodes CalculiX reads along their own: of 1,000 N, 52 N
+    reached the clamped end of the plate at 85 degrees, the wrong way round, and its strength ratio read 2.7 times too high."""
+    solved, back = solved_at(ends, name, "pull", shell=None if name != "along the axes" else "calculix")
+    assert solved.answer["solver"]["name"] == "CalculiX"  # the shell that answers such an edge by default
+    clamped_end, simple = (back(support["force_N"]) for support in solved.answer["supports"])
+    assert clamped_end == pytest.approx([-PULL_N, 0, 0], abs=1e-3 * PULL_N)
+    assert simple == pytest.approx([0, 0, 0], abs=1e-3 * PULL_N)
+    # the stretch over the middle third: N / (b t) over the engine's laminate modulus along the pull
+    thick = len(CROSS_PLY) * PLY_MM * 1e-3
+    A, _, _ = abd_matrices(engine_laminate(CROSS_PLY))
+    modulus = 1.0 / (np.linalg.inv(A)[0, 0] * thick)
+    R = TURNS[name]
+    third, two_thirds = (back(solved.displacements)[nearest(solved, R @ [LONG * k, WIDE / 2, 0])] for k in (1 / 3, 2 / 3))
+    places = [back(solved.model.mesh.nodes)[nearest(solved, R @ [LONG * k, WIDE / 2, 0])] for k in (1 / 3, 2 / 3)]
+    stretch = (two_thirds[0] - third[0]) / (places[1][0] - places[0][0])
+    assert stretch * modulus == pytest.approx(PULL_N / (WIDE * 1e-3 * thick), rel=0.01)
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("load", ["moment", "pull beside", "pressure"])
+def test_every_load_at_a_simply_supported_edge_answers_turned_as_drawn_along_the_axes(ends, load):
+    flat, _ = solved_at(ends, "along the axes", load)
+    most = np.linalg.norm(flat.displacements, axis=1).max()
+    size = max(np.abs(support["force_N"]).max() for support in flat.answer["supports"])
+    for name in ("at 30 degrees", "in space"):
+        turned, back = solved_at(ends, name, load)
+        assert np.linalg.norm(turned.displacements, axis=1).max() == pytest.approx(most, rel=5e-3)
+        for ours, theirs in zip(turned.answer["supports"], flat.answer["supports"], strict=True):
+            assert back(ours["force_N"]) == pytest.approx(theirs["force_N"], abs=5e-3 * size)
+
+
+def read_back(solved, text: str) -> np.ndarray:
+    """The force (N) and couple (N mm) a program applies at every node, (n, 6) along the part's axes, from the file's own lines: each
+    node's loads along the axes the file's own transform (or Ansys's local system) gives it."""
+    lines, loads = text.splitlines(), np.zeros((solved.model.mesh.nodes.shape[0], 6))
+    sets, axes, reading, name = {}, {}, None, None
+    systems, chosen, active = {}, None, None
+    labels = ("FX", "FY", "FZ", "MX", "MY", "MZ")
+    for k, line in enumerate(lines):
+        upper = line.upper().replace(" ", "")
+        if upper.startswith("**") or upper.startswith("!"):
+            continue
+        if upper.startswith("*"):
+            reading = "load" if upper.startswith("*CLOAD") else "set" if upper.startswith("*NSET") else None
+            if reading == "set":
+                name = upper.split("NSET=")[1].split(",")[0]
+                sets[name] = []
+            if upper.startswith("*TRANSFORM"):
+                x, y = np.array([float(v) for v in lines[k + 1].split(",")]).reshape(2, 3)
+                axes[upper.split("NSET=")[1].split(",")[0]] = np.array([x, y, np.cross(x, y)])
+        elif upper.startswith("LOCAL,"):
+            active = int(upper.split(",")[1])
+            systems[active] = system_axes(*[float(v) for v in upper.split(",")[6:9]]).T
+        elif upper.startswith("CMSEL,S,N_"):
+            chosen = upper.split("N_", 1)[1]
+        elif upper == "NROTAT,ALL":
+            axes[chosen] = systems[active]
+        elif upper.startswith("F,") and upper.split(",")[2] in labels:
+            _, node, label, value = upper.split(",")
+            loads[int(node) - 1, labels.index(label)] += float(value)
+        elif reading == "load":
+            node, freedom, value = line.split(",")
+            loads[int(node) - 1, int(freedom) - 1] += float(value)
+        elif reading == "set":
+            sets[name] += [int(v) - 1 for v in line.split(",") if v.strip()]
+    for group in held_groups(held_nodes(solved.model, solved.setup)[1]):
+        if group.name in axes:
+            nodes = sets.get(group.name) or group.nodes.tolist()  # Ansys lists a component in a fixed-width block, not read here
+            assert nodes == group.nodes.tolist()
+            loads[nodes, :3], loads[nodes, 3:] = loads[nodes, :3] @ axes[group.name], loads[nodes, 3:] @ axes[group.name]
+    return loads
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("load", ["pull", "moment", "pull beside", "pressure"])
+def test_each_file_puts_the_stated_load_on_every_node_along_the_axes_the_file_gives_it(ends, load):
+    for name in ("along the axes", "at 25 degrees", "at 30 degrees", "in space"):
+        solved, _ = solved_at(ends, name, load)
+        applied = solved.applied
+        couples = np.zeros_like(applied.nodal) if applied.couples is None else applied.couples
+        stated = np.hstack([applied.nodal, couples * 1e3])
+        for text in (write_deck(solved.model, solved.setup, applied, plane=False), abaqus_file(solved.model, solved.setup, applied),
+                     ansys_file(solved.model, solved.setup, applied)):
+            assert ("TRANSFORM" in text.upper() or "NROTAT,ALL" in text) == (name != "along the axes")
+            assert read_back(solved, text) == pytest.approx(stated, abs=1e-6 * np.abs(stated).max())
+
+
+@needs_gmsh
+def test_the_files_of_a_part_our_shell_answers_carry_the_load_along_the_nodes_own_axes_too(ends):
+    """An edge free in its plane goes to our shell (amendment 18), which takes loads along the part's axes; its files' nodes are turned
+    all the same."""
+    solved, back = solved_at(ends, "at 30 degrees", "pull", holds="simply supported, free in plane", shell=None)
+    assert solved.answer["solver"]["name"] != "CalculiX"
+    assert back(solved.answer["supports"][0]["force_N"]) == pytest.approx([-PULL_N, 0, 0], abs=1e-3 * PULL_N)
+    applied = applied_forces(solved.model, solved.setup)
+    for text in (abaqus_file(solved.model, solved.setup, applied), ansys_file(solved.model, solved.setup, applied)):
+        assert read_back(solved, text)[:, :3] == pytest.approx(applied.nodal, abs=1e-6 * np.abs(applied.nodal).max())
+
+
+def test_loads_as_read_leaves_the_loads_given_and_every_node_held_in_the_parts_axes_alone():
+    R = turn()
+    applied = Applied(np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]), {}, couples=np.array([[0.0, 0.0, 7.0], [0.0, 8.0, 0.0]]))
+    in_part = held_groups({0: Hold((1, 2, 3)), 1: Hold((3,))})
+    nodal, couples = loads_as_read(applied, in_part)
+    assert nodal is applied.nodal and couples is applied.couples
+    nodal, couples = loads_as_read(applied, held_groups({0: Hold((1, 2, 3)), 1: Hold((2, 3, 4), R)}))
+    assert nodal[0].tolist() == [1.0, 2.0, 3.0] and couples[0].tolist() == [0.0, 0.0, 7.0]
+    assert nodal[1] @ R == pytest.approx([4.0, 5.0, 6.0]) and couples[1] @ R == pytest.approx([0.0, 8.0, 0.0])
+    assert applied.nodal[1].tolist() == [4.0, 5.0, 6.0] and applied.couples[1].tolist() == [0.0, 8.0, 0.0]
+    # a load along one of the node's axes is written along it alone, with no line of roundoff beside it
+    along, _ = loads_as_read(Applied(np.array([R[1] * 10.0]), {}), held_groups({0: Hold((2, 3, 4), R)}))
+    assert np.count_nonzero(along) == 1 and along[0, 1] == pytest.approx(10.0)
+
+
+def test_the_ansys_files_angles_give_each_edges_own_axes_back_at_every_angle_of_the_drawing():
+    """An edge of a plate in the xy plane has its second or third axis along z, where two of `LOCAL`'s three turns are about one axis: a
+    rounding step off z wrote the first turn as none, and the nodes turned onto the part's x axis whatever the edge's angle."""
+    for half in range(1, 360):
+        t = np.array([math.cos(math.radians(half / 2)), math.sin(math.radians(half / 2)), 0.0])
+        for hold in (node_hold([Z, t], [np.cross(t, Z)]), node_hold([Z], [np.cross(t, Z)])):
+            if hold.axes is None:
+                continue
+            for lean in (0.0, 1e-16, 1e-12, 1e-9, 1e-8, 1e-7, 1e-5):  # turned off z by a rounding step, and by more than one
+                tilt = np.array([[1, 0, 0], [0, math.cos(lean), -math.sin(lean)], [0, math.sin(lean), math.cos(lean)]])
+                x, _, z = hold.axes @ tilt.T
+                for short in (1.0, 1 - 2 ** -53, 1 - 2 ** -52):  # and a unit vector a rounding step short of one
+                    written = [float(number(v)) for v in system_angles(x * short, z)]
+                    stated = np.column_stack([x, np.cross(z, x), z])
+                    assert np.abs(system_axes(*written) - stated).max() < 1e-7, (half / 2, lean, short)
