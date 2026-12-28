@@ -565,7 +565,7 @@ def test_a_load_per_bolt_all_in_is_no_reply_that_it_is_the_whole():
 
 # a factor of safety that is also how many parts there are: neither the one for the other nor the one lost in the other
 SAFETY = ["The factor of safety is {f}.", "It must hold {f} times that.", "Keep a margin of {f} on it.", "Use {f} on the load.", "The load factor is {f}.", "It has to survive {f}x.", "Take a factor of {f} altogether.",
-          "All {f} of the safety factor are needed.", "Hold every {f} of safety."]
+          "All {f} of the safety factor are needed."]
 
 
 
@@ -585,7 +585,7 @@ def test_a_factor_of_safety_equal_to_the_number_of_bolts_or_rows_stands_beside_t
 def test_a_factor_of_safety_of_two_stands_beside_a_load_on_each_strap_or_shear_plane():
     held = {"middle": "load_in", "adherends": {"load_in": {"modulus": 70000.0}, "load_out": {"modulus": 70000.0}}, "adhesives": [{"shear_modulus": 800.0, "thickness": 0.2, "shear_strength": 35.0}],
             "steps": [{"length": 25.0, "load_in_thickness": 3.0, "load_out_thickness": 1.5}], "applied": {"load": 100.0}, "units": "mm-MPa"}
-    for of in [*SAFETY, "Use factor of safety {f} in total.", "Keep {f} in all."]:
+    for of in [*SAFETY, "Use factor of safety {f} in total.", "Keep {f} in all.", "Hold every {f} of safety."]:
         for factor in (2, 3):
             message = f"Now each strap carries 150 N/mm. {of.format(f=factor)}"
             for stated in ((said("safety.factor", str(factor)),), ()):
