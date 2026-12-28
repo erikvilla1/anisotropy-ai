@@ -77,7 +77,7 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 - The brief's question can be asked in one conversation, from the STEP file to the patch.
 - Our own shell gains a stiffness a caller adds (`solve_facet(added=...)`), used here for the walls' own pull; without it every other solve is as it was.
 - The materials are the library's or the engineer's own, never a guess at the part's: the answer names the ones it used.
-- The answer is not kept with the part when the page is opened again, the patch is not yet written as a STEP file, and no tool of the MCP server works a damaged part. Each is a later slice.
+- The answer is not kept with the part when the page is opened again (it is since amendment 2), the patch is not yet written as a STEP file, and no tool of the MCP server works a damaged part. Each is a later slice.
 - Not in it: fatigue, moisture and temperature; plies parting round the damage; the load the bond lets go at; a wall that carries by stretching under pressure; a curved wall.
 
 ## How we will know it was wrong
@@ -115,6 +115,22 @@ All with `cd fea && uv run pytest -q tests/test_damaged_part.py` unless another 
 **Not in it.** The page opened again still does not know of the damage; that is its own change.
 
 **Evidence.** `npx tsx --test tests/part-damage.test.ts` holds the rule and its words. Two scenarios of `tests/browser/part.spec.ts` failed on the page as it was and pass now: a new material approved alone, then the damage worked again; and a new material approved with a plain solve. The runs in them are the API's recorded answers, played; no assistant's reading of a sentence is tested by them.
+
+## Amendment 2, 2026-12-27 (the damage, its patch and their answer come back when the part is opened again; not yet confirmed by the founder)
+
+**Found.** After a reload the damage, the patch and their loads were gone from the card, the model and the tree, while the chat still showed the answer. "Make the patch 8 in" then had nothing to change.
+
+**Decision.**
+
+- A kept model (ADR-0206 amendment 6) holds `damage`: what was asked, whether the engineer wrote in inches, and the run that works it, by its job, the setup it was started on and the reference load it was asked for. Opened again, the page reads the run and shows its answer, or follows it if it still works. Nothing is solved again.
+- Because the run's own setup is kept beside it, a change made after the run is still found (amendment 1): a part opened again says what changed, as it did before. `run` is null when the last thing run left the damage out, and the page says that too.
+- An answer that cannot be read again is said ("The damaged part's answer could not be read again. Ask to work the damage again."), with the damage still on the part and no load beside it.
+
+**Rejected.** Keeping the answer's numbers in the project: two copies of a load can differ, and the run already holds the one that was solved.
+
+**Not in it.** A damage lost as the part is drawn again at another size is said until the page is opened again, not after.
+
+**Evidence.** `tests/part-damage.test.ts` and `api/tests/test_projects.py` hold what is read and what is refused. Four scenarios of `tests/browser/part.spec.ts` open the part again: after its answer, after a new material, after a plain solve, and with the run no longer there. The runs in them are the API's recorded answers, played.
 
 ## Amendment 7, 2026-12-27 (the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate; not yet confirmed by the founder)
 

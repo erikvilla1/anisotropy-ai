@@ -1341,9 +1341,10 @@ const relaid = (solves: boolean) => {
     steps: steps.map((s) => ({ ...s, state: s.tool === "solve" ? "planned" : "done" })) } } };
 };
 const DAMAGED_KN = kN(DAMAGE_STATES[1].carries.factor);
-async function damagedThen(page: Page, next: { plan: { ask: string }; approval: Record<string, unknown> }, last?: { plan: unknown; approval: Record<string, unknown> }) {
+async function damagedThen(page: Page, next: { plan: { ask: string }; approval: Record<string, unknown> }, last?: { plan: unknown; approval: Record<string, unknown> }, keep?: (page: Page) => Promise<unknown>) {
   const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, next.plan, ...(last ? [last.plan] : [])], [DAMAGE_APPROVAL, next.approval, ...(last ? [last.approval] : [])],
     PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  if (keep) await keep(page);
   await drop(page, "panel.step");
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
   await say(page, DAMAGE_PLAN.ask);
@@ -1380,6 +1381,69 @@ test("a damaged part whose layup changed shows none of the old loads as its own:
   await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
   await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
   await expect(page.getByTestId("part-damage-views")).toBeVisible();
+});
+
+test("a reload brings back the damage, the patch and their answer, and a sentence then changes them (ADR-0237 amendment 2)", async ({ page }) => {
+  const again = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000005", ask: "Make the patch 90 mm across" };
+  const asked = await api(page, DAMAGED_PANEL, [DAMAGE_PLAN, again], [DAMAGE_APPROVAL], PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  const kept = await keeping(page);
+  await drop(page, "panel.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await say(page, DAMAGE_PLAN.ask);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  const model = () => (kept.projects.get(id)!.content as { model: { damage: { asked: unknown; run: { job: string; setup: unknown } | null } | null } }).model;
+  await expect.poll(() => model().damage?.run?.job).toBe(String(DAMAGE.polls[0].job_id));
+  expect(model().damage!.asked).toEqual(DAMAGE_PLAN.steps[4].damage);
+  const shows = async () => ({ card: await page.getByTestId("part-card-answer").innerText(), verdict: await page.getByTestId("card-verdict").innerText(), tree: await page.getByTestId("part-tree-damage").innerText(), badge: await page.getByTestId("cv-badge").innerText() });
+  await expect(page.getByTestId("cv-badge")).toHaveText("Solved");
+  const before = await shows();
+  await page.reload();
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  expect(await shows()).toEqual(before);
+  expect(before.tree).toContain("Step patch");
+  await expect(page.getByTestId("part-damage-views")).toBeVisible();
+  await expect(page.getByTestId("part-damage-stands")).toHaveCount(0);
+  expect(asked.damages).toHaveLength(1); // read again, not worked again
+  await say(page, again.ask);
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[1].damaged).toEqual(DAMAGE_PLAN.steps[4].damage);
+});
+
+for (const solves of [false, true]) {
+  test(`a reload after ${solves ? "a plain solve of" : "a new material on"} a damaged part still says what the page said before it (ADR-0237 amendment 2)`, async ({ page }) => {
+    let kept!: Awaited<ReturnType<typeof keeping>>;
+    await damagedThen(page, relaid(solves), undefined, async (on) => { kept = await keeping(on); });
+    const id = new URL(page.url()).searchParams.get("project")!;
+    const said = page.getByTestId("part-damage-stands");
+    await expect(said).toBeVisible({ timeout: 30_000 });
+    if (solves) await expect(page.getByTestId("card-verdict")).toBeVisible({ timeout: 30_000 });
+    const before = await said.innerText();
+    await expect.poll(() => { const m = (kept.projects.get(id)!.content as { model: { damage: { run: unknown } | null; solve: unknown } }).model; return [m.damage !== null, m.damage?.run != null, m.solve !== null]; })
+      .toEqual([true, !solves, solves]);
+    await page.reload();
+    await expect(said).toHaveText(before, { timeout: 30_000 });
+    await expect(page.getByTestId("part-card-answer")).not.toContainText(DAMAGED_KN);
+  });
+}
+
+test("a damaged part whose answer cannot be read again after a reload keeps the damage and says so, with no load (ADR-0237 amendment 2)", async ({ page }) => {
+  await api(page, DAMAGED_PANEL, [DAMAGE_PLAN], [DAMAGE_APPROVAL], PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  const kept = await keeping(page);
+  await drop(page, "panel.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await say(page, DAMAGE_PLAN.ask);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("card-verdict")).toContainText(DAMAGED_KN, { timeout: 30_000 });
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { damage: { run: unknown } | null } }).model.damage?.run != null).toBe(true);
+  await page.route("**/v1/part-damages/*", (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "No such run." }) }));
+  await page.reload();
+  await expect(page.getByTestId("part-tree-damage")).toContainText("24 mm across, 4 plies deep");
+  await expect(page.getByTestId("part-damage-note")).toContainText("The damaged part's answer could not be read again. Ask to work the damage again");
+  await expect(page.getByTestId("cv-badge")).toHaveText("Ready to solve");
+  await expect(page.getByTestId("part-stage")).not.toContainText(DAMAGED_KN);
 });
 
 test("a plain solve of a damaged part says the damage is not in it, on the card, in the tree, the details and the chat (ADR-0237 amendment 1)", async ({ page }) => {
@@ -1485,7 +1549,8 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
   await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
-  await expect(worked.getByTestId("part-joint-no-factor")).toHaveText("No factor of safety is in these numbers. To count yours, multiply the load you apply by it.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No factor of safety is applied.");
+  await expect(worked.getByTestId("part-joint-factor")).toContainText("No other lowering of a strength or raising of a load is counted.");
   await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
   await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
   // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { besideOf, cardMethod, cardWords, cardAnswers, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows, withFactorSaid } from "../lib/joint-card";
-import { jointAnswer } from "../lib/joint-chat";
-import { EMPTY_JOINT, FACTOR_NOT_COUNTED, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
+import { besideOf, cardMethod, workedOut, checkNeeds, formSaid, jointFigures, jointWorked, jointWorking, peaksAtEnd, stillWorked, valueRows } from "../lib/joint-card";
+import { EMPTY_JOINT, jointEmpty, jointSent, type JointAnswer, type JointCheck, type JointTable } from "../lib/joint";
 import { shown } from "../lib/repair";
+import { cardAnswers, cardWords, jointAnswer } from "./without-factor";
 
 // A bonded joint's answer in its conversation (ADR-0184 amendment 31): every number of the card is the engine's, read from the answers the
 // API gave (tests/fixtures/joint and tests/fixtures/planner/joint-talk.json).
@@ -132,13 +132,15 @@ test("a card says a line once over all its answers, and the sizes worked out of 
   assert.deepEqual(workedOut(["State the joint: 30 mm long"]), []);
 });
 
-test("every bonded card says once, before the rest, that a factor of safety in the message may not be counted, whatever was asked and whether the load holds or not", () => {
-  const asks = ["peak", "limit", "failure", "breaks", "whole"] as const;
-  for (const asked of [...asks.map((a) => [a]), ["limit", "failure"], ["peak", "limit"]] as (typeof asks)[number][][]) for (const question of ["Will the bond hold?", "What is the margin of safety with a factor of safety of 1.5?", "What is the largest load it can carry with a factor of safety of 2?", ""]) {
-    const cards = withFactorSaid(cardAnswers(asked.map((a) => jointAnswer(a, LAP.report, question)), LAP.report)), lines = cards.flatMap((c) => [c.lead, c.second, ...c.rest]);
-    assert.equal(lines.filter((line) => line === FACTOR_NOT_COUNTED).length, 1, `${asked} ${question}`);
-    assert.equal(cards[0].rest[0], FACTOR_NOT_COUNTED);
-  }
-  const twice = withFactorSaid(withFactorSaid(cardAnswers([jointAnswer("limit", LAP.report, "Will the bond hold?")], LAP.report)));
-  assert.equal(twice[0].rest.filter((line) => line === FACTOR_NOT_COUNTED).length, 1);
+test("a ply from the library is listed by its name, its data set and the values the engine reads of it, in the joint's units (ADR-0184 amendment 49)", () => {
+  const listed = (row: object, units?: JointTable["units"]) => { const rows = valueRows({ ...LAP.joint, ...(units ? { units } : {}), adherends: { ...LAP.joint.adherends, load_in: { layup: "[0/45/-45/90]2s", ply_thickness: 0.183, ...row } } });
+    return (is: string) => rows.find((r) => r.is === `The part the load comes in through: ${is}`)?.value; };
+  const as4 = listed({ library: "as4-3501", dataset: "daniel-ishai-2006-as4-3501-v2" });
+  assert.deepEqual(["ply", "ply thickness", "ply E1", "ply nu12", "ply F1t", "ply F1c", "ply F2t", "ply F2c", "ply F6"].map(as4),
+    ["AS4 / 3501-6, Daniel & Ishai 2006 · typical values, from the material library", "0.183 mm", "147,000 MPa", "0.27", "2,280 MPa", "1,725 MPa", "57 MPa", "228 MPa", "76 MPa"]);
+  assert.equal(as4("material"), undefined); // the ply says it
+  assert.equal(listed({ library: "as4-3501" })("ply"), as4("ply")); // no data set named: the material's primary one, as the engine takes it
+  assert.equal(listed({ library: "as4-3501" }, "US")("ply F1t"), "330.686 ksi");
+  assert.notEqual(listed({ library: "im7-8552" })("ply F1t"), as4("ply F1t"));
+  assert.equal(listed({ library: "one-we-do-not-hold" })("ply"), "one-we-do-not-hold, from the material library");
 });

@@ -39,7 +39,7 @@ function ImproveBars({ view }: { view: ImproveView }) {
   );
 }
 
-export function ImproveCard({ found, under, check, bonded, method, folds = [], old, actions, used }: { found: Improved; under?: string[]; check?: string | null; bonded?: { pushed: boolean; single: boolean }; method: string; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode }) {
+export function ImproveCard({ found, under, check, bonded, method, folds = [], old, actions, used }: { found: Improved; under?: string[]; check?: string | null; bonded?: { pushed: boolean; single: boolean; sheared?: boolean }; method: string; folds?: CardFold[]; used?: ValuesUsed; old?: ReactNode; actions?: ReactNode }) {
   if (found.refused) return <div className="ac-gap" data-testid="improve-gap"><p><strong>What would help could not be worked</strong></p><p>{found.refused}</p></div>;
   const view = improveView(found, under, bonded);
   return <AnswerCard testId="improve-card" answers={[{ lead: view.lead, second: view.second, rest: view.rest, check }]} method={method} old={old} actions={actions} used={used}
