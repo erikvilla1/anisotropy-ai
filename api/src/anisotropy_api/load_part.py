@@ -71,6 +71,25 @@ def _on_one(sentence: str, place: Written) -> str | None:
 
 
 
+_OF_IT = r"(?:hold|take|carry|bear|see|feel|get|support|transfer|transmit|pass|react|resist|withstand|stand|handle|survive|manage|endure|sustain|cope\s+with|stand\s+up\s+to|deal\s+with|live\s+with)"
+_OF_WHAT = r"(?:(?:of\s+)?(?:the|these|those|its|our)\s+(?:\w+\s+)?)"
+_OTHER_BOLT = r"(?!(?:and|or|in|of|joint|fewer|less|more|extra|\w+er)\b)"
+_ASKED_OF_ONE = re.compile(  # a question of whether one bolt or row, or each, holds the load, which is then that one's: "does each bolt hold 4 kN?"; "does each bolt hold at 40 kN?" is of the joint under it, and "would a 10 mm bolt hold 40 kN?" of a size
+    rf"\b(?:does|do|did|will|won|would|can|could|should|must|may|is|are)(?:n?['’]t)?\s+(?:"
+    rf"(?:each|every|one|any(?:\s+one)?|a\s+single)\s+(?:(?:single\s+|one\s+)?of\s+(?:them|{_OF_WHAT}(?:{_BOLT}|(?P<rows>rows)))|(?:{_OTHER_BOLT}(?!{_BOLT}\b|rows?\b)[\w.-]+\s+){{0,3}}?(?:(?!\w+s\b){_BOLT}|(?P<row>row)))(?:['’]s\s+\w+|\s+(?:holes?|shanks?))?"
+    rf"|(?:an?|the)\s+(?:{_OTHER_BOLT}(?!{_BOLT}\b|rows?\b)[a-z][a-z-]*\s+){{0,2}}?(?:(?!\w+s\b){_BOLT}|(?P<a_row>row))|(?:they\s+|(?:all\s+)?{_OF_WHAT}?{_BOLT}\s+)?each)"
+    r"\s+(?:(?:in|of)\s+(?:the|this|that|our)\s+(?:\w+\s+)?(?:joint|splice|lap|connection|row|patch|group|pattern)\s+)?(?:(?!(?:at|under|when|if|the|in|fewer|less|more|size|joint|group|pattern|that|which)\b)\w+\s+){0,2}?"
+    rf"(?:{_OF_IT}|be\s+(?:loaded|pulled)\s+(?:to|with|by)|up\s+to|(?:fine|ok|okay|safe|good|happy|strong\s+enough|enough|able)\s+(?:with|for|to\s+{_OF_IT}))\s+(?:(?:an?|the|its)\s+(?:\w+\s+)?(?:load|force|pull|shear)\s+of\s+)?(?:(?:up\s+to|about|around|roughly|the|its|a|full)\s+){{0,2}}$", re.I)
+_THE_WHOLES = re.compile(r"\s*(?:(?:load|force|pull)\s+)?(?:(?:on|over|across|through|for|in|of)\s+(?:the|this|our|all)\s+(?:\w+\s+)?(?:joint|splice|lap|connection|bolts|fasteners|rivets)\b|in\s+(?:all|total)\b|altogether\b|overall\b|total\b)", re.I)
+
+
+def _asked_of_one(sentence: str, place: Written, rows: int) -> bool:
+    """Whether a question asks if one bolt or row, or each of them, holds this very load: "does each bolt hold 4 kN?", "can one bolt take 4 kN?"."""
+    a = next((a for a, b in _sentences(sentence) if a <= place.start < b), 0)
+    found = _ASKED_OF_ONE.search(sentence[a:place.start])
+    return bool(found) and (rows > 1 or not (found["row"] or found["rows"] or found["a_row"])) and not _THE_WHOLES.match(sentence, place.stop)
+
+
 # one of two sides: a strap's, a bond's or a shear plane's share of a joint that has two
 _STRAP = (r"(?:(?<!middle )(?<!inner )(?<!central )(?<!main )(?:straps?|covers?|cover\s+plates?|splice\s+plates?)|bond(?:\s*-?\s*lines?)?|bonds|glue\s*-?\s*lines?|(?:adhesive|glue|bond)\s+layers?|films?|interfaces?|(?:shear\s+)?planes?"
           r"|(?:outer|outside)\s+(?:plates?|parts?|sheets?|members?|adherends?|laminates?|ones?))\b")
@@ -658,7 +677,7 @@ def loads(entries: list[dict[str, Any]], sentence: str, held: dict[str, Any] | N
                 one = None
             elif straps and _on_strap(sentence, place) or sided and _SIDED.search(clause) and not re.search(rf"\b(?:{_BOLT}|holes?|rows?)\b|\bplanes?\b", clause, re.I) or straps and count == 1 and _left_open(sentence, place, False, True):
                 one = "open strap"
-            elif count != 1 and (_on_one(sentence, place) or not shared_by_all(place, sentence) and _left_open(sentence, place, True, False)):
+            elif count != 1 and (_on_one(sentence, place) or _asked_of_one(sentence, place, rows) or not shared_by_all(place, sentence) and _left_open(sentence, place, True, False)):
                 one = "open"
                 if re.search(r"\b(?:lines?|columns?)\b", clause, re.I) and _on_one(sentence, place) == "row" and across == 1:  # a line along the load: with one bolt across it is all the width worked
                     one = None
