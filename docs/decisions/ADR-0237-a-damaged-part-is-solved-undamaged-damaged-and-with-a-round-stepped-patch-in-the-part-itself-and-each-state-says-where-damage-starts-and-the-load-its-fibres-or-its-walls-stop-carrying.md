@@ -251,9 +251,10 @@ Without a patch, damage through the wall was right; damage part of the way throu
 - The sentence a part was drawn from is kept as the source of its shape, and the report names it in place of "The file".
 - A run asked in a sentence with no unit is said as the last run was, also after a reload, when the conversation is gone. Its reference load is kept while the part is loaded as it was.
 - Plies added or taken out of the same materials change the layup and not the material (`changedSince`).
+- Damage counted in plies from a face keeps its count when plies are added inside that depth, so it then takes in the added plies and fewer of the old ones. The plan's line says how many of each before the approval, and to say the depth if that is not so (`damage_words`, `part_stack.py`). Damage through the wall, a depth the sentence gives anew and plies added beyond the depth say nothing.
 
-**Rejected.** Working the damage again after a change of a load or a support: an engineer often states several in a row, and each would be solved. Solving without saying so on the plan: the approval would cover something not read.
+**Rejected.** Working the damage again after a change of a load or a support: an engineer often states several in a row, and each would be solved. Solving without saying so on the plan: the approval would cover something not read. Moving the damage inward by the plies added: the engineer may mean plies laid before the damage or after it, and only they know.
 
 **Not in it.** The coordinates of a plan in inches. The layup's thickness and the criterion in the tree after a reload: they come from the setup's check, which is not asked again when a part is opened. The server's own words, which other pages share.
 
-**Evidence.** `tests/damage-again.test.ts`, `tests/part-inches.test.ts`, `tests/part-damage.test.ts`, and scenarios of `tests/browser/part.spec.ts` and `tests/browser/part-start.spec.ts`.
+**Evidence.** `api/tests/test_part_stack.py`, `tests/damage-again.test.ts`, `tests/part-inches.test.ts`, `tests/part-damage.test.ts`, and scenarios of `tests/browser/part.spec.ts` and `tests/browser/part-start.spec.ts`.

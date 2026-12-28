@@ -391,6 +391,26 @@ def line(typed: pp.Typed, before: dict[str, Any], after: dict[str, Any], sentenc
     return f"{lead}. {made}"
 
 
+def damage_words(change: dict[str, Any], before: dict[str, Any], held: dict[str, Any] | None, read: Any = None) -> str:
+    """What damage counted in plies takes in once plies are added inside its depth, said before the plan is approved: the count stays, so
+    the plies it means do not (ADR-0237 amendment 8). `held` is the damage the page holds, `read` the plan's own damage step.
+    Nothing where that step gives another depth or wall, or where no added ply is that near the damaged side."""
+    damage = (held or {}).get("damage") or {}
+    depth = damage.get("depth")
+    if (change["action"] != "add_plies" or damage.get("wall") not in change["walls"] or not isinstance(depth, dict) or not depth.get("plies")
+            or (read is not None and (read.depth != depth or read.wall != damage["wall"]))):
+        return ""
+    deep, added, side = int(depth["plies"]), len(change["angles"]), depth.get("from") or "side_a"
+    under = {"each_face": 0, side: 0, "middle": len(_region_of(before, damage["wall"])) // 2}.get(change["place"])  # old plies between the side and the added ones
+    taken = 0 if under is None else max(0, min(added, deep - under))
+    if not taken:
+        return ""
+    new = ("the added ply" if added == 1 else f"the {added} added plies there") if taken == added else f"{taken} of the {added} added plies there"
+    old = deep - taken
+    return (f". The damage stays {deep} {'ply' if deep == 1 else 'plies'} deep from side {side[-1].upper()}: it now takes in {new} and "
+            f"{'none' if old == 0 else old} of the old ones. Say its depth if that is not so")
+
+
 def _added_ply(change: dict[str, Any], plies: list[dict[str, Any]]) -> dict[str, Any]:
     return plies[-1] if change["place"] == "side_b" else plies[(len(plies) - len(change["angles"])) // 2] if change["place"] == "middle" else plies[0]
 
