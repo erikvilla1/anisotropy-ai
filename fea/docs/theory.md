@@ -1621,7 +1621,15 @@ Inside a curved wall the tie is sized by the wall's curvature (ADR-0182 amendmen
 
 with $`k`$ the element's largest turn per length to an edge-neighbour across no fold, the angle $`\phi`$ between their normals over the distance between their centres, and $`\phi`$ that angle, computed by `element_bends` and `smooth_neighbours`. A flat wall keeps 0.01 exactly. $`s`$ is the share of softening let stand: on the thick twisted beam at 48 by 8 the shell reads 0.42 % larger than with a firm tie, against 3.29 % at 0.01, and the quarter circle lets go 0.13 % against 0.95 %. It sits at the upper edge of a plateau by design, since the softening is held near $`s`$: at 0.0025, 0.005 and 0.01 the beam reads 1.0015, 1.0026 and 1.0070 of the published value at 48 by 8 and the [45/-45] panel at $`t/R`$ 0.05 pushed along its axis 1.0008, 1.0008 and 1.0019 of the bricks. The ceiling $`a / \phi^2`$ keeps a coarse facet, whose own turn a firm tie would hold against the membrane's rigid rotation, from locking (the quarter circle at 24 by 4 read 0.93 of the bricks at ten times the tie); $`a`$ sits where only the coarsest beam, 12 by 2 (7.5 degrees between elements), feels it: 1.0252, 1.0107 and 1.0034 at 1.85, 3.7 and $`7.4 \times 10^{-4}`$, every other case unchanged. 0.1 is where the curved checks stop moving. The rule is derived from the softening's form and shaped on the thick twisted beam, the quarter circle and the cylindrical panels of Section 20.12; held out, a pinched cylinder, a closed laminated tube at $`t/R`$ 0.08 under a pressure and a torque, a doubly curved laminated panel and a cylindrical panel of a new layup moved by at most 0.22 percentage points against bricks, toward or away: they show it does no harm, and, the tie barely acting in most of them, are weak evidence of benefit. The roof, the hemisphere and the thin beam read as before to the last digit; the folds are untouched.
 
-<!-- code: drilling_rows_all, shear_mean, rotational_mean, fold_elements, smooth_neighbours, element_bends, element_stiffness_facet -->
+An element whose plies have cracked keeps of its tie what its laminate keeps of its least shear stiffness (ADR-0205 amendment 13),
+
+```math
+\gamma \leftarrow \gamma\, \frac{\min_\varphi A_{66}(\varphi)}{\min_\varphi A_{66}^0(\varphi)}, \qquad \min_\varphi A_{66}(\varphi) = \bar{A}_{66} - \frac{1}{8}\sqrt{(A_{11} + A_{22} - 2 A_{12} - 4 A_{66})^2 + 16\,(A_{16} - A_{26})^2} ,
+```
+
+$`A^0`$ the whole laminate's and $`\varphi`$ any direction in the plane, computed by `least_shear`. $`\bar{A}_{66}`$ alone does not fall when the plies split along their fibres, since it is mostly the fibres' own stiffness. A row of elements split through turns as its two sides slide by $`\delta`$, $`\omega = \delta / 2h`$ in a row $`h`$ high, and a tie that is not let go carries a load across it that grows with $`\delta / h`$: a sheet of 0 and 90 degree plies whose middle row, 0.1 mm high, was split through still held 0.53 of its force, and holds under 0.001 of it now (`fea/tests/test_facet_softening.py`). Beside a fold the tie is the joint's and stays.
+
+<!-- code: drilling_rows_all, shear_mean, least_shear, rotational_mean, fold_elements, smooth_neighbours, element_bends, element_stiffness_facet -->
 
 ### 19.4 Loads, supports and the solve
 
