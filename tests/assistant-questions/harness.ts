@@ -74,7 +74,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "imported-pull", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "repair-pushed", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "repair-thin-bond", "repair-middle-break", "repair-middle-whole", "repair-wide-hole", "repair-unbalanced", "repair-range", "repair-past-limit", "repair-pushed", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "own-ply", "joint", "joint-new", "repair-new", "bolted", "bolted-new", "scarf", "scarf-new"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
@@ -372,6 +372,7 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-wide-hole": panelSets(repairHeld("example-answer", "example-solve", "example-bond", "example-plies")),
   "repair-unbalanced": unbalanced(repairHeld("example-answer")),
   "repair-pushed": repairHeld("example-pushed-answer", "example-pushed-solve"), // the example pushed at 100 N/mm: its slice solved, and no run to failure, which follows a pull alone
+  "repair-past-limit": repairHeld("example-past-limit-answer", undefined, "example-bond", "example-plies"), // the example's own 100 N/mm raised to 300, past its elastic limit of 237.1
   "repair-range": repairHeld("external-range-answer", undefined, undefined, "external-range-plies", false, false),
 };
 type BoltedAsk = { route: "general" | "bolted-plan" | "bolted-unread" };

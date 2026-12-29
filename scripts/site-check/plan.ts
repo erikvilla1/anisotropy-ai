@@ -51,6 +51,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "repair-wide-hole": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-range": "carrying a repair at a low and a high is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   "repair-unbalanced": "the check opens our own example, whose laminate is balanced: the words for one that is not are held by the page's own tests",
+  "repair-past-limit": "the check opens our own example, whose load is under its elastic limit: one loaded past it is held by the page's own tests",
   "repair-pushed": "the check opens our own example, which is pulled: a pushed repair's words are held by the page's own tests",
   part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",
   joint: "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
@@ -134,6 +135,10 @@ export function plan(mode: Mode, features: readonly string[] = [], from: readonl
  * than its bank's, so the page is set up again after it (the second run asked "what units are you using?" after "work in metres"). A plan
  * changes nothing until it is approved, but its question back would take the next message as its answer, and its card draws on the model. */
 const CHANGES: ReadonlySet<string> = new Set(["patterns", "name", "plan", "cad-change", "wing-cad-change", "repair-cad-change"]); // a CAD change is shown over the part, waiting for Apply
+
+/** Whether a page's chat goes by what was said before, so that each of its questions is asked in a chat of its own: a repair's reads the loads and the
+ * factors of safety of every message (ADR-0136 amendments 14 and 18), and its bank holds each question to a talk of its own `after` messages alone. */
+export const ownChat = (page: string): boolean => page.startsWith("repair");
 
 /** Whether a question's route may move the page on or change its rows, so the page is checked and set up again after it. */
 export const moves = (question: Question): boolean => MOVES.has(question.route) || CHANGES.has(question.route);

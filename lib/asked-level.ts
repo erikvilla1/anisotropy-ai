@@ -2,6 +2,7 @@
  * load?". A result is solved at one load, and its Yes or No is that load's; a question that names another level is answered at that
  * level or gets no Yes and no No. The page compares what the result already holds and computes no result. */
 import { factorPhrases, readable, SHORT_RUN, SAFETY_NAME, type FactorPhrase } from "./factor-words";
+import { energyFigures, isEnergy } from "./fracture-energy";
 import { changeOfLoad, loadOffBy, shareOffBy } from "./load-change";
 import { readOnce } from "./message-text";
 import { MIXED_WORDS_SOURCE, NUMBER_SOURCE, readNumber, readWorded, SHARE_WORDS_SOURCE, WORDED_SOURCE } from "./numbers";
@@ -89,10 +90,11 @@ export const unitsInFigures = (text: string): string => stroked(text).replace(IN
 
 /** Every load, or movement, a text states with a unit, in the order written. */
 export function quantitiesIn(typed: string): Quantity[] {
-  const text = unitsInFigures(typed), found: Quantity[] = [];
+  const text = unitsInFigures(typed), found: Quantity[] = [], energies = energyFigures(text);
   for (const m of text.matchAll(QUANTITY)) {
     const value = readNumber(m[1]), unit = unitOf(m[2]);
     if (!unit || !Number.isFinite(value)) continue;
+    if (unit[1] === "running load" && isEnergy(energies, m.index)) continue; // a fracture energy has a load's unit and is none
     const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
     if (unit[1] === "length" && !((MOVED.test(before) || MOVES.test(after)) && !PLACED.test(after))) continue;
     if ((unit[1] === "mass" || unit[0] === "g") && !BORNE.test(before) && !(unit[1] === "mass" && HUNG.test(after))) continue;

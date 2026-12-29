@@ -4,7 +4,8 @@
  * holds it. */
 import { elasticLimit, kindOf, LIMITS, peakPlace, shown, unitText, valueAt, type RepairAnswer, type RepairDescription, type RepairReport, type RepairViews, type SliceReport, type SolveNeed } from "./repair";
 import { NOT_MADE, readPlannedAsk, readRepairAsk, repairElsewhere, repairAnswer, type RepairAsk, type RepairHeld, type RepairSaid, type RepairTopic } from "./repair-chat";
-import { runsAsked } from "./repair-level";
+import { LOAD_CHANGED } from "./factor-words";
+import { askedAt, pointsBack, runsAsked } from "./repair-level";
 import { askedAgain, NO_FACTOR, recordOf, saysFactor, saysStated, statedFactors, type FactorSaid } from "./repair-safety";
 import type { JointForm } from "./joint-card";
 
@@ -36,14 +37,30 @@ export function cardAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, 
 /** The whole answer: what is said of a repair just stated, or changed, where nothing was asked. */
 export const wholeAnswer = (held: RepairHeld, safety?: FactorSaid, before: readonly string[] = []): RepairCardAnswer | RepairSaid =>
   cardAnswer({ route: "repair-result", topic: held.report?.lap.answer ? "shear" : "limit", ...(safety !== undefined ? { safety } : {}), level: { question: "", before } }, held, "number", "");
+/** A message that asks for a search, by how it opens. Any other states what it says, though a range of it can also be swept: "the panel sees
+ * between 300 and 400 N/mm", "the best patch must hold 350 N/mm", "the sweep showed a load of 350 N/mm". */
+const SEARCHES = /^\W*(?:(?:please|and|now|then|so|ok(?:ay)?|can|could|would|will|you|we|i|let|us|want|need|like|to|me|just|also|d|s|ll)\W+)*(?:(?:find|search|sweep|which|what|how|try|compare|vary|scan|optimi[sz]e|minimi[sz]e|look|list|rank|(?:the\s+|a\s+)?(?:smallest|shortest|thinnest|fewest|best|largest|longest)(?!.*\b(?:must|needs?|ha(?:s|ve)\s+to|should|sees?|is|was)\b))\b|(?:run|do|make|start|show|give|get|suggest|pick|choose|design|size)\b.*\b(?:sweep|search|smallest|shortest|thinnest|fewest|best|largest|longest)\b)/i;
+/** A sentence that says what the load is stands, whatever else it holds: "the best estimate of the load is 350 N/mm". */
+const STATES_LOAD = /\b(?:loads?|loading|pull|push|tension|compression)\b[^?.;]*(?:\b(?:is|are|was|were|will\s+be|equals?|reaches)\b|[=:])\s*[^?;]*\d|\d[^?.;]*\b(?:is|are|was)\s+(?:[\w'’]+\s+){0,4}(?:loads?|pull|push|tension|compression)\b/i;
+/** What was said before a question, with the searches left out: the load of "the smallest repair that stays elastic at 60 N/mm" is what other
+ * repairs are held to, and says nothing of this one's (amendment 18). Kept where the question points back to a load said before. */
+function withoutSearches(before: readonly string[], question: string): string[] {
+  let last: RepairAsk | undefined;
+  return before.map((message) => {
+    if (!/\d/.test(message)) return message;
+    const [text] = message.split(LOAD_CHANGED);
+    last = readRepairAsk(text.trim(), "flush", last?.route === "repair-sweep" ? last : undefined);
+    return (last.route === "repair-sweep" || last.route === "repair-search") && !pointsBack(question) && SEARCHES.test(text) && !STATES_LOAD.test(text) ? (message.includes(LOAD_CHANGED) ? LOAD_CHANGED : "") : message;
+  });
+}
 /** A question read, with the record of the factors of safety the person stated: the question's own, else the last one of `talk`, their messages up
  * to it (amendment 14). One judged at a load is judged at that load times the factor counted; a load that already had it is not guessed at, and
  * the line under the answer says which load the factor multiplies. */
 export function withStated(ask: RepairAsk, message: string, talk: readonly string[]): RepairAsk {
-  const question = askedAgain(message, talk) ?? message, before = talk.at(-1) === message ? talk.slice(0, -1) : talk; // "with a factor of safety of 2?" goes on from the question before it
+  const question = askedAgain(message, talk) ?? askedAt(message, talk) ?? message, all = talk.at(-1) === message ? talk.slice(0, -1) : talk, before = withoutSearches(all, question); // "with a factor of safety of 2?" goes on from the question before it
   if (ask.route === "repair-command") return { ...ask, level: { question, before } };
   if (ask.route !== "repair-result" && ask.route !== "repair-reference") return ask;
-  return { ...withFactors(ask, message, talk), level: { question, before } };
+  return { ...withFactors(ask, message, talk), level: { question, before, all } };
 }
 function withFactors(ask: Extract<RepairAsk, { route: "repair-result" | "repair-reference" }>, question: string, talk: readonly string[]): Extract<RepairAsk, { route: "repair-result" | "repair-reference" }> {
   const safety = statedFactors(question, talk), { counts } = recordOf(safety), own = recordOf(ask.safety).counts ?? 1; // `times` holds the factor the question itself states
