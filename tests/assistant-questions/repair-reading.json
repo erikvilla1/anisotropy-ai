@@ -132,7 +132,7 @@
   {
    "ask": "Bonded patch with steps of 12 mm and 5 plies over a 50 mm hole. What load can it carry?",
    "kind": "change",
-   "style": "short",
+   "style": "terse",
    "page": "repair",
    "route": "read",
    "live": {
@@ -354,7 +354,7 @@
   {
    "ask": "Tapered patch on a 3 mm thick quasi-isotropic skin, hole 1 in. Bondline 0.2 mm. 150 kN/m. Is it OK?",
    "kind": "change",
-   "style": "short",
+   "style": "terse",
    "page": "repair",
    "route": "read",
    "live": {
