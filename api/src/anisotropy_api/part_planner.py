@@ -78,7 +78,7 @@ from typing import Any, NamedTuple
 from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import derived, part_services, part_stack, planner, ply_thickness, specialists, tool_list
+from . import derived, part_clicks, part_services, part_stack, planner, ply_thickness, specialists, tool_list
 from .layup_asked import LAYUP_BRACKET, thicker_question
 from .message_text import ends_at, last_end
 from .theory import SUPPORTS_LOADS
@@ -698,6 +698,12 @@ class EdgeGroup:
     lies_in: list[str] = field(default_factory=list)
     end: tuple[int, str, float] | None = None
     mirrors: str | None = None  # the end across the part from it, when the part's shape is its own mirror image between them
+    out: tuple[int, str] | None = None  # a clicked edge's: the axis and side it faces out of its wall, the way a pull on it goes (ADR-0253)
+
+    @property
+    def faces(self) -> tuple[int, str] | None:
+        """The axis and side a pull on these edges goes: an end's, or a clicked edge's."""
+        return self.end[:2] if self.end is not None else self.out
 
 
 @dataclass
@@ -723,6 +729,8 @@ class Offer:
     # the damage and the patch of the damaged part the page holds (ADR-0237, `part_damage_plan.held`): what a sentence that changes one of
     # their values keeps; None before one was run
     damaged: dict[str, Any] | None = None
+    clicks: list[part_clicks.Click] = field(default_factory=list)  # the places clicked for the sentence (ADR-0253)
+    click_groups: dict[tuple[str, str], str] = field(default_factory=dict)  # the edge group of each edge and hole clicked
 
 
 def nameless(part_map: Any) -> Any:
@@ -931,6 +939,25 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any], damaged: Any = N
     return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
                  directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
                  span=span, root_open=root_open, names=names, panel=open_hole_panel(part_map), damaged=part_damage_plan.held(damaged))
+
+
+def with_clicks(offer: Offer, clicks: list[part_clicks.Click]) -> Offer:
+    """The offer with the places clicked for the sentence (ADR-0253): each clicked edge or hole an edge group of its own, where no group is
+    it alone, with the way it faces. A part with a place clicked is planned here, never opened as a coupon, which has no place of its own."""
+    if not clicks:
+        return offer
+    groups, mine = dict(offer.groups), {}
+    for click in clicks:
+        if click.kind not in ("edge", "hole"):
+            continue
+        wall = offer.walls[click.wall]
+        edge = next(e for e in (wall.holes if click.kind == "hole" else wall.edges) if e.id == click.id)
+        alone = next((g.id for g in groups.values() if {offer.canonical[e.key] for e in g.edges} == {offer.canonical[edge.key]}), None)
+        ident = alone or f"{click.kind}-{click.wall}-{click.id}"
+        group = groups[alone] if alone else EdgeGroup(ident, _hole_words(edge) if edge.hole else _edge_words(edge, wall), [edge], [edge.wall])
+        groups[ident] = dataclasses.replace(group, out=part_clicks.outward(offer.part_map, click))
+        mine[click.key] = ident
+    return dataclasses.replace(offer, groups=groups, clicks=list(clicks), click_groups=mine, panel=None)
 
 
 def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list[float]] | None:
@@ -1483,6 +1510,8 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
     }
     if offer.damaged is not None:
         view["damaged"] = offer.damaged
+    if offer.clicks:
+        view["clicked"] = part_clicks.view(offer.clicks, offer.click_groups)
     shown = past_jobs_shown(past_jobs)
     if shown:
         view["past_jobs"], view["past_jobs_rule"] = shown, PAST_JOBS_RULE
@@ -1853,7 +1882,7 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
     text = _plain(sentence)
     axis = direction[1]
     pointing = (1 if direction[0] == "+" else -1) * sign
-    ends = [offer.groups[g].end for g in groups]
+    ends = [offer.groups[g].faces for g in groups]
     along_ends = bool(ends) and all(end is not None and AXES[end[0]] == axis for end in ends)
     pulled, pushed = bool(PULL.search(text)), bool(PUSH.search(text))
     up, down = _senses(text)
@@ -1872,7 +1901,7 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
         if len(outward) == 1:
             wanted = ("+" if outward.pop() * (1 if pulled else -1) > 0 else "-") + axis
             if effective != wanted:
-                return [f"the sentence {'pulls' if pulled else 'pushes'} on the end, and the step's {what} points along {effective}"]
+                return [f"the sentence {'pulls' if pulled else 'pushes'} on the {'end' if offer.groups[groups[0]].end else 'edge'}, and the step's {what} points along {effective}"]
     return []
 
 
@@ -1895,7 +1924,7 @@ def _sense_words(effective: str, groups: list[str], sentence: str, offer: Offer)
     up, down = _senses(text)
     if axis == "z" and up != down:
         return f"{'up' if up else 'down'} ({effective})"
-    ends = [offer.groups[g].end for g in groups]
+    ends = [offer.groups[g].faces for g in groups]
     pulled, pushed = bool(PULL.search(text)), bool(PUSH.search(text))
     if ends and all(end is not None and AXES[end[0]] == axis for end in ends) and pulled != pushed:
         outward = {1 if end[1] == "high" else -1 for end in ends}
@@ -5563,6 +5592,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if not typed.reasons:
             planned.append((index, tool, typed, quote, None))
 
+    if offer.clicks and not out.reasons and bond_asked is None:  # each step on the place its words point at (ADR-0253)
+        out.reasons += _off_clicks(planned, sentence, offer, damage, repair, steps)
+        if out.reasons:
+            out.asking = part_clicks.asked_again(offer.clicks)
+    elif offer.clicks and any("which way" in reason or "points along" in reason for reason in out.reasons):
+        out.asking = part_clicks.asked_again(offer.clicks)
     total = len(planned) + (1 if solved_at is not None else 0)  # the check the software adds before the solve
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
@@ -5757,6 +5792,36 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check, "buckling" if run_tool == "buckling" else "solve")
     return out
+
+
+def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair: "RepairRead | None", steps: list) -> list[str]:
+    """Why the plan's steps are not on the places clicked (`part_clicks.reasons`), each with its step."""
+    seam = offer.canonical
+    placed, others = [], []
+    for index, tool, typed, quote, _ in planned:
+        change = typed.change if typed is not None and typed.change is not None else {}
+        on = change.get("on") or []
+        place = part_clicks.Placed(index, tool, quote)
+        if tool == "damage" and damage is not None:
+            groups = next((s["args"].get("edges") or [] for s in steps if isinstance(s, dict) and s.get("tool") == "damage"), [])
+            place.walls, place.point = frozenset({damage.wall} - {None}), tuple(damage.at) if damage.at else None
+            place.measured = frozenset(seam[e.key] for g in groups if g in offer.groups for e in offer.groups[g].edges)
+        elif tool == "repair" and repair is not None:
+            place.walls = frozenset({repair.wall} - {None})
+        elif not change or tool in ("criterion", "material"):
+            others.append(quote)
+            continue
+        else:
+            place.edges = frozenset(seam[(o["wall"], o.get("hole") or o["edge"])] for o in on if isinstance(o, dict))
+            place.walls = frozenset([o for o in on if isinstance(o, str)] + list(change.get("walls") or [])
+                                    + [w for r in change.get("regions") or [] for w in r["walls"]] + ([change["wall"]] if change.get("wall") else []))
+            place.point = tuple(change["at_mm"]) if change.get("at_mm") else None
+            place.zero = tuple(tuple(r["zero_degrees"]) for r in change.get("regions") or [])
+        placed.append(place)
+    change = _plain(planner.change_words())
+    since = max(sentence.lower().rfind(change), 0) if change else 0
+    return [why if step is None else f"step {step}: {why}"
+            for step, why in part_clicks.reasons(placed, sentence, offer.clicks, offer.part_map, seam, others, since, tools_on_offer(offer))]
 
 
 def _around(setup: dict[str, Any], changes: list[tuple[int, dict[str, Any]]], change: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:

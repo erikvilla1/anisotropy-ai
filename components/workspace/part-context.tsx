@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { forgetTalk } from "./conversation";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
@@ -11,6 +11,7 @@ import {
 import { planTouches } from "@/lib/part-page";
 import type { ShownIn } from "@/lib/part-progressive";
 import { sameHoles, type PartFeatures } from "@/lib/part-pick";
+import type { ClickedPlace } from "@/lib/part-clicks";
 import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
@@ -63,6 +64,9 @@ export type PartState = {
   kept_as: string | null;
   /** the kept model and its file deleted, and the page emptied; the words of a delete that did not go through */
   forget(): Promise<string | null>;
+  /** the places clicked for the next message, in the order clicked (ADR-0253); a new part has none */
+  clicks: readonly ClickedPlace[];
+  setClicks: Dispatch<SetStateAction<readonly ClickedPlace[]>>;
   /** what the last approved plan touched, lit on the model */
   touched: { walls: Set<string>; edges: Set<string> } | null;
   /** the solve as last read, and the setup it was started on */
@@ -183,6 +187,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [check, setCheck] = useState<PartCheck | null>(null);
   const [touched, setTouched] = useState<PartState["touched"]>(null);
   const [sources, setSources] = useState<Sources>({});
+  const [clicks, setClicks] = useState<readonly ClickedPlace[]>([]);
+  const partMap = read?.map ?? null;
+  useEffect(() => setClicks([]), [partMap]); // a place clicked is of the part as it was read then
   const [proposals, setProposals] = useState<readonly Plan[]>([]);
   const [keptAs, setKeptAs] = useState<string | null>(null);
   const [match, setMatch] = useState<PartMatch | null>(null); // the library's proposal, not the model's yet
@@ -625,10 +632,10 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const designSizes = useMemo(() => named?.sizes ?? [], [named]);
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, clicks, setClicks, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup, solvedIn,
     design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, inches, shownResult, open, adopt, startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign,
     features, featuresRead, designSizes, readFeatures,
-  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, inches, shownResult, open, adopt,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, clicks, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, solvedIn, design, designedOn, applied, kept, repair, repairedOn, damage, damaged, runs, damageApart, inches, shownResult, open, adopt,
     startSolve, startDesign, startRepair, startDamage, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

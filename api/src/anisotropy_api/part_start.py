@@ -48,7 +48,7 @@ from typing import Any
 
 from anisotropy_engine.shape_standing import drawn_standing
 
-from . import specialists, tool_list
+from . import part_clicks, specialists, tool_list
 from .derived import INPUTS as RELATIONS
 from .derived import KNOWN, Derived, NotDerived, _same, derive, inputs_of
 from .planner import (RESULT_ASKED_BACK, Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, decimal_points, plan_with,
@@ -642,10 +642,13 @@ HOWS = ("to", "more", "less")
 RESIZE_ARGS = ("name", "value", "unit", "how")
 
 
-def resize_view(sentence: str, part: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
+def resize_view(sentence: str, part: dict[str, Any], refused: dict[str, Any] | None = None, clicked: part_clicks.Sizes | None = None) -> dict[str, Any]:
     """What the model is shown to change a size: the sentence, the part as the design it is (`shown_designs`' entry, its sizes as the
-    part has them), the one step and its rule. With `refused`, the steps it gave before and why they were refused."""
+    part has them), the one step and its rule. With `refused`, the steps it gave before and why they were refused. With `clicked`, the
+    places the engineer clicked, a hole with the sizes that draw it (ADR-0253)."""
     view: dict[str, Any] = {"statement": sentence, "part": part, "tools": {RESIZE_TOOL: TOOL_WORDS[RESIZE_TOOL]}, "part_rule": RESIZE_RULE}
+    if clicked is not None and clicked.clicks:
+        view["clicked"] = clicked.view()
     if refused is not None:
         view["refused"] = {"steps": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -727,7 +730,7 @@ def held_back(changed: dict[str, int | float], part: dict[str, Any], may_change:
 
 
 def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
-                 may_change: dict[str, Any] | None = None) -> Checked:
+                 may_change: dict[str, Any] | None = None, clicked: part_clicks.Sizes | None = None) -> Checked:
     """The size changes held to the rule before they are kept: each names a size of the design, once; its value is a number the
     sentence writes, a length with the unit its quote writes; the new size is the value (`to`) or the part's size grown or shrunk by
     it, a sum done here and never by the model; a count stays a whole number of 1 or more and a length above zero; and the part can be
@@ -804,6 +807,15 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     if not changed:
         out.reasons.append(no_step_reason(out.unread))
         return out
+    if clicked is not None and clicked.clicks:  # a size changed for a place clicked is one that draws that place (ADR-0253)
+        reasons, asked = clicked.judge({name: quote for name, (_, quote) in changed.items()}, sentence)
+        if reasons:
+            out.reasons += reasons
+            out.asking = f"No named size of the part is known to draw {clicked.clicks[0].about}. Which size should change, and to what?"
+            return out
+        if asked is not None:
+            out.question = asked
+            return out
     asked = held_back({name: value for name, (value, _) in changed.items()}, part, may_change)
     if asked is not None:  # what the engineer lets change holds: asked back, never changed past it
         out.question = asked
@@ -829,13 +841,13 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
 
 
 def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
-                may_change: dict[str, Any] | None = None) -> Planned:
+                may_change: dict[str, Any] | None = None, clicked: part_clicks.Sizes | None = None) -> Planned:
     """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
     the model and one more try with the reasons. `may_change`, what the engineer lets change (ADR-0224 amendment 1), is held by code
     alone: the model is shown the part as before."""
     sentence = decimal_points(sentence, fractions=False)
-    return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
-                     check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change), system=SPECIALIST.instructions)
+    return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused, clicked), schema=resize_schema(),
+                     check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change, clicked), system=SPECIALIST.instructions)
 
 
 def resize_digest(description: dict[str, Any]) -> str:

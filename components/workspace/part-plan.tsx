@@ -21,18 +21,22 @@ import { planCount } from "@/lib/plan-steps";
 import { inThisView } from "@/lib/work-view";
 import { DamageTable } from "./part-damage";
 import { usePart } from "./part-context";
+import { PlanPlaces } from "./part-clicked";
+import type { ClickedPlace } from "@/lib/part-clicks";
 
 /** A part's plan (ADR-0171, ADR-0172), on the card every page plans on: its steps under their roles, Approve and Edit. The approval makes
  * the changes and checks the setup they leave on the server; the page then starts the solve, the layup's design (amendment 2) or the
  * repair on a wall (amendment 3), or the damaged part (ADR-0237), with the file it holds, follows it stage by stage, reports it with its job as it starts and as it ends,
  * and gives each answer step from the result (a design's from its verifying solve, a repair's from the repair or the part solved for it).
  * A design done is answered here, with Apply and Keep; a repair done, with Open in the repair page. */
-export function PartPlanCard({ flow, again, earlier = false, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
+export function PartPlanCard({ flow, again, earlier = false, clicks = [], onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
   flow: KindFlow;
   /** whether approving it also works the damaged part again (ADR-0237 amendment 8) */
   again: "last" | "later" | null;
   /** another run of the damage has followed this plan's */
   earlier?: boolean;
+  /** the places clicked for its sentence (ADR-0253) */
+  clicks?: readonly ClickedPlace[];
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
@@ -142,6 +146,7 @@ export function PartPlanCard({ flow, again, earlier = false, onFlow, onApprove, 
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       approveLabel={inStage && run !== "damage" ? "Approve" : run === "solve" ? "Approve and solve" : run === "design" ? "Approve and design" : run === "repair" ? "Approve and repair" : run === "damage" || again === "last" ? "Approve and solve" : "Approve"}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}>
+      {stage === "proposed" && plan.state === "proposed" ? <PlanPlaces plan={plan} clicks={clicks} /> : null}
       {/* a part the solve refused, its sentence as the chat's answer (ADR-0170) */}
       {refused || flow.solveProblem ? (
         <div className="plan-answer" data-testid="part-solve-refused" data-state="failed">

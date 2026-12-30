@@ -857,3 +857,22 @@ li[data-current="true"] > .wk-item { color: var(--text); }
   /* over the model: the mark alone, the views in the middle, the tree's button on the right */
 }
 @media (max-width: 480px) { .wk-views button svg { display: none; } }
+/* The places clicked for a message, as tags in the message box and on the message sent (ADR-0253), in the blue they are lit in on the
+   model; and where a waiting plan's steps go, on its card */
+.part-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.cv-chat .chat-studio-composer:has(> .part-tags) { flex-wrap: wrap; row-gap: 4px; }
+.chat-studio-composer > .part-tags { flex: 1 0 100%; margin: 4px 0 0; }
+.part-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 9px; border: 1px solid #2f7fe0; border-radius: 12px; background: rgba(47, 127, 224, 0.14); font-size: 12px; line-height: 1.6; }
+.part-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-tag b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.part-tag button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -3px -7px -3px -4px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.part-tag button:focus-visible { outline: 2px solid #2f7fe0; border-radius: 12px; }
+.part-plan-places { margin: 10px 0 0; font-size: 13px; }
+.part-plan-places p { margin: 0; }
+.part-plan-places-head { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.part-plan-swatch { flex: none; width: 14px; height: 3px; border-radius: 2px; background: #2f7fe0; }
+.part-plan-places dl { margin: 4px 0 0; }
+.part-plan-places dl > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.part-plan-places dt { font-weight: 600; }
+.part-plan-places dd { margin: 0; overflow-wrap: anywhere; }
+.part-plan-places .chat-note { margin-top: 6px; }

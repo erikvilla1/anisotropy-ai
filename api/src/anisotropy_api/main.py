@@ -106,14 +106,14 @@ from .schemas import (
     DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     BoltedApproveOutput, BoltedApproveRequest, BoltedPlanRequest, ScarfApproveOutput, ScarfApproveRequest, ScarfPlanRequest, UnreadPart, JointApproveOutput, JointApproveRequest, JointPlanRequest,
-    PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
+    PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport, picks_sent,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, questions_answered, stage_question
 from . import planner, planner_kinds, ply_strengths, run_rows, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, bolted_planner, draft, joint_planner, orchestrator, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_confirm, scarf_planner, size_study, specialists, tool_list
+from . import account, bolted_planner, draft, joint_planner, orchestrator, part_clicks, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_confirm, scarf_planner, size_study, specialists, tool_list
 from . import reading_setup, statement_reader
 from .records import fetch_reading
 from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
@@ -5653,10 +5653,11 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
                     endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
-                    designs: list[dict[str, Any]] | None = None, known: Callable[[], orchestrator.Staged | None] = lambda: None) -> AgentRequestOutput:
+                    designs: list[dict[str, Any]] | None = None, known: Callable[[], orchestrator.Staged | None] = lambda: None,
+                    stopped: planner.Planned | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `known` gives the stages code knows from what the page holds, and the
-    model is then not asked for them (ADR-0237). `kept_input` is what the run record keeps of the body. `designs`: the
+    model is then not asked for them (ADR-0237). `stopped`: what the places clicked leave to ask, with no model asked (ADR-0253). `kept_input` is what the run record keeps of the body. `designs`: the
     library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
@@ -5667,7 +5668,9 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
     def compute() -> AgentRequestOutput:
         read()
         left = _plans_left(request, engine, _email(request))
-        if left is not None and left <= 0:
+        if stopped is not None:
+            made = orchestrator.Staged(stopped.state, question=stopped.question, reason=stopped.reason, writer=stopped.writer)
+        elif left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
@@ -7226,6 +7229,20 @@ def _part_drawer(request: Request) -> part_start.Drawer:
     return draw
 
 
+def _part_features(request: Request, description: dict[str, Any]) -> dict[str, Any] | None:
+    """What each move of a part's description is in its map, as its drawing answers it (`/v1/part-drawings`): which move drew the hole an
+    engineer clicked (ADR-0253). None when it is not drawn now: no size is then taken to draw the hole."""
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.draw_part(json.dumps(description, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"))
+    except (LiveBusy, LiveRefused) as exc:
+        print(f"a part's moves were not read: {type(exc).__name__}", flush=True)
+        return None
+    features = found.head.get("features") if found.state == "drawn" else None
+    return features if isinstance(features, dict) else None
+
+
 def _designs_for(request: Request, actor: str, statement: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """The library's designs a statement of a part is shown (ADR-0215): what `find_designs` answers for its words, among the designs
     the requester may see (ADR-0214), and each one's description by its id. None when the words name no design, and none when the
@@ -7434,6 +7451,13 @@ def _past_jobs_at_start(request: Request, actor: str, sentence: str, part_map: d
         return []
 
 
+def _click_stops(read: part_clicks.Read) -> planner.Planned | None:
+    """The plan of a message whose clicks stop it with no model asked (ADR-0253): the question they leave, or why it is refused."""
+    if read.question is not None:
+        return planner.Planned("question", question=read.question, writer="template")
+    return planner.Planned("refused", reason=read.refused, writer="template") if read.refused is not None else None
+
+
 @app.post(PART_PLANS, response_model=PlanOutput)
 def plan_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartPlanRequest, Depends(_read_part_plan)]) -> PlanOutput:
@@ -7450,7 +7474,10 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
     to the model as a row of `model_calls`. 429 when the setup's checkers stay busy, 503 when none can run."""
     engine = _records_engine(request)
     data = _map_and_setup(problem.part_map, problem.setup)
-    receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    # the places clicked, written into the sentence before anything reads it (ADR-0253); the plan's `ask` is the sentence so written
+    read = part_clicks.read(picks_sent(problem.picks), problem.part_map, problem.ask, problem.since)
+    ask = read.sentence
+    receipt = PartPlanReceipt(ask=ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     calls: list[ModelCall] = []
     shown: list[dict[str, Any]] = []  # the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 5)
 
@@ -7458,13 +7485,13 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
         checker = _part_checker(request)
         try:
             checker(part_planner.nameless(problem.part_map), problem.setup)
-            offer = part_planner.read_offer(problem.part_map, problem.setup, problem.damaged)
+            offer = part_planner.with_clicks(part_planner.read_offer(problem.part_map, problem.setup, problem.damaged), read.clicks)
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
-        shown.extend(_past_jobs_at_start(request, actor, problem.ask, problem.part_map))
-        return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
+        shown.extend(_past_jobs_at_start(request, actor, ask, problem.part_map))
+        return _plan_and_keep(request, actor, engine, ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls, None, shown),
+                              make=lambda assistant: _click_stops(read) or part_planner.make_part_plan(assistant, ask, offer, checker, calls, None, shown),
                               calls=calls, specialist=part_planner.SPECIALIST, past_jobs=shown)
 
     def recorded(body: PlanOutput) -> dict[str, Any]:  # the plan as answered, and which past jobs its planner was shown, by id
@@ -7616,14 +7643,19 @@ def _read_part(request: Request, part_map: dict[str, Any], setup: dict[str, Any]
 
 
 def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, Any], setup: dict[str, Any],
-                     agents: list[str] | None = None, damaged: dict[str, Any] | None = None) -> Callable[[str, list[ModelCall]], PlanOutput]:
+                     agents: list[str] | None = None, damaged: dict[str, Any] | None = None, picks: list[dict[str, Any]] | None = None,
+                     whole: str = "") -> Callable[[str, list[ModelCall]], PlanOutput]:
     """A stage's sentence planned on the map and the setup the page holds, as the part's own plan route plans one. With `agents`
-    (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed."""
+    (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed. With
+    `picks`, the places clicked for the request's sentence (`whole`), found again on the part as it is now (ADR-0253)."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup, damaged)
+        read = part_clicks.carried(picks, part_map, sentence, whole)
+        sentence, offer = read.sentence, part_planner.with_clicks(offer, read.clicks)
         shown = _past_jobs_at_start(request, actor, sentence, part_map)  # the engineer's own closed jobs (ADR-0222 amendment 5)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents, shown),
+                              make=lambda assistant: _click_stops(read) or part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents,
+                                                                                                       shown),
                               calls=calls, specialist=part_planner.stage_specialist(agents), past_jobs=shown)
 
     return plan
@@ -7682,11 +7714,14 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
         limits = problem.design.may_change if problem.design else None
+        read = part_clicks.carried(picks_sent(problem.picks), problem.part_map, statement, statement)
+        statement = read.sentence
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            clicked = part_clicks.Sizes(read.clicks, description, _part_features(request, description) if any(c.kind == "hole" for c in read.clicks) else None)
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
-                                                                                limits),
+                                  make=lambda assistant: _click_stops(read) or part_start.make_resize(assistant, statement, calls, part, description,
+                                                                                                      draw, limits, clicked),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -7724,7 +7759,8 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
 
         return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
-    return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None, problem.damaged)
+    return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None, problem.damaged,
+                            picks_sent(problem.picks), " ".join([kept.ask, *(c for s in kept.stages for c in s.get("changes", [])), *([change] if change else [])]))
 
 
 @app.post(PART_REQUESTS, response_model=AgentRequestOutput)
@@ -7735,12 +7771,15 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     (413) and checked first as the part's plan route checks them (422). Nothing of the map or the setup is shown to the model that
     lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
     run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
-    it is no model), the request goes with that model and is deleted with it, its stages' plans too."""
+    it is no model), the request goes with that model and is deleted with it, its stages' plans too. With `picks`, the places clicked are
+    written into the sentence first (ADR-0253), and one that cannot be told is asked back with no model asked."""
     model_id = _requesters_model(request, actor, problem.project)[1].id if problem.project is not None else None
     held = problem.part_map is not None and problem.setup is not None
     # with no part yet (ADR-0206 amendment 9) the CAD agent's stage comes first and states the shape; nothing is there to check
     data = _map_and_setup(problem.part_map, problem.setup) if held else b""
-    receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    clicked = part_clicks.read(picks_sent(problem.picks), problem.part_map, problem.ask, problem.since)  # ADR-0253
+    ask = clicked.sentence
+    receipt = PartPlanReceipt(ask=ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
     offers: list[part_planner.Offer] = []  # the part as read, with the damaged part the page holds
 
@@ -7749,10 +7788,10 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
             offers.append(_read_part(request, problem.part_map, problem.setup, problem.damaged)[1])
 
     # before its part, the model that lists the stages is shown the library's designs close to the sentence (ADR-0215 amendment 3)
-    designs = None if held else _designs_for(request, actor, problem.ask)[0]
-    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
+    designs = None if held else _designs_for(request, actor, ask)[0]
+    return _list_a_request(request, response, actor, "part", ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
                            sized=held and _is_sized(request, actor, problem.design), designs=designs,
-                           known=lambda: part_damage_plan.stages_known(problem.ask, offers[0]) if offers else None)
+                           stopped=_click_stops(clicked), known=lambda: part_damage_plan.stages_known(ask, offers[0]) if offers else None)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -7827,8 +7866,14 @@ def change_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Re
     if at is not None and at["n"] == n and orchestrator.confirms(at):
         return _verification_word(request, response, actor, engine, kept, n, PART_REQUESTS + "/{request_id}/stages/{n}/change",
                                   _part_stage_content(request, actor, engine, problem), change=problem.change)
-    return _change_stage(request, response, actor, engine, kept, n, problem.change, PART_REQUESTS + "/{request_id}/stages/{n}/change",
-                         _plan_stage_of_a_part(request, actor, engine, kept, problem, problem.change))
+    # the change's own words that point at a place clicked, written out as the sentence's were (ADR-0253)
+    earlier = " ".join([kept.ask, *(c for s in kept.stages for c in s.get("changes", []))]) + " "
+    read = part_clicks.read(picks_sent(problem.picks), problem.part_map, earlier + problem.change, len(earlier))
+    if (stop := read.question or read.refused) is not None:
+        raise HTTPException(status_code=422, detail=f"{CHANGE_NOT_PLANNED} {stop}")
+    change = read.said
+    return _change_stage(request, response, actor, engine, kept, n, change, PART_REQUESTS + "/{request_id}/stages/{n}/change",
+                         _plan_stage_of_a_part(request, actor, engine, kept, problem, change))
 
 
 PART_NOT_SENT = "This stage works on the part: send its map and its setup, as the page holds them."

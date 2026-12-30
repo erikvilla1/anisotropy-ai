@@ -28,6 +28,7 @@ READERS = {
     "orchestrator.check_carried": "test_orchestrator.test_a_stage_that_quotes_each_value_of_a_list_alone_carries_the_runs_of_the_sentence_that_hold_them",
     "orchestrator.check_next": "test_orchestrator.test_the_next_stage_is_refused_words_of_the_models_own_and_skips_or_stops_only_on_a_quoted_fact",
     "orchestrator.check_stages": "test_orchestrator.test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole",
+    "part_clicks.settled": "test_part_clicks.test_a_message_is_written_out_by_its_reader",
     "part_planner.check_part_plan": "test_part_planner.test_a_layups_thickness_in_its_own_words_is_no_adhesives_and_a_bond_with_no_layer_is_tied_directly",
     "part_start.check_resize": "test_part_start.test_sizes_are_set_grown_and_shrunk_as_the_sentence_writes_them_and_the_sum_is_done_by_code",
     "part_start.check_start": "test_part_start.test_a_question_the_model_asks_stands_alone_and_writes_no_number_of_its_own",

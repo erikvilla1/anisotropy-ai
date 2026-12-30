@@ -28,6 +28,7 @@ import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
 import { PickReadout } from "./part-pick-readout";
+import { clickedPlace, clicksAfter, pickOf, planPlaces } from "@/lib/part-clicks";
 import { isWall, pickKey, type PartPick } from "@/lib/part-pick";
 import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
@@ -184,13 +185,18 @@ function Legend({ map, result, field, atSupport = false }: { map: PartMap; resul
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, runs, damageApart, inches, proposals, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, solvedIn, touched, design, applied, kept, repair, repairedOn, designedOn, damage, runs, damageApart, inches, proposals, shownResult, clicks, setClicks } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
   // a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13), and where on the screen it was pointed at or clicked
   const [pointed, setPointed] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
   const [picked, setPicked] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
+  // the places clicked for the next message, tagged in the message box, and where a plan waiting for approval goes (ADR-0253)
+  const clicked = useMemo(() => clicks.map(pickOf), [clicks]);
+  const tagged = clicks.length > 0;
+  useEffect(() => { if (!tagged) setPicked(null); }, [tagged]); // sent or taken off, a place is lit no more: only the plan's is
+  const planned = useMemo(() => (map ? proposals.flatMap((plan) => planPlaces(plan, map)) : []), [proposals, map]);
   // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
   const result = shownResult;
   const designed = design?.state === "done" ? design.result : null;
@@ -266,7 +272,8 @@ export function PartStage() {
   const apart = damageApart ? apartWords(damageApart, map) : null;
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
-  const place = shownWall?.at && box ? (() => {
+  // what is pointed at is named beside the pointer; what is clicked, in the corner, so the next place can be clicked beside it (ADR-0253)
+  const place = picked ? { right: 12, top: 12 } : shownWall?.at && box ? (() => {
     const at = shownWall.at!, x = at.x - box.left, y = at.y - box.top;
     const top = Math.max(8, Math.min(y - 40, box.height - 180));
     return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
@@ -278,10 +285,14 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} place={placeDrawn} patch={!!answered && damageShown === "patch"}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} clicked={clicked} planned={planned} ring={ring} place={placeDrawn} patch={!!answered && damageShown === "patch"}
           spot={placeSaid && damageAt ? { at: damageAt.at, words: placeSaid.words } : spot} peak={placeSaid ? null : peak} result={repaired || placeSaid || answered ? null : result} solvedSetup={damageLoads ? damageSetup : solvedAt} at={damageLoads}
           field={drawnField} shows={answered && damage && damageShown !== "patch" ? `${STATE_WORDS[damageShown]}, at ${both(loadShown(stateOf(answered, "damaged")!.carries, damage.said))}: what the damaged part carries` : study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
-          onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at) => setPicked(pick && at ? { pick, at } : null)} />
+          onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at, spot, add) => {
+            setPicked(pick && at ? { pick, at } : null);
+            const place = pick ? clickedPlace(map, drawing, pick, spot ?? null) : null;
+            if (place) setClicks((before) => clicksAfter(before, place, !!add));
+          }} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="view">
         <div className="st-view" data-testid="part-card-views">
@@ -303,7 +314,7 @@ export function PartStage() {
           </div>
         </div>
       </Slot>
-      <StageHint>{field ? "Drag to turn, scroll to zoom, point at an element for its values" : "Drag to turn, scroll to zoom, click a hole to change its size"}</StageHint>
+      <StageHint>{field ? "Drag to turn, scroll to zoom, point at an element for its values" : clicks.length ? "Shift and click adds another place to the message" : "Drag to turn, scroll to zoom, click a hole to change its size"}</StageHint>
       <Slot name="answer">
         {apart ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-damage-stands" data-is={damageApart!.is}>{apart}</p> : null}
         {answered && damage ? <CardVerdictLine verdict={damageVerdict(answered, damage.said)} stale={false} />

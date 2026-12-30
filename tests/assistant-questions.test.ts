@@ -50,6 +50,7 @@ test("every bank is well formed: its kinds, styles and pages are known, it names
       if (q.past !== undefined) assert.ok(q.past === true && q.page === "part" && q.route === "plan", `${where}: past jobs are shown only to a plan on page part`);
       if (q.solved) assert.ok(q.setup && JSON.parse(readFileSync(`tests/fixtures/part-page/${q.setup}.json`, "utf8")).polls?.at(-1)?.result,
         `${where}: solved, but the setup ${q.setup} holds no solve that ended done`);
+      if (q.clicked !== undefined) assert.ok(q.clicked.length > 0 && q.page === "part" && q.route === "plan", `${where}: places are clicked for a plan on page part`);
       if (q.page !== "part") assert.ok(q.part === undefined && q.setup === undefined && q.solved === undefined, `${where}: a part, a setup or a solve on page ${q.page}`);
       else {
         assert.ok(q.part && existsSync(`tests/fixtures/part-agent/${q.part}.json`), `${where}: part ${q.part}, not a map of tests/fixtures/part-agent/`);
