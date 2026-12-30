@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import plate_reading_bank as bank  # noqa: E402
 
 EVERY = bank.questions()
-SHOWS = (ROOT / "api" / "src" / "anisotropy_api" / "statement_reader.py").read_text(encoding="utf-8")
+SHOWS = "".join((ROOT / "api" / "src" / "anisotropy_api" / name).read_text(encoding="utf-8") for name in ("statement_reader.py", "reading_core.py"))
 
 
 def got(raw: dict, statement: str) -> dict:
