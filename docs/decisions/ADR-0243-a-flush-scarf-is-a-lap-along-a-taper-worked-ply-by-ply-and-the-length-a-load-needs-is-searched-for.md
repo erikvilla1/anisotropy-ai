@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
 - Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
 - Area: engine
-- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8; a fracture energy's figure is never the load, and one that may be either is asked of, amendment 11)
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8; a figure the words give to a fracture energy is refused as the load, and one that may be either is asked of, amendment 11, with units written first or twice, amendment 12)
 
 ## Context
 
@@ -261,3 +261,13 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **What it leaves out.** Using a fracture energy: the calculation has no place for one. A real load of up to 10 N/mm with no word of a load, "make it 5 N/mm", is asked of, as is one of up to 50 N/mm beside a word of a film or a test. An energy or a peel strength above 10 N/mm with no word of a crack, a test or an adhesive is read as a load. The bolted and the bonded joint pages are not changed.
 
 **Evidence.** `api/tests/test_fracture_energy.py`, `tests/fracture-energy.test.ts`, `tests/scarf.test.ts`, `tests/browser/scarf.spec.ts`. Every plan was written by hand; six questions for the real model are in `tests/assistant-questions/scarf.json`, not asked yet.
+
+## Amendment 12, 2026-12-30 (an energy's unit before its number, and one number in two units)
+
+**Why.** A second independent review of amendment 11 found two forms still taken as the load. A data sheet writes the unit first, "GIc (N/mm) 1.2", and the check read a unit only behind its number. In "The load is 2 kip/in and the toughness 2 lb/in" the load's 2 cleared the energy's. It also found plain loads refused for a word behind them, "Check 250 N/mm for cracking".
+
+**Decision.** A unit written before its number, in brackets, after "in" or in a table's column, is that number's and that of the list it opens. A plan's figure is looked for among those written in its own size of unit first. Above 50 N/mm a word behind the figure no longer gives it to an energy by itself: it is asked of.
+
+**What it leaves out.** A table whose heading and value stand in different rows.
+
+**Evidence.** `api/tests/test_fracture_energy.py`, with the review's wordings, so they count as built with and not as unseen.

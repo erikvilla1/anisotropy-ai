@@ -294,10 +294,10 @@ FRACTURE_ENERGY = "fracture_energy"  # the server's own reason: a figure the mes
 def _energy_as_load(entries: Any, sentence: str) -> tuple[list[str], str | None]:
     """Why a load a plan states, or loads it compares, are not the sentence's: its words give the number to a fracture energy, whose unit may be a load's, or they do not
     say which of the two it is, which is then the question for the engineer (amendment 11)."""
-    given = [str(entry.get("value") or "").strip() for entry in entries if isinstance(entry, dict) and entry.get("path") in _LOADS] if isinstance(entries, list) else []
+    given = [(str(entry.get("value") or "").strip(), str(entry.get("unit") or "")) for entry in entries if isinstance(entry, dict) and entry.get("path") in _LOADS] if isinstance(entries, list) else []
     if not given:
         return [], None
-    energies, unsettled = taken_for_a_load([(written, is_working(written)) for written in given], sentence)
+    energies, unsettled = taken_for_a_load([(written, is_working(written), unit) for written, unit in given], sentence)
     if energies:
         return [f"the sentence gives {_and(energies)} to a fracture energy, which is no load and is not used here: leave it out, state a load only where the sentence gives one, "
                 "plan the rest of the sentence, and list those words as not read"], None

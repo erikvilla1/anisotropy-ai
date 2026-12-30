@@ -81,9 +81,10 @@ def energy_figures(text: str) -> list[Span]:
 
 _FIGURE = re.compile(rf"(?<![\w.,/^#]){_NUM}", re.I)
 _SEP = r"\s*(?:,\s*(?:and|or)|,|and|or|(?:down\s+|up\s+)?to|-|–|/|&)\s*"
-_LISTED = re.compile(rf"(?:\s*{_UNIT})?(?:{_SEP}{_NUM}(?:\s*{_UNIT})?)*", re.I)
+_LISTED = rf"(?:\s*{_UNIT})?(?:{_SEP}{_NUM}(?:\s*{_UNIT})?)*"
 _WIDTH_UNIT = re.compile(rf"\s*({_UNIT})", re.I)
-_UNIT_OF_LIST = re.compile(rf"(?:{_SEP}{_NUM})*\s*({_UNIT})", re.I)
+_BETWEEN = re.compile(_SEP, re.I)
+_UNIT_FIRST = re.compile(rf"(?:,\s*)?(?:\bin\s+|[(\[/]\s*)?(?<![a-z\d])({_UNIT})\s*[)\]]?\s*,?(?=\s*(?:(?:is|are|was|were|of|=|:|≈|~|\|)\s*)?{_NUM})", re.I)  # "GIc (N/mm) 1.2", "GIc in N/mm: 1.2"
 _LENGTH = r"(?:mm|cm|m|in(?:ch(?:es)?)?|met(?:er|re)s?|millimet(?:er|re)s?)"
 _BY = r"\s*[-·*.⋅]?\s*"
 # An energy over an area, and a stress times the root of a length: units no load has.
@@ -121,9 +122,11 @@ _CRACK = re.compile(rf"(?<![a-z\d])(?:{_NAME}|crack\w*|delaminat\w*|disbond\w*|d
 # Words of a test or of the adhesive alone, whose figure a small one may be too: "data sheet has the film at 1.4 N/mm".
 _TESTED = re.compile(r"\b(?:tests?|tested|testing|coupons?|specimens?|samples?|lab|laboratory|measur\w+|data\s*sheets?|datasheets?|suppliers?|vendors?|manufacturers?|toughened|films?|adhesives?|glues?|resins?|epox\w+|pastes?|"
                      r"plateaus?|averag\w+|c[ao]mes?\s+(?:back|out|in)|results?|readings?)\b", re.I)
+_MISTAKE = re.compile(r"(?-i:\b[Ee]rr\b)[\s,.:-]*\Z")
 _SENTENCE = re.compile(r"[?!;]|\.(?!\d)")
 _TERM = r"(?:(?:a|the|an|our)\s+)?(?:(?P<load>(?:applied\s+)?loads?)|(?P<energy>fracture\s+energ(?:y|ies)))"
-_SETTLED = re.compile(rf"(?<![\w.,/^#])(?P<figures>{_NUM}{_LISTED.pattern})\s*(?:is|are)\s+{_TERM}(?=\s*(?:[.,;!]|\Z))", re.I)
+_SETTLED = re.compile(rf"(?:is|are)\s+{_TERM}(?=\s*(?:[.,;!]|\Z))", re.I)
+_BEFORE_IT = re.compile(rf"(?<![\w.,/^#]){_NUM}{_LISTED}\s*\Z", re.I)
 
 
 class Figure(NamedTuple):
@@ -161,12 +164,26 @@ def _near(a: float, b: float) -> bool:
     return abs(a - b) <= 1e-9 * max(abs(a), abs(b))
 
 
+def _units_first(text: str) -> tuple[str, dict[int, str]]:
+    """The text with each unit that stands before its number blanked, so that what names the number stands beside it, and the unit of each such number."""
+    first: dict[int, str] = {}
+    for m in list(_UNIT_FIRST.finditer(text)):
+        number = _FIGURE.search(text, m.end())
+        if number is None or re.search(rf"{_NUM}\s*\Z", text[max(0, m.start() - 40):m.start()], re.I) or _WIDTH_UNIT.match(text, number.end()) or _ANY_UNIT.match(text, number.end()) and not _NO_UNIT.match(text, number.end()):
+            continue
+        first[number.start()] = m[1].strip()
+        text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
+    return text, first
+
+
 def figures(text: str) -> list[Figure]:
     """Every figure of a text that may be a load per width or an energy, with whose it is."""
+    text, first = _units_first(text)
     given, names = energy_figures(text), _names_in(text)
     settled = {}
     for m in _SETTLED.finditer(text):
-        for one in _FIGURE.finditer(text, *m.span("figures")):
+        said = text[max(0, m.start() - 200):m.start()]
+        for one in _FIGURE.finditer(said, at.start()) if (at := _BEFORE_IT.search(said)) else ():
             settled[_value(one[0])] = "load" if m["load"] else "energy"  # the last word on it stands
 
     def named(start: int) -> bool:
@@ -187,6 +204,26 @@ def figures(text: str) -> list[Figure]:
         last = e.start() if (e := _SENTENCE.search(text, at)) else len(text)
         return any(first <= m.start() < last and (_WIDTH_UNIT.match(text, m.end()) or _OF_A_CRACK.match(text, m.end())) for m in seen)
 
+    # From the last figure to the first, so that a long list is read once: the unit a list ends with is that of each figure in it, and where the list ends.
+    units: dict[int, str] = {}
+    ends: dict[int, int] = {}
+    for k in range(len(seen) - 1, -1, -1):
+        at, stop = seen[k].span()
+        own = _WIDTH_UNIT.match(text, stop)
+        end = own.end() if own else stop
+        after = seen[k + 1].start() if k + 1 < len(seen) else None
+        joined = after is not None and after - end <= 20 and _BETWEEN.fullmatch(text, end, after) is not None
+        ends[at] = ends[after] if joined and after is not None else end
+        if own:
+            units[at] = own[1]
+        elif joined and after in units:
+            units[at] = units[after]
+    for k, m in enumerate(seen):  # a unit written before a list is that of each figure in it
+        at = m.start()
+        if at in first or k and seen[k - 1].start() in first and at not in units and _BETWEEN.fullmatch(text, seen[k - 1].end(), at):
+            first.setdefault(at, first.get(at) or first[seen[k - 1].start()])
+            units.setdefault(at, first[at])
+
     out: list[Figure] = []
     for m in seen:
         start, stop = m.span()
@@ -197,15 +234,14 @@ def figures(text: str) -> list[Figure]:
             out.append(Figure(start, crack.end(), value, crack[0].strip(), "energy"))
             continue
         unit = _WIDTH_UNIT.match(text, stop)
-        of_list = unit or _UNIT_OF_LIST.match(text, stop)
+        of_list = units.get(start)
         if not of_list:
             if named(start) and (_NO_UNIT.match(text, stop) or not _ANY_UNIT.match(text, stop)):
                 out.append(Figure(start, stop, value, "", "energy"))
             continue
         end = unit.end() if unit else stop
-        size, before = _in_n_per_mm(value, of_list[1]), text[max(0, start - 200):start]
-        whole = _LISTED.match(text, stop)
-        behind = whole.end() if whole else end
+        size, before = _in_n_per_mm(value, of_list), text[max(0, start - 200):start]
+        behind = ends[start]
         # "the load is 2 N/mm" says so itself, unless its own sentence opens with an energy: "the energy release rate at the load is 0.4 N/mm"; any looser word only where no
         # word of a crack is left that the figure may be of
         opens = max((m.end() for m in _SENTENCE.finditer(text, max(0, start - 400), start)), default=0)
@@ -221,25 +257,33 @@ def figures(text: str) -> list[Figure]:
         energy = start in energies
         if value in settled:
             of = settled[value]
+        elif energy and size > _MOST_TESTED and (not named(start) or _MISTAKE.search(before)):
+            of = "load" if load else "either"  # "check 250 N/mm for cracking", "Err, 300 N/mm": far above an energy, and no name gives it to one
         elif energy and named(start):
             of = "energy"
         elif energy:
             of = "energy" if not load else "load" if size > most else "either"
         else:
             of = "load" if load or size > most else "either"
-        out.append(Figure(start, end, value, of_list[1].strip(), of))
+        out.append(Figure(start, end, value, of_list.strip(), of))
     return out
 
 
-def taken_for_a_load(values: Iterable[tuple[str, bool]], sentence: str) -> tuple[list[Figure], list[Figure]]:
+def _same_unit(figure: Figure, unit: str) -> bool:
+    """Whether a figure is written in the size of unit a plan gives it: "2 kip/in" is not the message's "2 lb/in"."""
+    return not (_WIDTH_UNIT.fullmatch(figure.unit) and _WIDTH_UNIT.fullmatch(unit)) or _near(_in_n_per_mm(1.0, figure.unit), _in_n_per_mm(1.0, unit))
+
+
+def taken_for_a_load(values: Iterable[tuple[str, bool, str]], sentence: str) -> tuple[list[Figure], list[Figure]]:
     """Of the numbers a plan states as a load, those the words give to an energy, and those the words do not settle. Each comes as the plan writes it, with whether it is a
-    working, whose numbers are then each looked at. A number the message writes twice, once as the load, is the load."""
+    working, whose numbers are then each looked at, and its unit. A number the message writes twice, once as the load, is the load."""
     found = figures(sentence)
     energies: list[Figure] = []
     unsettled: list[Figure] = []
-    for written, working in values:
+    for written, working, unit in values:
         places = [[f for f in found if _near(f.value, abs(value))] for m in _FIGURE.finditer(re.sub(r"[-+=()*×·−]", " ", written) if working else written.lstrip("-+−= ")) if (value := _value(m[0])) is not None]
         flat = [f for of in places for f in of]
+        flat = [f for f in flat if _same_unit(f, unit.strip())] or flat
         if any(f.of == "load" for f in flat):
             continue
         for into, kind in ((unsettled, "either"), (energies, "energy")):

@@ -150,3 +150,34 @@ def test_what_the_page_is_told(joints_api, monkeypatch):  # noqa: F811
     body = a_plan(client, either, table)
     assert (body["state"], body["question"]) == ("question", "Is 0.4 N/mm the load, or a fracture energy?")
     contract("scarf-energy-or-load.json", {"proposed": body})
+
+
+@pytest.mark.parametrize("message", ["GIc (N/mm) 1.2", "GIc [N/mm] = 1.2", "GIc in N/mm: 1.2", "Toughness, N/mm, 1.2", "GIc (N/mm)\t1.2", "| GIc (N/mm) | 1.2 |", "GIc, GIIc (N/mm): 0.3, 1.2"])
+def test_an_energy_whose_unit_stands_first_is_never_the_load(message):
+    checked = taken(message, "1.2")
+    assert not checked.steps and (checked.ask_now or "to a fracture energy" in checked.reasons[0])
+
+
+@pytest.mark.parametrize("message", ["load (N/mm) 300", "Load [N/mm]: 300", "the load in N/mm is 300 and GIc in N/mm is 0.3", "300 N/mm (4 plies)"])
+def test_a_load_whose_unit_stands_first_is_one(message):
+    assert [f.of for f in fe.figures(message) if f.value == 300] == ["load"]
+
+
+def test_one_number_in_two_units_is_told_apart():
+    message = "The load is 2 kip/in and the toughness 2 lb/in"
+    assert fe.taken_for_a_load([("2", False, "kip/in")], message) == ([], [])
+    energies, unsettled = fe.taken_for_a_load([("2", False, "lb/in")], message)
+    assert [f.said for f in energies + unsettled] == ["2 lb/in"]
+
+
+@pytest.mark.parametrize("message, value", [("Check 250 N/mm for cracking", "250"), ("Check 250 N/mm for mode I failure", "250"), ("300 N/mm for the crack free skin", "300"), ("Err 300 N/mm", "300")])
+def test_a_figure_far_above_an_energy_is_asked_of_and_not_refused_for_a_word_behind_it(message, value):
+    checked = taken(message, value)
+    assert not checked.steps and checked.ask_now
+
+
+@pytest.mark.parametrize("words", ["1.2, ", "300 or ", "0.3 N/mm to ", "(N/mm) 1.2 "])
+def test_a_long_list_is_read_in_no_time(words):
+    start = time.perf_counter()
+    fe.figures((words * 6000)[:6000])
+    assert time.perf_counter() - start < 3.0
