@@ -422,7 +422,9 @@ Six of the made-up plates were used to find the causes; the other six, and the f
 | the same, pulled by a support that moves | 171 | 8.48 kN |
 | 120 by 60 mm, [0/90/0/90]s, hole of 12 mm, pulled by a support that moves | 126 | 21.6 kN |
 
-So none lies within a tenth of 330, on either side. The two-hole plate went to rings before and read 342 to 346 MPa there. The rings of the same plate took 159 units. MARKS_RESULT
+So none lies within a tenth of 330, on either side. The two-hole plate went to rings before and read 342 to 346 MPa there. The rings of the same plate took 159 units.
+
+The 48 meshes of amendment 13's table on which the elements lie along the fibres read the same as before, to the digit kept.
 
 **Consequences.** A part's load can still differ where the inputs do, by a different element size or a hole moved by a hair, and between builds that change the mesher or a library. A part whose work lies within a few per cent of 330 could be laid by one build and not by the next; none that was run does. A plate in rings reads up to a few per cent from what it read before, inside what it moved by from run to run. What the limit does not mend is the load itself: the plate of [0]8 still reads 24 % over the independent calculation.
 
