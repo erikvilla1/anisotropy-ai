@@ -57,7 +57,9 @@ def write_places(engine: Engine, design_id: str, places: list[dict], now: dt.dat
 
 def keep_request(engine: Engine, project_id: uuid.UUID, written: str, picks: list[dict], *, of_team: bool, yes_at: dt.datetime | None,
                  now: dt.datetime, plan: dict | None = None, approved: bool | None = None) -> uuid.UUID | None:
-    """The request saved and its id, or None with nothing saved: a customer's with no recorded yes, or with one given after `now`."""
+    """The request saved and its id, or None with nothing saved: a customer's with no recorded yes, or with one given after `now`.
+    `written` is the message as typed, not the sentence a plan gives back with the places written into it; `picks` are the page's, in
+    the order they were clicked, and one place may stand in them twice."""
     if not of_team and (yes_at is None or yes_at > now):
         return None
     row = PlaceRequestRow(id=uuid.uuid4(), project_id=project_id, written=written, picks=picks, plan=plan, approved=approved,
