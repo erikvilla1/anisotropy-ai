@@ -52,3 +52,13 @@ The marks, set before the run: at least 95 % of the values right; at least 18 of
 ## How we will know it was wrong
 
 The sealed test misses a mark; or, once it is on, a card shows a wrong value with no mark on it; or a new wording needs a rule about words in the code.
+
+## Amendment 1, 2026-12-30 (the card, one yes and the switch; as the approved brief says)
+
+**Context.** The reader gives a form that nothing shows. The brief asks for one card with the repair drawn, one yes, and an answer for each question.
+
+**Options.** (1) Plan steps an engineer approves, as the plate's card makes (ADR-0233): a repair has no run to wait for, since code answers it in a fraction of a second, so a plan would add a step and hold nothing. (2) The table put on the page with no card: a value read wrong would be worked unseen. (3) The plate's card with another picture, and the answers in its place once confirmed.
+
+**Decision.** Option 3. `repair_card.py` makes the card and works what is confirmed; the routes are `/v1/workspace/repair-readings`, its `/choices` and its `/confirm`, and a reading is kept as a draft of one step, as a plate's is. The repair is drawn by the drawings its own page uses, from the engine's report. A message goes to the reader when it gives at least three numbers and speaks of something mended; the reader says the rest, and a message with no card goes on as before. `ANISOTROPY_REPAIR_READINGS` switches it on; no line in `wrangler.jsonc` sets it, so it is off, and it stays off until the sealed test passes and the founder says yes. The main chat shows the card; the repair's and the scarf's pages take a confirmed repair in a later step, before the switch can go on.
+
+**Evidence.** `api/tests/test_repair_card.py` (the card, one yes, the routes, the switch), `tests/repair-reading.test.ts` and `tests/browser/repair-reading.spec.ts`, played from the API's own answers. No evidence yet from an engineer or from the real model.
