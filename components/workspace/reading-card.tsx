@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowUp, Check, CircleAlert, LoaderCircle } from "lucide-react";
 import type { ReadingCardData, ReadingField, ReadingFlag } from "@/lib/reading";
 import { PlatePicture } from "./plate-picture";
@@ -10,7 +10,8 @@ const MARK: Record<ReadingField["state"], string> = { read: "Read", assumed: "As
 /** A stated plate problem as the reader read it (ADR-0233), before anything is set up: one row a field, each line beside the words it was
  * read from, what is unsure marked and never filled in unseen, a pick where one settles it, the plate drawn with its 0° direction, and a
  * line to say what to change. Confirm waits while something needed is open. */
-export function ReadingCard({ card, busy, problem, onPick, onSay, onConfirm, onWithout }: {
+export function ReadingCard({ card, busy, problem, onPick, onSay, onConfirm, onWithout, picture, title = "Your problem as I read it",
+  example = "0° is along the short side", confirming = "Setting it up…" }: {
   card: ReadingCardData;
   busy: false | "words" | "pick" | "confirm";
   problem: string | null;
@@ -20,17 +21,24 @@ export function ReadingCard({ card, busy, problem, onPick, onSay, onConfirm, onW
   onConfirm: () => void;
   /** the statement opened as it was before readings */
   onWithout: () => void;
+  /** what is drawn over the fields in place of the plate, for a problem that is none (ADR-0254) */
+  picture?: ReactNode;
+  title?: string;
+  /** something an engineer may say to change it, shown in the empty line */
+  example?: string;
+  confirming?: string;
 }) {
   const [words, setWords] = useState("");
   const open = card.needs.length + card.cannot.length;
   const say = () => { if (words.trim() && !busy) onSay(words.trim()); };
   return (
-    <section className="rd-card" data-testid="reading-card" data-ready={card.ready} aria-busy={!!busy} aria-label="Your problem as I read it">
+    <section className="rd-card" data-testid="reading-card" data-ready={card.ready} aria-busy={!!busy} aria-label={title}>
       <header className="rd-head">
-        <h2>Your problem as I read it</h2>
+        <h2>{title}</h2>
         <p>{card.ready ? "Nothing is solved until you confirm." : `${open} ${open === 1 ? "thing is" : "things are"} open before it can be solved.`}</p>
       </header>
-      <div className="rd-body">
+      <div className="rd-body" data-over={picture ? true : undefined}>
+        {picture}
         {card.picture ? <PlatePicture picture={card.picture} /> : null}
         <dl className="rd-fields">
           {card.fields.map((field) => <FieldRow key={field.name} field={field} busy={!!busy} onPick={onPick} />)}
@@ -41,13 +49,13 @@ export function ReadingCard({ card, busy, problem, onPick, onSay, onConfirm, onW
       {problem ? <p className="studio-alert" data-testid="reading-problem">{problem}</p> : null}
       <footer className="rd-foot">
         <form onSubmit={(e) => { e.preventDefault(); say(); }}>
-          <input aria-label="Say what to change" placeholder="Say what to change, e.g. “0° is along the short side”" maxLength={600} value={words} disabled={!!busy}
+          <input aria-label="Say what to change" placeholder={`Say what to change, e.g. “${example}”`} maxLength={600} value={words} disabled={!!busy}
             onChange={(e) => setWords(e.target.value)} data-testid="reading-words" />
           <button type="submit" aria-label="Read it again with this" disabled={!words.trim() || !!busy}>{busy === "words" ? <LoaderCircle size={15} className="plan-spin" /> : <ArrowUp size={15} />}</button>
         </form>
         <button type="button" className="rd-without" data-testid="reading-without" disabled={!!busy} onClick={onWithout}>Open it without this</button>
         <button type="button" className="rd-confirm" data-testid="reading-confirm" disabled={!card.ready || !!busy || !!words.trim()} onClick={onConfirm}>
-          {busy === "confirm" ? <><LoaderCircle size={15} className="plan-spin" /> Setting it up…</> : <><Check size={15} /> Confirm and solve</>}
+          {busy === "confirm" ? <><LoaderCircle size={15} className="plan-spin" /> {confirming}</> : <><Check size={15} /> Confirm and solve</>}
         </button>
       </footer>
     </section>

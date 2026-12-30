@@ -7,6 +7,7 @@ import { browserStorage, tabStorage } from "@/components/studio/project-context"
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, withoutDraft, type Draft, type WorkspaceAsk } from "@/lib/draft";
 import { namedDesignStarts, putPartStart, startOutcome, startWay, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry, putHandoff } from "@/lib/handoff";
+import { putRepairHandoff, readsAsRepair, type RepairConfirmed } from "@/lib/repair-reading";
 import { putConfirmed, readsAsPlate, showsCard, startsAsPart, type Reading, type ReadingCardData } from "@/lib/reading";
 import { customerText } from "@/lib/studio-copy";
 import type { PrivateTopic } from "@/lib/chat-private";
@@ -16,6 +17,7 @@ import { BOLTED_HREF, JOINT_HREF, PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, SCARF
 import { hrefOf } from "./earlier";
 import { goTo } from "./go-to";
 import { ReadingCard } from "./reading-card";
+import { RepairReading } from "./repair-reading";
 import { couponReads, libraryName, theoryAnswer, type TheorySaid } from "./theory-answer";
 
 /** What the opening chat answers itself, for the chat to show. */
@@ -43,6 +45,7 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
   const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string; from: "draft" | "start" } | null>(null);
   const [partStart, setPartStart] = useState<{ start: PartStart; problem: string | null } | null>(null);
   // a stated plate problem as read, shown to confirm before anything is set up (ADR-0233); `added` is what the engineer said after a reading
+  const [mended, setMended] = useState<string | null>(null); // a whole repair's message, on its own card (ADR-0254)
   const [reading, setReading] = useState<{ read: Reading & { card: ReadingCardData }; statement: string; added: string[]; busy: false | "words" | "pick" | "confirm"; problem: string | null } | null>(null);
   const staged = useRef(false); // the API works a sentence as stages of agents (ADR-0191), as it said when the box was last sent
   const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
@@ -62,6 +65,11 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     if (draft.page === "wing") goTo("wing", {}, () => openWork(asChat(WING_CAD_HREF))); // the wing project the section opens: the example, or a new one from it
     else if (draft.page === "repair") openWork(asChat(REPAIR_CAD_HREF));
     else goTo("cad", {}, (href) => openWork(asChat(href))); // a blank project, as the CAD tile opens (ADR-0149)
+  }
+  /** A confirmed repair opens the page that holds it, with its answers (ADR-0254). */
+  function openRepair(statement: string, confirmed: RepairConfirmed) {
+    if (!putRepairHandoff(tabStorage(), { statement, confirmed })) return;
+    openWork(confirmed.page === "scarf" ? SCARF_HREF : asChat(REPAIR_HREF));
   }
   /** A statement read for the shape of its part: the plan shown, its question asked back, or `otherwise` when it is no part to draw. */
   async function startPart(sentence: string, otherwise: () => void) {
@@ -166,6 +174,7 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     setUnplaced(null);
     setUncarried(null);
     setReading(null);
+    setMended(null);
     if (!canCarry(tabStorage())) { asBefore(text); return; } // no draft a page could not be handed: said so where it would open
     if (answering) { // the answer to its question goes with the sentence it answers
       const whole = withAnswer(answering, text);
@@ -182,6 +191,8 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
       await startPart(text, () => (ask.route === "draft" ? draft(text) : ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
       return;
     }
+    // a whole repair in one message is read into fields and shown to confirm, where the deployment's switch is on (ADR-0254)
+    if (info?.repair_readings === true && modelReads && readsAsRepair(text)) { setMended(text); return; }
     // a layered plate stated with its sizes is read into fields and shown to confirm before anything is set up (ADR-0233)
     const onward = () => takeWay(text, ask, info);
     if (info?.readings === true && modelReads && readsAsPlate(text, ask)) await readPlate(text, onward);
@@ -235,8 +246,13 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     else setUnplaced(text);
   }
 
-  const live = reading || partStart || draftSaid || uncarried || unplaced ? (
+  const live = mended || reading || partStart || draftSaid || uncarried || unplaced ? (
     <>
+    {mended ? (
+      <RepairReading key={mended} apiBaseUrl={apiBaseUrl} statement={mended} onOpen={(confirmed) => openRepair(mended, confirmed)}
+        onElse={(s) => { setMended(null); void assistantInfo(apiBaseUrl).catch(() => null)
+          .then((info) => takeWay(s, routeWorkspace(s, { modelReads: info?.proposes ?? false, plates: offered.plates }), info)); }} />
+    ) : null}
     {reading ? (
       <ReadingCard key={reading.read.id} card={reading.read.card} busy={reading.busy} problem={reading.problem}
         onPick={(key, value) => void reread("pick", () => chooseInReading(apiBaseUrl, reading.read.id, { [key]: value }))}
