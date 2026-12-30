@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
+import { BACKUP_NOTE } from "@/lib/backup-note";
 import { makeId, mergedNow, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
@@ -192,7 +193,7 @@ export function Earlier({ apiBaseUrl, current }: { apiBaseUrl: string; current: 
               <li key={item.id} data-project={item.id} data-kind={item.kind} data-current={item.id === current || undefined}>
                 {asking === item.id ? (
                   <div className="wk-ask" role="group" aria-label="Delete">
-                    <span>Delete “{item.name}”? What was said and its values are gone for good.</span>
+                    <span>Delete “{item.name}”? What was said and its values are gone for good. {BACKUP_NOTE}</span>
                     <button type="button" onClick={() => { setProblem(""); void remove(item.id).then((done) => { setAsking(null); if (!done) setProblem("It could not be deleted. Try again."); }); }}
                       data-testid="workspace-delete-yes">Delete</button>
                     <button type="button" onClick={() => setAsking(null)}>Keep it</button>
