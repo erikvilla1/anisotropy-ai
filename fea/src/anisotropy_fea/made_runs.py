@@ -10,9 +10,11 @@ What a record may say:
 - A run is `solved` or `refused`; a refused one keeps the reason and no result. Neither is left out.
 - The finer mesh has elements `RATIO` times smaller, and as many times more round each hole and across each narrow wall. The movement
   is `settled` where the two differ by at most `SETTLED`; the finer mesh's value is the one kept.
-- The strength ratio is kept only where it is a value of the part and not of the mesh: the two meshes agree within `SETTLED`, and
-  either the solver says its lowest value is known, on both, or the stress is even (`even`). Otherwise the ratio is None and
-  `strength_why` says why. `strength_known_by` says which of the two it was.
+- The strength ratio is kept only where it is a value of the part and not of the mesh: no check of the finer answer leaves a wall's
+  ratio untrusted (`untrusted`), the two meshes agree within `SETTLED`, and either the solver says its lowest value is known, on both,
+  or the stress is even (`even`). Otherwise the ratio is None and `strength_why` says why. `strength_known_by` says which of the two it
+  was. The finer answer of a part with holes is the end of the solver's own study of the rings round them (`part_hole_study.settle`):
+  two meshes that agree do not show that a sharp peak at a hole has settled, and one read too early reads the strength high.
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
   every place it calls singular (`part_solve.singular_places`), on both meshes. A straight part pulled with its ends free to narrow has
   no peak at its held edge, but the solver marks every value there as unknown by where it lies.
@@ -295,6 +297,19 @@ def places_of(part_map: dict, entries: list[dict], pieces: list[dict]) -> list[d
     return out
 
 
+def library_places() -> list[dict]:
+    """Every wall, edge and hole of every design of the library at its own sizes, a design an entry, as our tables hold them."""
+    out = []
+    for path in sorted(DESIGNS.glob("*.json")):
+        described = json.loads(path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="made-") as folder:
+            part_map = draw({"design": described["id"], "sizes": {s["name"]: s["value"] for s in described["sizes"]}}, Path(folder) / "part.step")
+        entries = [{"on": [item for w in part_map["walls"]
+                           for item in (w["id"], *({"wall": w["id"], "edge": x["id"]} for x in [*w["edges"], *(w.get("holes") or [])]))]}]
+        out.append({"design": described["id"], "places": places_of(part_map, entries, [])})
+    return out
+
+
 def by_hand(planned: dict, part_map: dict, setup: dict) -> dict:
     """A straight part's stretch and lowest strength ratio (maximum stress) under its pull, by laminate theory: the pull per width N, the
     strain a N with a the laminate's in-plane compliance, each ply's stress from that strain."""
@@ -367,7 +382,14 @@ def read(solved, part_map: dict) -> dict:
     return {"element_mm": answer["mesh"]["element_size_mm"], "elements": answer["mesh"]["elements"], "seconds": answer["seconds"],
             "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": along_load(solved), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
             "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"), "ply": failure.get("ply"),
-            "lowest_away": away, "even": even(lowest, away)}
+            "lowest_away": away, "even": even(lowest, away), "untrusted": untrusted(answer)}
+
+
+def untrusted(answer: dict) -> str | None:
+    """What the answer's own checks say of a wall whose strength ratio they do not trust; None where they trust every wall's. One such
+    wall is enough: its ratio can read high, so it may be the part's lowest whatever another wall's says."""
+    said = [check["says"] for check in answer["checks"] if check.get("passed") is False and check.get("walls")]
+    return "; ".join(said) or None
 
 
 def strength(coarse: dict, fine: dict) -> dict:
@@ -377,6 +399,8 @@ def strength(coarse: dict, fine: dict) -> dict:
     why = None
     if fine["strength_ratio"] is None:
         by, why = None, "the solver read no strength ratio"
+    elif fine["untrusted"]:
+        by, why = None, fine["untrusted"]
     elif by is None:
         why = fine["why"] or coarse["why"] or "the solver does not know the value on both meshes"
     elif moved is None or moved > SETTLED:
@@ -386,7 +410,8 @@ def strength(coarse: dict, fine: dict) -> dict:
 
 
 def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
-    """The part on the rule's mesh, and on one `RATIO` times finer in every direction the mesher takes one."""
+    """The part on the rule's mesh, and on one `RATIO` times finer, its holes' rings refined there until the solver's study of them ends."""
+    from . import part_hole_study
     from .part_solve import ACROSS_OURS, default_element_size, expected_elements, narrow_floor, solve
     from .part_settle import rows_at
 
@@ -401,9 +426,14 @@ def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
     rows = narrow_floor(part_map, size, max(0.0, COARSE_MOST - count), most_rows=ACROSS_OURS)  # rows across narrow walls, as the solve lays them
     coarse = solve(step, part_map, setup, element_size_mm=size, across=rows, size_rule="the first of a made run's two meshes")
     rows = rows_at(size / RATIO, size, coarse.model.across)
-    fine = solve(step, part_map, setup, element_size_mm=float(f"{size / RATIO:.6g}"), round_a_hole=round(coarse.model.round_a_hole * RATIO),
-                 across=rows, size_rule=f"the first mesh's {size:g} mm over {RATIO:g}")
-    return coarse, fine
+    rule = f"the first mesh's {size:g} mm over {RATIO:g}"
+
+    def finer(*args, **kwargs):
+        return solve(*args, **{"across": rows, "size_rule": rule, **kwargs})
+
+    if any(wall.get("holes") for wall in part_map["walls"]):
+        return coarse, part_hole_study.settle(step, part_map, setup, float(f"{size / RATIO:.6g}"), solve_at=finer)
+    return coarse, finer(step, part_map, setup, float(f"{size / RATIO:.6g}"))
 
 
 def commit() -> str | None:
@@ -508,7 +538,8 @@ def stopped(seed: int, number: int, why: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.made_runs", description="Make solves of our library parts, a record a line.")
-    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--places", type=Path, help="write every place of every library design to this file, a design a line, and make no run")
     parser.add_argument("--numbers", default="0:100", help="first:end, the end left out")
     parser.add_argument("--out", type=Path, help="the file the records are added to; a number it already holds is not made again")
     parser.add_argument("--at-once", type=int, default=os.cpu_count() or 1)
@@ -522,6 +553,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.one is not None:
         print("\n" + json.dumps(make(args.seed, args.one)))
+        return 0
+    if args.places is not None:
+        args.places.write_text("".join(json.dumps(entry) + "\n" for entry in library_places()), encoding="utf-8")
         return 0
     if args.out is None:
         parser.error("--out names the file of records")

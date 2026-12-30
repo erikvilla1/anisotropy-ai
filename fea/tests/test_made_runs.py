@@ -22,8 +22,8 @@ def flat(length=200.0, width=50.0, holes=(), meets=()):
     return {"walls": [wall], "bodies": [{"box_mm": [[0.0, 0.0, 0.0], [length, width, 0.0]]}]}
 
 
-def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None):
-    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension"}
+def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None, untrusted=None):
+    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension", "untrusted": untrusted}
 
 
 def test_a_run_is_written_down_from_its_seed_and_number_alone():
@@ -83,6 +83,22 @@ def test_a_strength_is_kept_only_where_it_is_known_on_both_meshes_and_does_not_m
     assert m.strength(mesh(ratio=None, known=None), mesh(ratio=None, known=None))["strength_why"] == "the solver read no strength ratio"
 
 
+def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes_agree():
+    peak = {"name": "stress at holes", "passed": False, "walls": ["W1"], "says": "a peak this sharp is read low"}
+    said = m.untrusted({"checks": [{"name": "equilibrium", "passed": True}, {"name": "buckling", "passed": False}, peak]})
+    assert said == "a peak this sharp is read low" and m.untrusted({"checks": [{**peak, "passed": True}]}) is None
+    for known, even in ((True, False), (False, True)):
+        kept = m.strength(mesh(), mesh(known=known, even=even, untrusted=said))
+        assert kept["strength_ratio"] is None and kept["strength_known_by"] is None and kept["strength_why"] == said
+
+
+@needs_gmsh
+def test_a_plate_with_holes_keeps_the_strength_the_study_of_its_holes_settles():
+    record = m.make(20261230, 7)
+    assert record["state"] == "solved" and record["strength_known_by"] == "solver"
+    assert next(c["passed"] for c in record["checks"] if c["name"] == "stress at holes")
+
+
 def test_stress_is_even_only_where_nothing_singular_lowers_the_ratio():
     assert m.even(4.0, 4.03) and not m.even(4.0, 4.05) and not m.even(4.0, None) and not m.even(None, 4.0)
 
@@ -120,3 +136,12 @@ def test_the_reach_of_a_singular_place_is_the_solvers(monkeypatch):
     points = SimpleNamespace(ratio=np.array([1.0, 2.0, np.inf]), place=np.array([[0.001, 0, 0], [0.010, 0, 0], [0.02, 0, 0]]))
     solved = SimpleNamespace(points=points, edges=None, model=SimpleNamespace(element_size_mm=2.0), setup=None)
     assert m.lowest_ratios(solved, {}) == (1.0, 2.0)
+
+
+@needs_gmsh
+def test_every_design_of_the_library_states_its_places():
+    listed = {entry["design"]: entry["places"] for entry in m.library_places()}
+    assert set(m.PARTS) < set(listed) and len(listed) == len(list(m.DESIGNS.glob("*.json")))
+    for places in listed.values():
+        assert len({(p["is"], p["wall"], p["id"]) for p in places}) == len(places)
+    assert [p["is"] for p in listed["lightened-plate"]] == ["wall"] + ["edge"] * 4 + ["hole"] * 3

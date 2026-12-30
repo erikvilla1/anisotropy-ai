@@ -1,0 +1,49 @@
+# ADR-0252: Solves of our own parts are made in number and kept as rows, beside the places of a part and the requests that name them
+
+- Status: Proposed
+- Date: 2026-12-30
+- Decided by: Founder, 2026-12-30 (go on the brief "Clicks that count, and composite runs saved in our database"; the tables wait for his yes before they go live) | Drafted by: Claude Code
+- Related: [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md), [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md), `fea/src/anisotropy_fea/made_runs.py`, `api/src/anisotropy_api/solver_data.py`, migration 0047
+- Area: fea | api | data
+- Index: Solves of our library's parts, their sizes, layups, supports and loads varied by a seed, are made in number and kept one row each in `solver_runs`, refused ones too, a strength only where the solver trusts it on a finer mesh; `places` holds a part's walls, edges and holes, and `place_requests` what was asked of them, a customer's only with a recorded yes (proposed)
+
+## Context
+
+- A solved part keeps its result file, but its job row keeps only digests of the file and the setup, so past solves cannot be turned into rows of inputs and results.
+- Nothing says in rows which places a part has, or which one an engineer meant.
+- A trial of 65 solves of our own library parts on 2026-12-30 gave sound movements, and a strength the solver called known in 18 of the 50 that ran: the clamped ends held a peak that grows with the mesh.
+
+## Options considered
+
+1. Keep the runs in `runs` or `design_results`. No migration, but `runs` is the receipt of a request and is never deleted, `design_results` is what a reviewer closed, and made-up runs would stand among customers' work.
+2. Files only, a record a line. Cheapest, but nothing can be asked of them beside the designs and their sizes.
+3. Three tables of their own, with the made runs also as files to load from. Chosen.
+
+For the strength: (a) keep what the solver reads, with its flags; (b) keep it where two meshes agree; (c) keep it only where every statement the solver makes trusts it and two meshes agree. (c) is chosen.
+
+## Decision
+
+- **`places`**: a wall, an edge, a hole or a corner, its one size with its unit and its centre. Of a library design or of a project, one of the two, and gone with it. An id alone is never trusted, because walls are numbered by area and can swap when a size changes.
+- **`place_requests`**: the words, the places clicked, the plan and whether it was approved. Our team's, or a customer's with the time of a recorded yes. The writing function saves nothing without one, and the table refuses such a row. Gone with its project. No route calls it yet, and no customer's yes is recorded anywhere yet, so today only the team's could be saved.
+- **`solver_runs`**: one row a made run: the part and every size, each ply, the material, the places held and loaded, the setup, both meshes, the result, the solver's version and the commit. Refused and stopped runs are rows with their reason. Its id is the digest of what was asked and the code that answered.
+- **How a run is made.** Its seed and number alone fix it. A design's lengths are multiplied by 0.85 to 1.20; a unidirectional tape of the library, one of three ply thicknesses and one of six symmetric layups are drawn by chance; the part is pulled with both ends free to narrow, bent by its end, pressed, or held at its holes, by where its edges lie and never by its name. Straight parts are pulled in one of three of their runs, since a hand formula answers those.
+- **Settled** means the movement on a mesh 1.5 times finer is within 3 %.
+- **A strength is kept** only where the two meshes agree within 3 %, no check of the solver leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
+- No model is trained here, and no language model is asked.
+
+## Why (evidence)
+
+- The Z stiffener, C channel, hat, I beam, T stiffener and box spar pulled with free ends: stretch and strength ratio within 0.1 % of laminate theory (`fea/tests/test_made_runs.py` holds one).
+- Two meshes that agree are not enough at a hole. The lightened plate under pressure read 26.56 and 26.65 on two meshes, 0.3 % apart, while the solver's check said its peak was too sharp for the elements round the hole and the ratio could read high.
+- The solver's flag for a held edge goes by where a value lies, not by what it is, so it calls a pulled strip's even stress unknown. The rule for an even stress reads both and changes nothing in the solver.
+
+## Consequences
+
+- The rows can be asked by part, size, layup and load, and each says what it does not know.
+- A straight part's bending strength is mostly empty: its lowest value lies at a fold or a clamped end, where the shell model has no finite value.
+- A hole drawn by several curves cannot be held whole by the solver yet, so the rib with a box spar is held at its round holes.
+- The runs hold small movements only, no buckling and no damage; a check that did not pass is listed in the row.
+
+## How we will know it was wrong
+
+A run solved again by CalculiX differs by more than 3 % in movement, a straight pull by more than 1 % from laminate theory, or the same run made twice gives two answers.
