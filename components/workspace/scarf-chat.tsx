@@ -9,7 +9,7 @@ import { keepUnits } from "@/lib/number-format";
 import { refusalLines } from "@/lib/plan-kinds";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
 import { picked, asksOf, confirmSaid, CONFIRM_YES, asksWhy, keptScarf, sameScarf, scarfEmpty, scarfNext, scarfTitle, SCARF_EXAMPLES, SCARF_START, type FactorNote, type ScarfAsks, type ScarfCompared, type ScarfShown, type ScarfTable, type ScarfWorked } from "@/lib/scarf";
-import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, keptRecord, later, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, whichOut, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord } from "@/lib/scarf-factors";
+import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed, keptRecord, later, onlyAnEnergy, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, unworkedSaid, whichOut, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord } from "@/lib/scarf-factors";
 import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type Plan, type UnreadPart } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
@@ -128,10 +128,11 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
       const lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
       if (plan.state === "question") { add({ role: "ask", ask, text: customerText(plan.question) ?? "Which part of the scarf do you mean?", read: lines, missing: [], factors: factorsIn(came), sent }); setRecord(start); return; }
       if (plan.state !== "proposed") {
-        setRecord(withUnworked(start, came));
+        const energy = plan.state === "refused" ? onlyAnEnergy(start, ask, came, sent) : null; // read whole, and nothing it says is a scarf's value
+        setRecord(energy ?? withUnworked(start, came));
         const reasons = refusalLines(plan.reason);
         add(plan.state === "unavailable" ? { role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }
-          : { role: "said", title: plan.state === "capped" ? "Today's questions are used" : "Not worked", unread: unreadLines(plan.unread), wrong: true,
+          : { role: "said", title: plan.state === "capped" ? "Today's questions are used" : energy ? "Nothing changed" : "Not worked", unread: unreadLines(plan.unread.filter((p) => p.reason !== "fracture_energy")), wrong: !energy,
             lines: reasons.length ? reasons : [plan.state === "capped" ? "You can ask again after midnight UTC." : "It could not be done with what is worked here."] });
         return;
       }

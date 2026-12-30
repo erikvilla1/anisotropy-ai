@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { usedTitle } from "../lib/load-taken";
 import { comparedName, CONFIRM_YES, confirmSaid, picked, scarfCheck, type ScarfShown, sideName, asksOf, asksWhy, keptLeft, keptScarf, leftOpen, lengthsTable, loadBars, scarfAnswers, scarfCompareView, scarfGraph, scarfNext, scarfSaid, scarfTitle, scarfUsed, scarfValues, SCARF_EXAMPLES, SCARF_START, FIRST, HOT_WET, STANDING, SIDES, LEAST, UPPER, FACTOR, CHECK, type ScarfAsks, type ScarfReport, type ScarfTable } from "../lib/scarf";
-import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
+import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, isIn, isKind, keptRecord, KINDS, leavesAlone, mayCount, onlyAnEnergy, onlyAsks, outSaid, settles, takenOff, takenOffSaid, TAKES_OFF, together, withMessage, without, withUnworked, type FactorSaid, type ScarfRecord, type Waits } from "../lib/scarf-factors";
 import { readJoint, readRepair, readScarf, routeStart } from "../lib/work-intent";
 import { routeWorkspace } from "../lib/draft";
 import { routeCadAsk } from "../lib/cad-chat";
@@ -378,6 +378,31 @@ test("while a number is left out every answer and comparison says so first and l
   assert.match(view.lead, /^Without part of what you wrote, by hand calculation/);
   assert.match(view.rest[0], /^Not in these values: /);
   assert.match(scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { left: [{ quote: "Factored by 0.8" }] }).rest[0], /State the scarf again with it counted, or say "leave it out"\.$/);
+});
+
+test("a fracture energy is named as not used in its own words on every answer until it is left out, and is never a value to state again", () => {
+  const unread = [{ quote: "GIc = 0.3 N/mm", reason: "fracture_energy" as const }], energy = { quote: "GIc = 0.3 N/mm", energy: true as const };
+  assert.deepEqual(leftOpen(unread, [], [], SLOPE.scarf), [energy]);
+  assert.deepEqual(keptLeft({ left: [energy] }), [energy]);
+  const line = 'Not used: "GIc = 0.3 N/mm". This calculation takes no fracture energy or toughness. If that is your load, say "the load is" and the figure, or say "leave it out".';
+  const s = scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { left: [energy] });
+  assert.equal(s.rest[0], line); assert.match(s.lead, /^Without part of what you wrote, /);
+  const both = scarfSaid("strength", SLOPE.report!, SLOPE.scarf, { left: [{ quote: "Factored by 0.8" }, energy] });
+  assert.match(both.rest[0], /^Not in these values: "Factored by 0\.8"\./); assert.equal(both.rest[1], line);
+  const only = "Set the peel fracture energy to 0.3 N/mm.", held = withMessage(EMPTY_RECORD, only), said = [{ quote: only.slice(0, -1), reason: "fracture_energy" as const }];
+  const now = onlyAnEnergy(held, only, said, [held.unworked[0].n])!;
+  assert.deepEqual([now.left, now.unworked], [[{ quote: only.slice(0, -1), energy: true }], []]);
+  for (const text of [`${only} Make the slope 30 to 1.`, `${only} Does it hold?`, `${only} The factor of safety stays.`]) assert.equal(onlyAnEnergy(held, text, said, []), null, text);
+  assert.equal(onlyAnEnergy(held, only, [], []), null);
+});
+
+test("an answer to whether a figure is the load or an energy is said of the figure", () => {
+  const one = "Is 0.4 N/mm the load, or a fracture energy?", many = "Are 0.3 N/mm and 0.5 N/mm the loads, or fracture energies?";
+  for (const say of ["the load", "It's the load.", "load", "The applied load", "that is the load, thanks"]) assert.match(picked(one, say), /^0\.4 N\/mm is the load\./, say);
+  for (const say of ["a fracture energy", "It is the fracture energy", "energy", "toughness", "GIc"]) assert.equal(picked(one, say), "0.4 N/mm is a fracture energy.", say);
+  assert.equal(picked(one, "a fracture energy. The load is 300 N/mm"), "0.4 N/mm is a fracture energy. The load is 300 N/mm");
+  assert.equal(picked(many, "loads"), "0.3 N/mm and 0.5 N/mm are loads."); assert.equal(picked(many, "fracture energies"), "0.3 N/mm and 0.5 N/mm are fracture energies.");
+  for (const as of ["neither", "yes", "the load is 300 N/mm", "energy per area of what?"]) assert.equal(picked(one, as), as);
 });
 
 test("only a whole message that leaves a number out ends it, the one it can mean, and where that cannot be told it takes nothing", () => {

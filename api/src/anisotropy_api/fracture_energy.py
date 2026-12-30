@@ -1,0 +1,231 @@
+"""Which figures of a message are a fracture energy's, and so no load's (ADR-0243 amendment 11).
+
+A fracture energy is written in the unit of a load per width: 0.3 N/mm is 0.3 kJ/m² of a crack and also 0.3 N on each millimetre of a strip. What it is of is in the words
+round it.
+
+- `energy_figures` holds the forms that give a figure to an energy, the same as `lib/fracture-energy.ts` (ADR-0136 amendment 18). `tests/fixtures/fracture-energy.json` holds both to
+  one list of wordings.
+- `taken_for_a_load` is what a planner's check asks of the numbers a plan states as a load: an energy, a load, or neither plainly, which is the engineer's to say. The lists stay
+  closed: a wording that is on none of them is asked back, where the figure is as small as an energy is, and not given a rule.
+- `energies_said` is every figure a message gives to an energy, for the line that says it was not used.
+
+Pure: nothing here is worked, and no value is changed."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from typing import NamedTuple
+
+_NUM = r"(?:\d{1,3}(?:,\d{3})+(?![\d,])(?:\.\d+)?|\d+\s*/\s*\d+(?![\d/])|(?:\d+,\d+(?![\d,])|\d*\.\d+|\d+\.?(?!\d))(?:e[+-]?\d+\b|\s*[x×*·]\s*10\s*(?:\^\s*[-−+]?\d+|\*\*\s*[-−+]?\d+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?)"
+_WAY = r"(?:i{1,3}|1|2|3|one|two|three)"
+# The names of a fracture energy, and of the other values of a bond written per width. "The peel" alone names a stress as well as one.
+_NAME = (rf"(?:mode\s+{_WAY}\s+(?:values?|figures?|numbers?|results?)|s?err|fracture\s+resistances?|energ(?:y|ies)(?:[\s-]+release(?:[\s-]+rates?)?)?|toughness(?:es)?|release\s+rates?|"
+         r"[gj][\s_]?\{?(?:i{1,3}|1|2|3)?\s?c\}?|g_?i{1,3}|g_f|peel\s+(?:strengths?|resistances?))")
+_GF = re.compile(r"(?<![A-Za-z\d])Gf(?![A-Za-z\d])")  # "GF" is glass fibre; only "Gf" as it is written in a book, or "G_f", is an energy
+_NAMES = re.compile(rf"(?<![a-z\d]){_NAME}(?![a-z\d])", re.I)
+_UNIT = r"(?:k|m)?(?:n|newtons?|lbs?|lbf|pounds?|kips?)\s*(?:/|per\b)\s*(?:mm|millimet(?:er|re)s?|m|met(?:er|re)s?|in(?:ch(?:es)?)?|cm)\b(?!\s*(?:²|\^?2))"
+_PER_WIDTH = re.compile(rf"(?<![\w.,/^#]){_NUM}\s*{_UNIT}", re.I)
+_MODE = rf"(?:(?:in|for)\s+(?:the\s+)?)?(?:peel|shear|opening|sliding|tearing|mode\s+{_WAY})"
+_HEDGE = r"(?:(?:about|around|roughly|approximately|only|just|now|nearly|almost|some|say)\s+)*"
+_LIST = rf"(?:{_NUM}\s*(?:and|or|to|-|–)\s*)*"
+# What gives the figure to the name before it, and nothing else may stand there: "GIc 0.3 N/mm", "toughness in shear is about 1.2 N/mm".
+_GIVEN = re.compile(rf"\s*\)?\s*(?:\(?G(?:_?i{{1,3}})?c?\)?\s*)?(?:\(?{_MODE}\)?\s*|(?:of|for)\s+(?:the|our|this|its|that)\s+(?:\w+\s+)?(?:adhesive|glue|bond(?:\s*line)?|film|resin|epoxy|paste|interface|laminate|plies)\s*)*"
+                    r"(?:(?:values?\s+)?(?:(?:is|are|was|were|be|being|of|=|:|≈|~|equals?|equal\s+to|to|from|by|becomes?|(?:went|goes|going|drop(?:s|ped)?|f[ae]ll(?:s|en)?|ros?e?s?|change[sd]?|reduced|raised|lowered|increased|set|taken|given|measured|came\s+out|comes?\s+out)\s+"
+                    r"(?:from|to|as|at|by|down\s+to|up\s+to)|(?:is|are|was|were)\s+(?:set|taken|given|measured|reduced|raised|lowered|changed)\s+(?:to|as|at|from))\s*)?)"
+                    rf"{_HEDGE}{_LIST}\Z", re.I)
+_REPLACED = re.compile(r"\s*,?\s*(?:to|down\s+to|up\s+to|or|not|instead\s+of|rather\s+than)\s+\Z", re.I)  # "from 0.3 N/mm to 0.5 N/mm"
+_NEXT = re.compile(rf"\s*\(?({_MODE})?\)?\s*(?:,|;|&|and|,\s*and|or|then)\s*({_MODE}\s*(?:is|=|:|to|of)?)?\s*\Z", re.I)  # "0.3 N/mm in peel and 1.2 N/mm in shear"
+_MODE_BEHIND = re.compile(rf"\s*\(?{_MODE}\b", re.I)
+_NAMED_BEHIND = re.compile(r"\s*\(?(?:of\s+|as\s+(?:the\s+|its\s+)?)?(?:(?:the|its|adhesive|bond|glue|critical|strain|total|cohesive|interlaminar|delamination|mode\s+\w+|peel|shear|opening|sliding|fracture)(?:['’]s)?\s+)*"
+                           rf"{_NAME}(?=\s*(?:\Z|[?!.,;:)])|\s+(?:in|for|of|and|or|is|does|do|will|would|with|it|the|at|to|on|instead|now)\b)", re.I)
+_OF_A_MODE = re.compile(rf"\s*\(?(?:(?:(?:in|for)\s+)?mode\s+{_WAY}\b|for\s+(?:the\s+|a\s+)?crack\w*)", re.I)  # a mode is a crack's; "in shear" may be a load's
+_MODE_BEFORE = re.compile(rf"\bmode\s+{_WAY}\s*(?:(?:is|was)\s+)?(?:(?:at|of|about)\s+|[=:]\s*)?\Z", re.I)
+_LOAD_BEHIND = re.compile(r"\s*(?:of\s+)?(?:(?:the|applied|design|limit|ultimate|steady)\s+)*(?:loads?|pull|push|tension|compression)\b", re.I)
+
+Span = tuple[int, int]
+
+
+def _names_in(text: str) -> list[Span]:
+    return sorted(m.span() for words in (_NAMES, _GF) for m in words.finditer(text))
+
+
+def energy_figures(text: str) -> list[Span]:
+    """The figures per width of a text that its words give to a fracture energy, in the order written."""
+    names, found = _names_in(text), []
+    last: Span | None = None
+    several = False
+    for m in _PER_WIDTH.finditer(text):
+        start, end = m.span()
+        after = text[end:end + 200]
+        if _LOAD_BEHIND.match(after):
+            last = None
+            continue
+        at = max((k for k, name in enumerate(names) if name[1] <= start), default=None)
+        own = at is not None and start - names[at][1] <= 120 and bool(_GIVEN.match(text[names[at][1]:start]))
+        if own and at is not None:
+            several = text[:names[at][1]].lower().endswith("s") or at > 0 and bool(re.fullmatch(r"\s*(?:,|and|&|/)\s*", text[names[at - 1][1]:names[at][0]], re.I))
+        elif last and start - last[1] <= 60:
+            gap = text[last[1]:start]
+            following = _NEXT.match(gap)
+            own = bool(_REPLACED.match(gap)) or following is not None and (several or following[2] is not None or following[1] is not None and bool(_MODE_BEHIND.match(after)))
+        if own or _NAMED_BEHIND.match(after) or _OF_A_MODE.match(after) or _MODE_BEFORE.search(text[max(0, start - 40):start]):
+            last = (start, end)
+            found.append(last)
+        else:
+            last = None
+    return found
+
+
+# ------------------------------------------------------------------------------------- a plan's load, against the words
+
+_FIGURE = re.compile(rf"(?<![\w.,/^#]){_NUM}", re.I)
+_SEP = r"\s*(?:,\s*(?:and|or)|,|and|or|to|-|–|/|&)\s*"
+_LISTED = re.compile(rf"(?:\s*{_UNIT})?(?:{_SEP}{_NUM}(?:\s*{_UNIT})?)*", re.I)
+_WIDTH_UNIT = re.compile(rf"\s*({_UNIT})", re.I)
+_UNIT_OF_LIST = re.compile(rf"(?:{_SEP}{_NUM})*\s*({_UNIT})", re.I)
+_LENGTH = r"(?:mm|cm|m|in(?:ch(?:es)?)?|met(?:er|re)s?|millimet(?:er|re)s?)"
+_BY = r"\s*[-·*.⋅]?\s*"
+# An energy over an area, and a stress times the root of a length: units no load has.
+_OF_A_CRACK = re.compile(rf"\s*(?:(?:(?:k|m)?J|(?:kilo|milli)?joules?|(?:k|m)?N{_BY}m{{1,2}}|(?:in(?:ch)?{_BY}lbf?s?|lbf?s?{_BY}in(?:ch)?|ft{_BY}lbf?s?|lbf?s?{_BY}ft)|ergs?)\s*(?:/|per\b)\s*(?:sq(?:uare|\.)?\s*)?{_LENGTH}\s*(?:²|\^?2)?(?![a-z\d])"
+                         rf"|(?:k|M|G)?(?:Pa|si){_BY}(?:(?:√|sqrt|root)\s*\(?{_LENGTH}\)?|{_LENGTH}\s*(?:\^?\(?\s*(?:0?\.5|1/2)|½|\^?½)))", re.I)
+_ANY_UNIT = re.compile(r"\s*-?\s*(?:[a-zµ°%\"′″]|√)", re.I)
+_NO_UNIT = re.compile(r"\s*(?:\Z|[,;:?!)&]|\.(?!\d)|(?:and|or|to|in|for|is|as|with|but|so|does|do|will|the)\b)", re.I)
+_SIZE = {"n": 1.0, "newton": 1.0, "lb": 4.4482216, "lbf": 4.4482216, "pound": 4.4482216, "kip": 4448.2216}
+_WIDE = {"mm": 1.0, "millimeter": 1.0, "millimetre": 1.0, "cm": 10.0, "m": 1000.0, "meter": 1000.0, "metre": 1000.0, "in": 25.4, "inch": 25.4, "inche": 25.4}
+# In N/mm, or kJ/m² of a crack. A tough adhesive's energy is about 10, so a figure above 50 with no energy named beside it is a load; a ply broken across its fibres takes about
+# 100, so with an energy named somewhere and given no figure it is one only above 150. Below these it is asked, never decided.
+_MOST, _MOST_NAMED = 50.0, 150.0
+
+_GOES = (r"(?:\s*(?:\(|\)|=|:|≈|~|(?:per\s+(?:unit\s+)?(?:of\s+)?width|is|are|was|be|has\s+to\s+be|will\s+be|should\s+be|must\s+be|of|to|from|at|by|goes|going|up|down|becomes?|equals?|rises?|drops?|falls?|raised|increased|reduced|lowered|changed|set|now|still|again|"
+         r"instead|about|around|roughly|approximately|only|just|nearly|almost|say|with|in\s+(?:tension|compression))\b))*\s*")
+_FIGURES = rf"(?:{_NUM}(?:\s*{_UNIT})?{_SEP})*\Z"
+_THE_LOAD = re.compile(rf"\b(?:loads?|loaded|loading|pull(?:s|ed|ing)?|push(?:es|ed|ing)?|tension|compression|forces?|line\s+load|N_?xx?|N(?=\s*=))\b{_GOES}{_FIGURES}", re.I)
+_LOAD_IS = re.compile(rf"\bloads?\b{_GOES}{_FIGURES}", re.I)
+_CARRIED = re.compile(rf"\b(?:carr(?:y|ies|ying)|holds?|holding|takes?|taking|withstands?|survives?|bears?|sustains?|resists?|pass(?:es)?|transfers?|transmits?|supports?|sees?|under|at|against|appl(?:y|ied|ying)){_GOES}{_FIGURES}", re.I)
+_LOAD_AFTER = re.compile(r"\s*(?:of\s+)?(?:(?:the|a|in|as|is|for|its|applied|design|limit|ultimate|steady|axial|membrane|line|running)\s+)*(?:loads?|loading|pull|push|tension|compression)\b(?!\s+(?:toughness|energy))", re.I)
+# Words of a crack, of which a small figure beside a verb of carrying may be: "will it take 0.4 N/mm opening".
+_CRACK = re.compile(rf"(?<![a-z\d])(?:{_NAME}|crack\w*|delaminat\w*|disbond\w*|debond\w*|peel\w*|opening|sliding|tearing|mode|tough\w*|fracture\w*|(?-i:G)(?=\s*(?:[=(]|at\b|of\b|is\b|was\b)))(?![a-z\d])", re.I)
+_SENTENCE = re.compile(r"[?!;]|\.(?!\d)")
+_TERM = r"(?:(?:a|the|an|our)\s+)?(?:(?P<load>(?:applied\s+)?loads?)|(?P<energy>fracture\s+energ(?:y|ies)))"
+_SETTLED = re.compile(rf"(?<![\w.,/^#])(?P<figures>{_NUM}{_LISTED.pattern})\s*(?:is|are)\s+{_TERM}(?=\s*(?:[.,;!]|\Z))", re.I)
+
+
+class Figure(NamedTuple):
+    start: int
+    stop: int
+    value: float
+    unit: str
+    of: str  # "energy", "load", "either", or "" for a figure of something else
+
+    @property
+    def said(self) -> str:
+        return f"{self.value:g} {self.unit}".strip()
+
+
+def _value(written: str) -> float | None:
+    text = written.strip().lower().replace("−", "-")
+    scale = 1.0
+    if power := re.search(r"\s*[x×*·]\s*10\s*(?:(?:\^|\*\*)\s*([-+]?\d+)|([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))\Z", text):
+        scale = 10.0 ** int((power[1] or power[2]).translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")).replace(" ", ""))
+        text = text[:power.start()]
+    if part := re.fullmatch(r"(\d+)\s*/\s*(\d+)", text):
+        return float(part[1]) / float(part[2]) if float(part[2]) else None
+    text = text.replace(",", "") if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", text) and not text.startswith("0,") else text.replace(",", ".")
+    return float(text) * scale
+
+
+def _in_n_per_mm(value: float, unit: str) -> float:
+    force, width = (part.strip().lower() for part in re.split(r"/|\bper\b", unit, maxsplit=1, flags=re.I))
+    whole = {name.rstrip("s"): size for name, size in _SIZE.items()}
+    size = next((times * whole[bare] for times, bare in ((1.0, force.rstrip("s")), (1e3 if force[0] == "k" else 1e6, force[1:].rstrip("s"))) if bare in whole), 1.0)
+    return value * size / _WIDE.get(width if width in _WIDE else width.rstrip("s"), 1.0)
+
+
+def _near(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-9 * max(abs(a), abs(b))
+
+
+def figures(text: str) -> list[Figure]:
+    """Every figure of a text that may be a load per width or an energy, with whose it is."""
+    given, names = energy_figures(text), _names_in(text)
+    settled = {}
+    for m in _SETTLED.finditer(text):
+        for one in _FIGURE.finditer(text, *m.span("figures")):
+            settled[_value(one[0])] = "load" if m["load"] else "energy"  # the last word on it stands
+
+    def named(start: int) -> bool:
+        name = max((name for name in names if name[1] <= start), default=None)
+        return name is not None and start - name[1] <= 120 and bool(_GIVEN.match(text[name[1]:start]))
+
+    seen = list(_FIGURE.finditer(text))
+    energies = {m.start() for m in seen if _OF_A_CRACK.match(text, m.end()) or any(a <= m.start() < b for a, b in given) or named(m.start())}
+    # a name with no figure of its own may be any figure's
+    unmet = [w for w in _CRACK.finditer(text) if not any(w.end() <= at and _GIVEN.match(text[w.end():at]) or at < w.start() <= at + 60 and not _FIGURE.search(text, at + len(m[0]), w.start())
+                                                         for m in seen if (at := m.start()) in energies)]
+    out: list[Figure] = []
+    for m in seen:
+        start, stop = m.span()
+        value = _value(m[0])
+        if value is None:
+            continue
+        if crack := _OF_A_CRACK.match(text, stop):
+            out.append(Figure(start, crack.end(), value, crack[0].strip(), "energy"))
+            continue
+        unit = _WIDTH_UNIT.match(text, stop)
+        of_list = unit or _UNIT_OF_LIST.match(text, stop)
+        if not of_list:
+            if named(start) and (_NO_UNIT.match(text, stop) or not _ANY_UNIT.match(text, stop)):
+                out.append(Figure(start, stop, value, "", "energy"))
+            continue
+        end = unit.end() if unit else stop
+        size, before = _in_n_per_mm(value, of_list[1]), text[max(0, start - 200):start]
+        whole = _LISTED.match(text, stop)
+        behind = whole.end() if whole else end
+        # "the load is 2 N/mm" says so itself, unless its own sentence opens with an energy: "the energy release rate at the load is 0.4 N/mm"; any looser word only where no
+        # word of a crack is left that the figure may be of
+        opens = max((m.end() for m in _SENTENCE.finditer(text, max(0, start - 400), start)), default=0)
+        load = bool(_LOAD_IS.search(before)) and not any(opens <= w.start() < start for w in unmet) \
+            or not unmet and bool(_THE_LOAD.search(before) or _CARRIED.search(before) or _LOAD_AFTER.match(text, behind) or _LOAD_AFTER.match(text, end))
+        most = _MOST_NAMED if any(_NAMES.fullmatch(w[0]) for w in unmet) else _MOST
+        energy = start in energies
+        if value in settled:
+            of = settled[value]
+        elif energy and named(start):
+            of = "energy"
+        elif energy:
+            of = "energy" if not load else "load" if size > most else "either"
+        else:
+            of = "load" if load or size > most else "either"
+        out.append(Figure(start, end, value, of_list[1].strip(), of))
+    return out
+
+
+def taken_for_a_load(values: Iterable[tuple[str, bool]], sentence: str) -> tuple[list[Figure], list[Figure]]:
+    """Of the numbers a plan states as a load, those the words give to an energy, and those the words do not settle. Each comes as the plan writes it, with whether it is a
+    working, whose numbers are then each looked at. A number the message writes twice, once as the load, is the load."""
+    found = figures(sentence)
+    energies: list[Figure] = []
+    unsettled: list[Figure] = []
+    for written, working in values:
+        places = [[f for f in found if _near(f.value, abs(value))] for m in _FIGURE.finditer(re.sub(r"[-+=()*×·−]", " ", written) if working else written.lstrip("-+−= ")) if (value := _value(m[0])) is not None]
+        flat = [f for of in places for f in of]
+        if any(f.of == "load" for f in flat):
+            continue
+        for into, kind in ((unsettled, "either"), (energies, "energy")):
+            if one := next((f for f in flat if f.of == kind), None):
+                into += [one] if one not in into else []
+                break
+    return energies, unsettled
+
+
+def energies_said(sentence: str) -> list[Figure]:
+    """Every figure the message gives to an energy, once for each value it writes."""
+    out: list[Figure] = []
+    for figure in figures(sentence):
+        if figure.of == "energy" and not any(_near(figure.value, f.value) for f in out):
+            out.append(figure)
+    return out
+
+
+__all__ = ["Figure", "energies_said", "energy_figures", "figures", "taken_for_a_load"]

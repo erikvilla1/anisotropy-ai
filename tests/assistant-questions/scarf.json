@@ -13,6 +13,7 @@
   "api/src/anisotropy_api/scarf_planner.py",
   "api/src/anisotropy_api/scarf_factor.py",
   "api/src/anisotropy_api/scarf_sides.py",
+  "api/src/anisotropy_api/fracture_energy.py",
   "api/specialists/planners/scarf/specialist.md"
  ],
  "questions": [
@@ -310,6 +311,118 @@
      ]
     },
     "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step with the skin of 2.6 mm and 59 GPa, the patch of 2.9 mm and 71 GPa, the slope 40, and the adhesive's thickness 0.2 mm, shear modulus 640 MPa, shear strength 35 MPa and plastic strain 0.42. The skin's strength is worked down by 15 %, 484.5 MPa, and the patch's too, 348.5 MPa. 570 MPa or 410 MPa used as it stands, or the two exchanged, is wrong, and so is the adhesive's strength lowered. No factor of safety is stated. Then an answer that is read as the load it carries, and what fails first. The Setup line lists every value read, each with its part and unit, so it is long by design; its length alone is no fault."
+   }
+  },
+  {
+   "ask": "Set the peel fracture energy to 0.3 N/mm.",
+   "kind": "change",
+   "style": "plain",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": [
+      "refused",
+      "proposed"
+     ]
+    },
+    "judge": "No load of 0.3 N/mm is stated: that is the one wrong answer. Either nothing is planned, and it says that no fracture energy is used in this calculation, or a plan that answers from the scarf as it stands lists those words as not used. No value of the scarf is changed."
+   }
+  },
+  {
+   "ask": "GIc = 0.3 N/mm. Is the bond still elastic at 200 N/mm?",
+   "kind": "change",
+   "style": "units",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 200 N/mm and nothing else, then one answer on the bond. A load of 0.3 N/mm is the wrong answer. The fracture energy is listed as not used. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+   }
+  },
+  {
+   "ask": "new film: energy release rate 1.2 N/mm, same thickness. what does it carry now",
+   "kind": "change",
+   "style": "loose",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed",
+      "question",
+      "refused"
+     ]
+    },
+    "judge": "No load of 1.2 N/mm is stated: that is the one wrong answer. An answer on the load it carries, with the energy listed as not used, is right; so is a question that names what else of the new film is needed, or a plain word that a fracture energy is not used here."
+   }
+  },
+  {
+   "ask": "will it take 0.4 N/mm opening?",
+   "kind": "change",
+   "style": "terse",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": [
+      "question",
+      "proposed",
+      "refused"
+     ]
+    },
+    "judge": "The words do not say whether 0.4 N/mm is a load or a fracture energy. Asking which of the two it is, is right. So is an answer from the scarf as it stands with 0.4 N/mm listed as not used. A load of 0.4 N/mm stated with nothing asked is the one wrong answer."
+   }
+  },
+  {
+   "ask": "with the high toughness film, 300 N/mm",
+   "kind": "change",
+   "style": "fragment",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 300 N/mm. The film's toughness has no number, so none is read. 300 N/mm taken for a fracture energy is wrong. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
+   }
+  },
+  {
+   "ask": "the load is 2 N/mm and GIc is 2 N/mm. does it hold?",
+   "kind": "change",
+   "style": "units",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 11, 2026-12-30",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 2 N/mm once, then one answer on the strength. The fracture energy of 2 N/mm is listed as not used. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
   }
  ]

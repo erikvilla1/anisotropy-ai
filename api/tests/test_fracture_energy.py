@@ -1,0 +1,142 @@
+"""Which figures of a message are a fracture energy's, and that a scarf's plan never takes one for its load (ADR-0243 amendment 11). The wordings shared with the website are in
+`tests/fixtures/fracture-energy.json`. Every plan here is written by hand and puts the figure where the load belongs, as the worst answer of the model would."""
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from anisotropy_api import fracture_energy as fe
+from anisotropy_api import scarf_planner as sp
+from anisotropy_api.planner import decimal_points
+from conftest import needs_test_database
+from test_joint_planner import joints_api  # noqa: F401
+from test_planner import scripted
+from test_planner_kinds import contract
+from test_scarf_planner import FACTOR_HELD_ASK, FACTOR_HELD_PLAN, a_plan, approve, plan, said, step, worked
+from test_scarf_unused import Tries
+
+SHARED = json.loads((Path(__file__).parents[2] / "tests/fixtures/fracture-energy.json").read_text(encoding="utf-8"))["cases"]
+TABLE = worked(FACTOR_HELD_PLAN, FACTOR_HELD_ASK)["table"]
+Q = "Does it hold?"
+
+
+def taken(message: str, value: str, unit: str = "N/mm", *then: dict, table: dict = TABLE):
+    message = decimal_points(message)
+    return sp.check_scarf_plan(plan(step("describe", message, [said("applied.load", value, unit)], False), *then), message, table)
+
+
+def compared(message: str, *values: str, unit: str = "N/mm"):
+    return sp.check_scarf_plan(plan(step("compare", message, [said("applied.load", value, unit) for value in values], question=message)), message, TABLE)
+
+
+@pytest.mark.parametrize("case", SHARED, ids=lambda case: case["text"])
+def test_the_website_and_the_api_give_the_same_figures_to_an_energy(case):
+    assert [case["text"][a:b] for a, b in fe.energy_figures(case["text"])] == case["energies"]
+
+
+@pytest.mark.parametrize("message, value, unit", [
+    ("Set the peel fracture energy to 0.3 N/mm.", "0.3", "N/mm"), ("The toughness is 0.3 N/mm.", "0.3", "N/mm"), (f"GIc = 0.3 N/mm. {Q}", "0.3", "N/mm"),
+    (f"The adhesive's energy release rate is 1.2 N/mm. {Q}", "1.2", "N/mm"), ("GIc is 0.3 kJ/m²", "0.3", "kJ/m²"), ("GIc is 0.3 kJ/m2", "0.3", "N/mm"), ("GIc is 300 J/m^2", "300", "N/m"),
+    ("use a film of 1.7 in-lb/in²", "1.7", "lb/in"), ("the film has 280 J/m²", "280", "N/m"), ("GIc=0.3, GIIc=1.2, and the load is 300 N/mm", "0.3", "N/mm"),
+    ("GIc 0.3 N/mm and 300 N/mm on the skin", "0.3", "N/mm"), ("0.4 N/mm opening. 0.4 N/mm is a fracture energy.", "0.4", "N/mm")])
+def test_a_load_whose_number_the_words_give_to_an_energy_is_refused_with_why(message, value, unit):
+    checked = taken(message, value, unit)
+    assert not checked.steps and "to a fracture energy, which is no load" in checked.reasons[0] and checked.asking is None and not checked.ask_now
+    assert "The load is still 600 N/mm." in checked.said and any(part["reason"] == "fracture_energy" for part in checked.unread)
+
+
+@pytest.mark.parametrize("message, value", [
+    ("With the high toughness film, 300 N/mm", "300"), ("The load is 2 N/mm and GIc is 2 N/mm.", "2"), ("GIc is 2 N/mm and the load is still 2 N/mm.", "2"), ("the load goes up to 12 N/mm", "12"),
+    ("does it hold at 5 N/mm?", "5"), ("GIc 0.3 N/mm. Can it carry 4 N/mm?", "4"), ("it carries 300 N/mm for the cracked skin", "300"), ("make it 250 N/mm", "250"), ("with that toughness, is it fine at 200 N/mm?", "200"),
+    ("8 N/mm in tension", "8"), ("0.4 N/mm opening. 0.4 N/mm is the load.", "0.4"), ("the panel is pulled with 45 N/mm", "45"), ("running load of 12 N/mm, with 1.7 in-lb/in² toughness", "12"), ("design load is 300 N/mm for mode II", "300")])
+def test_a_load_stays_a_load(message, value):
+    checked = taken(message, value)
+    assert checked.ok and checked.steps[0]["change"]["stated"][0]["value"] == float(value), checked.reasons
+
+
+@pytest.mark.parametrize("message, value", [("0.4 N/mm opening", "0.4"), ("Does it hold with 0.4 N/mm opening?", "0.4"), ("with the high toughness film, 3 N/mm", "3"), ("make it 0.5 N/mm", "0.5"),
+                                            ("will the crack grow at 0.6 N/mm?", "0.6"), ("it debonds, take 0.7 N/mm", "0.7"), ("strain energy release rate at the load is 0.4 N/mm", "0.4"), ("fracture energy in tension 0.3 N/mm", "0.3"), ("G at 0.3 N/mm", "0.3"),
+                                            ("in pure tension 0.3 N/mm is needed to open the crack", "0.3"), ("with the tougher ply, its fracture energy, along the fibres, 95 N/mm", "95")])
+def test_a_small_figure_no_words_settle_is_asked_of_at_once(message, value):
+    checked = taken(message, value)
+    assert not checked.steps and checked.ask_now and checked.asking == f"Is {value} N/mm the load, or a fracture energy?"
+
+
+def test_loads_compared_are_held_to_the_same():
+    assert "to a fracture energy" in compared("Compare GIc of 0.3 N/mm and 0.5 N/mm", "0.3", "0.5").reasons[0] or compared("Compare GIc of 0.3 N/mm and 0.5 N/mm", "0.3", "0.5").ask_now
+    assert compared("Compare 0.3, 0.4 and 0.5 N/mm", "0.3", "0.4", "0.5").asking == "Are 0.3 N/mm, 0.4 N/mm and 0.5 N/mm the loads, or fracture energies?"
+    assert compared("Compare loads of 5, 10 and 20 N/mm", "5", "10", "20").ok and compared("Compare 200, 300 and 400 N/mm", "200", "300", "400").ok
+    settled = "Compare 0.3, 0.4 and 0.5 N/mm. 0.3 N/mm, 0.4 N/mm and 0.5 N/mm are"
+    assert compared(f"{settled} loads.", "0.3", "0.4", "0.5").ok and "fracture energy" in compared(f"{settled} fracture energies.", "0.3", "0.4", "0.5").reasons[0]
+
+
+def test_a_working_and_a_toughness_said_as_a_stress_are_no_load_either():
+    assert "to a fracture energy" in taken("GIc is 0.3 N/mm, twice", "=0.3 N/mm*2").reasons[0]
+    message = "KIc is 2 MPa√m"
+    checked = sp.check_scarf_plan(plan(step("describe", message, [said("applied.stress", "2", "MPa")], False)), message, TABLE)
+    assert "2 MPa√m to a fracture energy" in checked.reasons[0]
+
+
+def test_the_energy_is_named_as_not_used_beside_an_answer_and_only_once():
+    message = f"GIc = 0.3 N/mm. {Q}"
+    checked = sp.check_scarf_plan(plan(step("answer", Q, question=Q, asks="strength"), unread=[{"quote": "GIc = 0.3 N/mm", "reason": "not_offered"}]), message, TABLE)
+    assert checked.ok and checked.unread == [{"quote": "GIc = 0.3 N/mm", "reason": "fracture_energy"}]
+    assert sp.worked(TABLE, checked.steps)["table"]["applied"]["load"] == 600
+    loose = sp.check_scarf_plan(plan(step("answer", Q, question=Q, asks="strength")), f"0.4 N/mm opening. {Q}", TABLE)
+    assert loose.ok and [part["reason"] for part in loose.unread] == ["not_used"]
+
+
+def test_the_model_is_asked_once_more_and_the_load_stands():
+    message = f"GIc = 0.3 N/mm. {Q}"
+    wrong, right = plan(step("describe", "GIc = 0.3 N/mm", [said("applied.load", "0.3", "N/mm")], False), step("answer", Q, question=Q, asks="strength")), plan(step("answer", Q, question=Q, asks="strength"))
+    made = sp.make_scarf_plan(who := Tries(wrong, right), message, TABLE, [])
+    assert made.state == "proposed" and len(who.reasons) == 2 and "to a fracture energy" in who.reasons[1][0] and [s["tool"] for s in made.steps] == ["answer"] and made.unread == [{"quote": "GIc = 0.3 N/mm", "reason": "fracture_energy"}]
+
+
+@pytest.mark.parametrize("second", [plan(), plan(step("describe", "The toughness is 0.3 N/mm.", [said("applied.load", "0.3", "N/mm")], False))], ids=["no step", "the same again"])
+def test_a_message_that_is_only_an_energy_says_so_and_changes_nothing(second):
+    wrong = plan(step("describe", "The toughness is 0.3 N/mm.", [said("applied.load", "0.3", "N/mm")], False))
+    made = sp.make_scarf_plan(Tries(wrong, second), "The toughness is 0.3 N/mm.", TABLE, [])
+    assert made.state == "refused" and not made.steps and [part["reason"] for part in made.unread] == ["fracture_energy"]
+    assert "“The toughness is 0.3 N/mm” changes nothing. The load is still 600 N/mm" in made.reason
+
+
+def test_the_question_is_put_at_once_with_no_second_call():
+    who = Tries(plan(step("describe", "0.4 N/mm opening", [said("applied.load", "0.4", "N/mm")], False)))
+    made = sp.make_scarf_plan(who, "0.4 N/mm opening", TABLE, [])
+    assert (made.state, made.question, len(who.reasons)) == ("question", "Is 0.4 N/mm the load, or a fracture energy?", 1)
+
+
+def test_a_long_message_is_read_in_no_time():
+    message = "GIc is 0.3 N/mm, the crack opening is 0.4 N/mm, and row 7 has 12 N/mm. " * 60
+    start = time.perf_counter()
+    fe.figures(message)
+    assert time.perf_counter() - start < 2
+
+
+@needs_test_database
+def test_what_the_page_is_told(joints_api, monkeypatch):  # noqa: F811
+    """The page's browser test plays these four: a scarf at 600 N/mm, a question with an energy in it, a message that is only an energy, and a figure that may be either."""
+    client = joints_api.client
+    scripted(monkeypatch, plan(*FACTOR_HELD_PLAN["steps"]))
+    first = a_plan(client, FACTOR_HELD_ASK)
+    table = approve(client, first)[0].json()["scarf"]
+    asks, only, either = f"GIc = 0.3 N/mm. {Q}", "Set the peel fracture energy to 0.3 N/mm.", "0.4 N/mm opening"
+
+    def load(words: str, value: str) -> dict:
+        return plan(step("describe", words, [said("applied.load", value, "N/mm")], False))
+    scripted(monkeypatch, load("GIc = 0.3 N/mm", "0.3"), plan(step("answer", Q, question=Q, asks="strength")))
+    body = a_plan(client, asks, table)
+    done = approve(client, body, table)[0].json()
+    assert done["scarf"]["applied"]["load"] == 600 and body["unread"] == [{"quote": "GIc = 0.3 N/mm", "reason": "fracture_energy"}]
+    contract("scarf-energy.json", {"proposed": body, "approved": done})
+    scripted(monkeypatch, load(only, "0.3"), plan())
+    body = a_plan(client, only, table)
+    assert body["state"] == "refused" and body["reason"].startswith("No fracture energy") and [part["reason"] for part in body["unread"]] == ["fracture_energy"]
+    contract("scarf-energy-only.json", {"proposed": body})
+    scripted(monkeypatch, load(either, "0.4"))
+    body = a_plan(client, either, table)
+    assert (body["state"], body["question"]) == ("question", "Is 0.4 N/mm the load, or a fracture energy?")
+    contract("scarf-energy-or-load.json", {"proposed": body})

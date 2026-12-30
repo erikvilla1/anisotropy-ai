@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
 - Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
 - Area: engine
-- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8)
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8; a fracture energy's figure is never the load, and one that may be either is asked of, amendment 11)
 
 ## Context
 
@@ -242,3 +242,21 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **What it leaves out.** A short name, "Ti" for titanium, is not taken as the side's, so values stated plainly by it are asked of again. "Both laminates lose 15 %" worked as a rise on both sides is not asked of: the working is shown before the yes.
 
 **Evidence.** `tests/scarf.test.ts` and `tests/browser/scarf.spec.ts` for the line, `api/tests/test_scarf_unused.py` for the words.
+
+## Amendment 11, 2026-12-30 (a fracture energy is no load; confirmed by the founder as the brief of this change, 2026-12-30)
+
+**Why.** A fracture energy is written in the unit of a load per width: 0.3 N/mm is 0.3 kJ/m² of a crack. The plan's check held a load only to its number and its unit, so a plan that put "GIc = 0.3 N/mm" where the load belongs stood, in four of four messages tried, and a repair of 600 N/mm would have been judged at 0.3 N/mm. Whether the real model makes such a plan is not known.
+
+**Decision.**
+
+- The check reads the words round every number a plan states as a load, or compares as one (`fracture_energy.py`). Where they give it to a fracture energy or a toughness, the plan goes back to the model once, with why. The load the scarf has stays.
+- The forms that give a figure to an energy are the repair page's (ADR-0136 amendment 18), ported and held to one list of wordings by a test on each side. The rest is not decided by more rules. A figure of up to 50 N/mm whose words name neither, "0.4 N/mm opening", is asked of at once: "Is 0.4 N/mm the load, or a fracture energy?". Where a fracture energy is named with no figure of its own, that goes up to 150 N/mm.
+- The limits are what the values can be: a tough adhesive's energy is about 10 N/mm, a ply's across its broken fibres about 100. Above them a figure is a load unless its words plainly give it to an energy.
+- A number written twice, once as the load, is the load. An energy in kJ/m², J/m² or in-lb/in², and a toughness in MPa√m, are never one.
+- Every answer names the energy as not used, says that this calculation takes none, and gives no plain yes until it is left out, as for any number left out (amendment 6). A message that is only an energy changes nothing and says so, with the load that stands.
+
+**Alternatives.** Telling the model in its own instructions that an energy is no load: not done, as it proves nothing and the check holds without it. Asking wherever an energy is named: it would ask of messages whose load is plain. A word rule for each new wording: the repair page's review found another each time.
+
+**What it leaves out.** Using a fracture energy: the calculation has no place for one. A peel strength above 50 N/mm said loosely is read as a load. A real load of up to 50 N/mm with no word of a load, "drop it to 30 N/mm", is asked of. The bolted and the bonded joint pages are not changed.
+
+**Evidence.** `api/tests/test_fracture_energy.py`, `tests/fracture-energy.test.ts`, `tests/scarf.test.ts`, `tests/browser/scarf.spec.ts`. Every plan was written by hand; six questions for the real model are in `tests/assistant-questions/scarf.json`, not asked yet.
