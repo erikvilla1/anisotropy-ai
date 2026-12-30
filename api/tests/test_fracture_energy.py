@@ -192,10 +192,40 @@ def test_a_number_with_no_unit_of_its_own_beside_a_word_of_a_crack_is_never_take
 
 
 @pytest.mark.parametrize("message, value", [("Tension of 90 N/mm. The toughness is not known.", "90"), ("Tension flow of 90 N/mm at cruise. No toughness data for the film.", "90"), ("Tension of 45 N/mm with the film adhesive", "45"),
-                                            ("The tension is 90 N/mm and there is no toughness value.", "90"), ("Load 300, all in N/mm, film adhesive", "300"), ("Load: 40 N/mm\nGIc: unknown", "40"), ("will it crack at 80 N/mm?", "80")])
+                                            ("The tension is 90 N/mm and there is no toughness value.", "90"), ("Load 300, all in N/mm, film adhesive", "300"), ("Load: 40 N/mm\nGIc: unknown", "40"), ("will it crack at 80 N/mm?", "80"),
+                                            ("Load (N/mm): 45. Toughness 0.8 N/mm.", "45"), ("The skin is cracked. It carries 45 N/mm.", "45"), ("Tension 30 N/mm. Interlaminar shear strength 90 MPa.", "30"), ("What is the failure mode at 45 N/mm?", "45"), ("peel stress in the bond at 45 N/mm?", "45"), ("Fracture energies (J/m2): I 280, II 900. 45 N/mm design load.", "45")])
 def test_a_plain_load_beside_a_word_of_an_energy_with_no_figure_is_the_load(message, value):
     assert fe.taken_for_a_load([(value, False, "N/mm")], message) == ([], [])
 
 
 def test_a_load_with_a_unit_of_its_own_is_not_asked_of_for_a_toughness_beside_it():
     assert fe.taken_for_a_load([("500", False, "N"), ("120", False, "MPa")], "A force of 500 N, a stress of 120 MPa, toughness unknown") == ([], [])
+
+
+@pytest.mark.parametrize("message, value", [
+    ("Fracture energies (kJ/m2): fibre tension 92, fibre compression 80, matrix tension 0.28. The load is 900 N/mm. Does it hold?", "92"),
+    ("Fracture energies (N/mm): fibre tension 92, fibre compression 80, matrix tension 0.28. The load is 900 N/mm.", "0.28"), ("Damage evolution, energies. Fibre tension: 92 N/mm. Matrix tension: 0.28 N/mm.", "92"),
+    ("Fracture energies: shear 0.5 N/mm. Fibre tension: 92 N/mm.", "92"), ("Gmt 0.28, Gft 92 (all N/mm), load 600", "92")])
+def test_an_energy_listed_by_the_direction_of_a_ply_is_never_the_load(message, value):
+    checked = taken(message, value)
+    assert not checked.steps and (checked.ask_now or "to a fracture energy" in checked.reasons[0]), checked.reasons
+
+
+@pytest.mark.parametrize("message, value", [("Traction of 80 N/mm on the skin", "80"), ("The load in N/mm is now 45, film as before", "45")])
+def test_a_traction_and_a_load_with_its_unit_first_are_loads(message, value):
+    assert fe.taken_for_a_load([(value, False, "N/mm")], message) == ([], [])
+
+
+@pytest.mark.parametrize("value", ["277", "91600"])
+def test_an_area_energy_that_heads_a_list_is_no_load_whatever_its_size(value):
+    energies, unsettled = fe.taken_for_a_load([(value, False, "N/mm")], "Ply energies (J/m2): longitudinal 91600, transverse 277. Load 500 N/mm.")
+    assert energies or unsettled
+    assert fe.taken_for_a_load([("500", False, "N/mm")], "Ply energies (J/m2): longitudinal 91600, transverse 277. Load 500 N/mm.") == ([], [])
+
+
+@pytest.mark.parametrize("message, value", [("GIc [kJ/m2] at a pull of 92, 500 N/mm load", "92"), ("Gc [N/m] with fibre tension 277, load 500 N/mm", "277"), ("Fracture energies (N/m): fibre 277, matrix 0.3. Load 500 N/mm.", "277"),
+                                            ("DCB result, tension: 92 N/mm; load 500 N/mm", "92"), ("Gc\nJ/m2\n277\nLoad\nN/mm\n500", "277"), ("Gc N/m 277, load 500 N/mm", "277"), ("Film values in N/mm. Tension: 1.2. Shear: 3. The load is 500 N/mm.", "1.2"), ("GIc\nN/mm\n1.2\nload\nN/mm\n500", "1.2")])
+def test_a_number_under_an_energys_heading_does_not_borrow_the_loads_unit(message, value):
+    energies, unsettled = fe.taken_for_a_load([(value, False, "N/mm")], message)
+    assert energies or unsettled
+    assert fe.taken_for_a_load([("500", False, "N/mm")], message) == ([], [])

@@ -1,0 +1,1 @@
+Fixed: a flush scarf's plan no longer takes a fracture energy for the load where a list of them is headed by its unit or gives them by direction, "ply energies (J/m2): longitudinal 91600, transverse 277" (ADR-0243 amendment 12).
