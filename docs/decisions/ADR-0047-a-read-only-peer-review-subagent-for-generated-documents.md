@@ -180,7 +180,7 @@ Option 1.
 **Decision.** By the founder's "Yes and yes", 2026-12-30, to a list that held "Fix the eight gaps in the architecture document", with the fix for each suggested there.
 
 - Every role's file says `effort: medium`. The models stay as they were.
-- `AGENTS.md`, Changes, holds the merge rule. `project-rules`, `docs/brain/README.md`, `.github/CODEOWNERS` and `.github/dependabot.yml` point to it. The sentence of [ADR-0057](ADR-0057-a-shared-brain-for-the-teams-agents-lives-in-docs-brain-the-one-folder-written-to-main-without-a-pull-request.md) that every other change needs the founder's approval is replaced by it; the shared brain's own rule stays.
+- `AGENTS.md`, Changes, holds the merge rule. A change that stores something new or turns a live switch needs the founder's yes in every stream, which the private release procedure already said and the merge desk's file did not. `project-rules`, `docs/brain/README.md`, `.github/CODEOWNERS` and `.github/dependabot.yml` point to it. The sentence of [ADR-0057](ADR-0057-a-shared-brain-for-the-teams-agents-lives-in-docs-brain-the-one-folder-written-to-main-without-a-pull-request.md) that every other change needs the founder's approval is replaced by it; the shared brain's own rule stays.
 - `docs/agents/threads.md` says how a request becomes a brief and a thread, what the coordinator does, and how a thread ends.
 - Each loop stops on a fault that three fixes did not mend, and the founder is told what was tried (his choice, "Three", 2026-12-30). The benchmark loop also names the spend limits it already kept to.
 - This record is accepted.

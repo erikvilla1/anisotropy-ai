@@ -15,7 +15,7 @@ Before any change in this repository, and whenever you must decide where content
 1. Read `AGENTS.md` at the repository root and follow it. It is the authority. If this skill and `AGENTS.md` disagree, `AGENTS.md` wins; report the disagreement.
 2. Read `docs/documentation-guide.md` before writing a report or a changelog entry. Load the `decision-records` skill before writing or amending a decision record.
 3. Decide where the content goes with the table below. If nothing in the table fits, stop and ask the founder.
-4. Work on a branch and open a pull request; never commit to `main`. Every pull request goes to the merge desk, which merges a fix, a tests-only change or a change to the product's agents once every check is green, and anything else after the founder's yes (`AGENTS.md`, Changes). Only one that touches nothing but `docs/brain/`, the shared brain, is merged by the agent that wrote it (ADR-0057 amendment 1). Read `docs/brain/company.md` at the start of a session and write durable facts about the company back there.
+4. Work on a branch and open a pull request; never commit to `main`. Every pull request goes to the merge desk, which merges a fix, a tests-only change or a change to the product's agents once every check is green, and anything else, a migration or a live switch always included, after the founder's yes (`AGENTS.md`, Changes). Only one that touches nothing but `docs/brain/`, the shared brain, is merged by the agent that wrote it (ADR-0057 amendment 1). Read `docs/brain/company.md` at the start of a session and write durable facts about the company back there.
 
 ## Where content goes
 
