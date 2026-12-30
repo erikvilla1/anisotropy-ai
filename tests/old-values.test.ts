@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comparedWarning, keptAfter, keptWarning, lastKept, leftBehind, notSent, notSentWarning, rowsSet } from "../lib/old-values";
+import { goneAfter, goneWarning, stillGone, comparedWarning, keptAfter, keptWarning, lastKept, leftBehind, notSent, notSentWarning, rowsSet } from "../lib/old-values";
 import { blankForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import { tensionValues, workspaceValues } from "../lib/tension-screen";
@@ -110,4 +110,25 @@ test("a coupon's row set in words that the run leaves out is named, and one it t
   assert.deepEqual(notSent({ own_F1t: "1750" }, own, tensionValues(own)), []);
   assert.deepEqual(notSent({ test: "unnotched tension", material_kind: "" }, { ...coupon, test: "unnotched tension" }, tensionValues({ ...coupon, test: "unnotched tension" })), []);
   assert.equal(notSentWarning([], coupon), null);
+});
+
+test("what a repair's change took out for a new material is said with its numbers until the new ones are stated, or the change is undone", () => {
+  const parent = { name: "carbon", E1: 151000, E2: 8700, G12: 4600, nu12: 0.31, ply_thickness: 0.19, F1t: 2450, F6: 93, matrix_tension_energy: 0.27 };
+  const before = { units: "mm-MPa", parent, patch: { ...parent }, delamination: { between: "plies", peel_strength: 52, shear_energy: 0.8 } };
+  const glass = { name: "The laminate ply as described", E1: 43000, E2: 8700, G12: 4600, nu12: 0.31, ply_thickness: 0.19 };
+  const after = { ...before, parent: glass }, gone = goneAfter(before, after);
+  const [line, ...more] = goneWarning(gone, after);
+  assert.equal(more.length, 0);
+  assert.equal(line, "The material of the laminate changed, so the F1t (2450 MPa), F6 (93 MPa) and matrix tension energy (0.27 N/mm), given for the one before, were taken out. "
+    + "State the new material's under Plies: no load to failure is worked without its strengths and fracture energies.");
+  assert.deepEqual(bannedIn(line), []);
+  assert.deepEqual(goneWarning(gone, before), []); // undone
+  assert.match(goneWarning(gone, { ...after, parent: { ...glass, F1t: 1100, F6: 70 } })[0], /so the matrix tension energy \(0\.27 N\/mm\), given for the one before, was taken out/);
+  assert.deepEqual(goneWarning(gone, { ...after, parent: { library: "im7-8552" } }), []); // another material again, chosen on the page
+  const later = goneAfter(after, { ...after, applied: { load: 90 } }, gone);
+  assert.deepEqual(later, gone); // carried on by a change of something else
+  const patch = goneAfter(before, { units: "mm-MPa", parent, patch: glass });
+  assert.deepEqual([...new Set(patch.map((g) => g.place))], ["patch", "delamination"]);
+  assert.match(goneWarning(patch, { units: "mm-MPa", parent, patch: glass })[1], /peel strength \(52 MPa\) and fracture energy in shear \(0\.8 N\/mm\) between them.*one solid that cannot part/);
+  assert.deepEqual(stillGone(goneAfter(before, { units: "mm-MPa", parent: { library: "im7-8552" }, patch: before.patch }), { units: "mm-MPa", parent: { library: "im7-8552" } }).map((g) => g.key), ["matrix_tension_energy"]);
 });

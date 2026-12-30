@@ -10,7 +10,7 @@
 import { asksWhatItShouldBe } from "./compare-view";
 import {
   ADHESIVE_FIELDS, answerWords, BENDING, bondWords, cardAlone, elasticLimit, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, carriedData, givesOf, givesOtherwise, LET_GO_IS_NOT_THE_STRENGTH, middleBreakWords,
-  NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
+  NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesNotChecked, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { levelNamed, askForNumber, quantitiesIn } from "./asked-level";
@@ -999,6 +999,8 @@ function bondAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: R
 /** The step that states what carrying the repair still needs: a ply material's strengths and energies, or what following the bond needs. */
 const pliesPanel = (needs: readonly SolveNeed[]): string => (needs.some((n) => n.path.startsWith("patch.")) ? "repair-patch"
   : needs.some((n) => n.path.startsWith("parent.")) ? "repair-laminate" : bondPanel(needs));
+/** What a slice's first limit leaves out, after the sentence that gives it (`pliesNotChecked`). */
+const notChecked = (slice: SliceReport): string => (pliesNotChecked(slice) ? ` ${pliesNotChecked(slice)}` : "");
 const CARRY_FIRST = "Carry the repair until it cannot hold the load to get it: a few minutes.";
 
 /** What had failed at the largest load a carried repair held, as a heading short enough to be one: which of the bond and the plies
@@ -1188,7 +1190,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       const word = TURNED.test(ask.level?.question ?? "") ? "By hand" : `${elastic === !ask.past ? "Yes" : "No"}, by hand`; // "does it cease to be elastic?" is told the fact
       return said("result", `${word}: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
-        ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
+        ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.${notChecked(slice)}`] : []),
         NOT_THE_STRENGTH, ...(ask.load === undefined || ask.load === null ? report.not_checked ?? [] : []),
       ], { elastic, at, elastic_limit_load: limit, ...(ask.safety !== undefined ? { judged: judgedAt(ask, at, named ?? lap.load ?? 0, force) } : {}) }, "repair-solve");
     }
@@ -1221,7 +1223,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       if (!slice.first) return said("none", "Nothing is judged in the slice", ["The repair states no strength of the adhesive or of the plies to hold the stresses to."], {}, "repair-adhesive");
       const words = sliceWords(slice);
       const out = said("result", `${FIRST_SHORT[slice.first.what]}, at ${shown(slice.first.load)} ${force}`,
-        [`In the solved slice, as the load grows, ${FIRST_WORDS[slice.first.what]} first.`, slice.first.what === "ply" ? words.ply : NOT_THE_STRENGTH],
+        [`In the solved slice, as the load grows, ${FIRST_WORDS[slice.first.what]} first.`, slice.first.what === "ply" ? words.ply : `${NOT_THE_STRENGTH}${notChecked(slice)}`],
         { first: slice.first }, "repair-solve");
       // marked where it is (ADR-0136 amendment): the bondline's peak shear or peel, or the first ply
       const mark: RepairMark | null = slice.first.what === "adhesive" ? { peak: "shear" } : slice.first.what === "peel" ? { peak: "peel" }
@@ -1254,7 +1256,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
           ? `By hand, the adhesive is ${Math.abs(at) <= Math.abs(limit) ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
           : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}; the load stated is ${shown(lap.load)} ${force}.`);
       }
-      lines.push(slice?.first ? `In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.` : "The solved slice adds the peel stress and each ply, and says which comes first.");
+      lines.push(slice?.first ? `In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.${notChecked(slice)}` : "The solved slice adds the peel stress and each ply, and says which comes first.");
       const fell = held.bond?.let_go ?? null, carried = held.plies ?? null;
       if (fell && held.bond) lines.push(`With the bond followed, it lets go at ${shown(fell.load)} ${unitText(held.bond.units.force)} in this model.`);
       if (carried) {

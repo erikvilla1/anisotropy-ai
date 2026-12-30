@@ -26,7 +26,7 @@ import { formOf, formSaid } from "@/lib/joint-card";
 import { showModel, showsChat } from "@/lib/work-view";
 import { pointsAtPick } from "@/lib/ask-words";
 import { answersGiven, newKindFlow, repairRuns, saidOnce, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
-import { keptAfter, keptWarning, lastKept } from "@/lib/old-values";
+import { goneAfter, goneWarning, keptAfter, keptWarning, lastGone, lastKept } from "@/lib/old-values";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
   unitsOf, valueAt, type RepairDescription, type RepairReport } from "@/lib/repair";
@@ -541,7 +541,7 @@ export function RepairChat() {
       const approval = await approveRepairPlan(apiBaseUrl, plan.id, before.repair, plan.base);
       const runs = repairRuns(approval.plan, approval.runs);
       adoptPlan({ repair: approval.repair, solve: runs.solve ? { cutFaces: runs.cutFaces, solve: runs.solve } : null, bond: runs.bond });
-      updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, repairBefore: before, left: JSON.stringify(approval.repair), kept: keptAfter(before.repair, approval.repair, plan.steps, lastKept(flowsOf(live.current.entries))) }));
+      updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, repairBefore: before, left: JSON.stringify(approval.repair), kept: keptAfter(before.repair, approval.repair, plan.steps, lastKept(flowsOf(live.current.entries))), gone: goneAfter(before.repair, approval.repair, lastGone(flowsOf(live.current.entries))) }));
       if (stageN === undefined && !(entry?.role === "plan" && entry.talk)) suggestFor("One change to try", approval.repair, false); // the plan's result, then one change to try (ADR-0165 amendment 1)
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
@@ -787,7 +787,7 @@ export function RepairChat() {
           <div className="ac-next">{[REPAIR_ASKS, ...([STEPS_ASK])].map((ask) => <button key={ask} type="button" onClick={() => send(ask)}>{ask}</button>)}</div></div>
       ) : null}
       <div className="chat-foot">
-        <StandingWarning lines={keptWarning(lastKept(flowsOf(entries)), repair)} />
+        <StandingWarning lines={[...goneWarning(lastGone(flowsOf(entries)), repair), ...keptWarning(lastKept(flowsOf(entries)), repair)]} />
         {stands ? (
           <div className="ac-next" data-testid="repair-next">
             {nextCheck ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="repair-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a finite element model</button> : null}

@@ -789,6 +789,7 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   }
   const { slice = null, bond = null, plies = null } = runs;
   const plyFirst = (name: string) => `${upperFirst(inSentence(name))} reaches its strength first, at `;
+  const ahead = (line: string) => (line ? ` ${line}` : "");
   let first: { load: number; text: string; after: string; whole: boolean } | null = null;
   if (plies) {
     const o = plies.onset;
@@ -813,7 +814,7 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     // the hand calculation's own limit beside the slice's when the two differ, so the card never names one answer as if it were the only one
     const hand = slice.hand.elastic_limit_load;
     const byHand = f.what === "adhesive" && hand !== null && slice.units.force === report.units.force && apart(hand, f.load) ? `; by hand, ${shown(hand)} ${force}` : "";
-    first = { load: f.load, text, after: ` on the linear slice${byHand}.`, whole: true };
+    first = { load: f.load, text, after: ` on the linear slice${byHand}.${ahead(pliesNotChecked(slice))}`, whole: true };
   } else if (answer.elastic_limit_load !== undefined) {
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
   }
@@ -1602,6 +1603,16 @@ export function repairRows(report: RepairReport, slice: SliceReport | null = nul
   return rows;
 }
 
+/** The plies a solved slice held to no strength, their materials stating none, as a sentence to stand beside its first limit: one of them may reach
+ * its strength before it (ADR-0136 amendment 19). Empty where every ply was checked. */
+export function pliesNotChecked(report: SliceReport): string {
+  const left = report.plies.filter((p) => p.strength_ratio === null).map((p) => p.kind), whose = (["parent", "patch", "cover"] as const).filter((kind) => left.includes(kind));
+  if (!whose.length) return "";
+  if (!report.plies.some((p) => p.strength_ratio !== null)) return "No ply is checked: the materials state no strengths.";
+  const names = whose.map((kind) => (kind === "cover" ? "the cover plies" : kind === "parent" ? "the laminate's plies" : "the patch's plies"));
+  return `${upperFirst(names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0])} were not checked, as no strengths are stated for them, so one may reach its strength sooner.`;
+}
+
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of
  * adhesive (ADR-0132), the three limit loads there are, and what comes first. */
 export function sliceWords(report: SliceReport): { shear: string; peel: string; limit: string; ply: string; first: string; gauge: string } {
@@ -1616,7 +1627,7 @@ export function sliceWords(report: SliceReport): { shear: string; peel: string; 
       : `The adhesive reaches its elastic limit in shear at ${shown(report.elastic_limit_load)} ${force}; by hand ${shown(report.hand.elastic_limit_load)} ${force}. ${NOT_THE_STRENGTH}`,
     ply: report.first_ply === null ? "No ply is checked: the materials state no strengths."
       : `First ply by ${CRITERION_WORDS[report.criterion] ?? report.criterion}: ${inSentence(report.first_ply.name)}, ${report.first_ply.mode ?? ""}, at ${shown(report.first_ply.load)} ${force}`
-        + (report.first_ply.r !== null ? `, ${shown(report.first_ply.r)} ${length} from the middle.` : "."),
+        + (report.first_ply.r !== null ? `, ${shown(report.first_ply.r)} ${length} from the middle.` : ".") + (pliesNotChecked(report) ? ` ${pliesNotChecked(report)}` : ""),
     first: report.first === null ? "" : `First, ${FIRST_WORDS[report.first.what]}, at ${shown(report.first.load)} ${force}${overStrip(report.first.load, report.model.strip_width, u)}.`,
     gauge: gaugeWords(report),
   };

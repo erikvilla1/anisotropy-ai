@@ -897,3 +897,11 @@ test("a part said to change with no value, one left out and one joined to a load
   // the repair shown, asked about from place to place, or with a word more behind "no"
   for (const question of ["Show the shear as the thickness changes along the patch", "What is the shear at the edge, as the thickness drops off?", "What is the largest shear, no patch bending?", "What is the largest shear, no adhesive data given?", "Does it stay elastic at 200 N/mm or so?"]) assert.ok(!refused(question), question);
 });
+
+test("what comes first in the slice says which plies were not held to a strength (ADR-0136 amendment 19)", () => {
+  const report = { ...SOLVE.report, first: { what: "adhesive" as const, load: SOLVE.report.elastic_limit_load! }, plies: SOLVE.report.plies.map((p) => (p.kind === "parent" ? { ...p, strength_ratio: null } : p)) };
+  for (const question of ["What reaches its limit first?", "Is the adhesive still elastic?"]) {
+    const said = repairAnswer(readRepairAsk(question) as Extract<RepairAsk, { route: "repair-result" }>, { ...HAND, slice: report });
+    assert.match(said.lines.join(" "), /The laminate's plies were not checked, as no strengths are stated for them/, question);
+  }
+});

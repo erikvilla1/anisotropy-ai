@@ -35,6 +35,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   held_already: "taken as what the joint already has",
   no_factor: "not counted in this answer",
   factor_stated: "a factor of safety, not counted",
+  old_strengths: "not worked: the strengths and fracture energies were given for the material before. State the new ones on the page, then ask again",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };
@@ -47,7 +48,7 @@ const asksResult = (p: UnreadPart): boolean => p.reason === "not_offered" && (as
  * that was asked (ADR-0144 amendment 33), whether another plan could answer it or none does yet (amendment 35). A value the answer does not
  * use stays too, as does a factor of safety it does not count, which changes how the answer is read (ADR-0236 amendment 7). The other lines, a value
  * no page takes among them, are choices to make before the approval. */
-export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => ["not_planned", "check_values", "not_used", "held_already", "no_factor"].includes(p.reason) || asksResult(p));
+export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => ["not_planned", "check_values", "not_used", "held_already", "no_factor", "old_strengths"].includes(p.reason) || asksResult(p));
 /** What is said of a question no page answers yet: it sets nothing, so "set" is not its word (ADR-0144 amendment 35). */
 export const NOT_WORKED_OUT = "not worked out here yet, so it is not in the answer";
 /** What a conversation says of every part of a message its answer leaves out (ADR-0144 amendment 38): asking is the approval there, so no
