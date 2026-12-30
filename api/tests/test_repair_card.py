@@ -105,3 +105,9 @@ def test_a_message_of_something_else_is_refused_and_the_page_goes_on(switched_on
     scripted(monkeypatch, reading(about="other"))
     body = switched_on.client.post(READINGS, json={"statement": "Design a bracket for 3 kN"}).json()
     assert body["state"] == "refused" and body["card"] is None
+
+
+def test_a_change_that_moves_nothing_is_said_to_and_one_that_does_is_not():
+    longer_steps = repair_card.confirmed(repair_reader.judge(whole(), WHOLE, last=True)[0])["answers"][3]
+    steeper = repair_card.confirmed(repair_reader.judge(scarf(), SCARF, last=True)[0])["answers"][2]
+    assert longer_steps["words"].endswith("the same as without the change.") and "the same as" not in steeper["words"]

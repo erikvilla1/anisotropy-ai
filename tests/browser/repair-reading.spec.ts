@@ -87,12 +87,13 @@ test.describe("a whole repair in one message", () => {
 test("with the switch off, or for a message of no repair, nothing changes", async ({ page }) => {
   const off = await api(page, [WHOLE], WORKED, false);
   await type(page, WHOLE.statement);
-  await expect(page).toHaveURL(/repair/, { timeout: 15_000 });
+  await expect(page.getByTestId("workspace-pick")).toBeVisible({ timeout: 15_000 }); // as the site does today with this message and no model behind it
   expect(off.read).toEqual([]);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   const none = await api(page, [{ ...WHOLE, state: "refused", card: null, reason: "no repair" }]);
   await type(page, WHOLE.statement);
-  await expect(page).toHaveURL(/repair/, { timeout: 15_000 });
+  await expect(page.getByTestId("workspace-pick")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("reading-card")).toHaveCount(0);
   expect(none.read).toHaveLength(1);
 });
 

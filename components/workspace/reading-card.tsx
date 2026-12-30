@@ -78,7 +78,7 @@ function FieldRow({ field, busy, onPick }: { field: ReadingField; busy: boolean;
 }
 
 /** The fields whose lines are a value each, set side by side; the others read as sentences. */
-const INLINE = new Set(["size", "material"]);
+const INLINE = new Set(["size", "material", "laminate", "damage", "taper", "patch", "glue"]);
 
 /** The words a field was read from, each once. */
 const quotesOf = (field: ReadingField): string[] => (field.name === "units" ? [] : [...new Set(field.lines.map((l) => l.quote).filter(Boolean))]);

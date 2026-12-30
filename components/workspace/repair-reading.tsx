@@ -71,9 +71,9 @@ function Waiting() {
   return <p className="rd-waiting" data-testid="repair-reading-waiting"><LoaderCircle size={15} className="plan-spin" aria-hidden="true" /> <span role="status">Reading your repair…</span>{seconds >= 5 ? <span className="studio-muted">{seconds} s</span> : null}</p>;
 }
 
-/** The repair as it was read, by the drawings its own page draws it with. */
+/** The repair as it was read, by the drawings its own page draws it with; what gives out first is an answer, so it is not marked before the yes. */
 export function RepairPicture({ drawing }: { drawing: RepairDrawing }) {
-  if ("scarf" in drawing) return <figure className="rd-picture" data-testid="reading-picture"><ScarfDrawing report={drawing.scarf.report} table={drawing.scarf.table} /></figure>;
+  if ("scarf" in drawing) return <figure className="rd-picture" data-testid="reading-picture"><ScarfDrawing report={{ ...drawing.scarf.report, strength: null }} table={drawing.scarf.table} /></figure>;
   const { report, views } = drawing.repair;
   return (
     <figure className="rd-picture" data-testid="reading-picture">

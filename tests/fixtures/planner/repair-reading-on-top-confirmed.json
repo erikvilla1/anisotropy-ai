@@ -80,7 +80,7 @@
    "n": 4,
    "what": "margin",
    "quote": "What if the steps were 12 mm",
-   "words": "With 12 mm steps: the margin is +0.05 on the glue's first yield: the glue starts to yield in shear at 189.6 N/mm, against the 180 N/mm asked.",
+   "words": "With 12 mm steps: the margin is +0.05 on the glue's first yield: the glue starts to yield in shear at 189.6 N/mm, against the 180 N/mm asked. That is the same as without the change.",
    "name": "margin",
    "value": 0.05328457953059096,
    "unit": ""
