@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
@@ -273,11 +273,12 @@ export function PartStage() {
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
   // what is pointed at is named beside the pointer; what is clicked, in the corner, so the next place can be clicked beside it (ADR-0253)
-  const place = picked ? { right: 12, top: 12 } : shownWall?.at && box ? (() => {
+  // a readout beside the pointer takes no click: the part under it does
+  const place: CSSProperties = picked ? { right: 12, top: 12 } : { pointerEvents: "none", ...(shownWall?.at && box ? (() => {
     const at = shownWall.at!, x = at.x - box.left, y = at.y - box.top;
     const top = Math.max(8, Math.min(y - 40, box.height - 180));
     return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
-  })() : { left: 12, top: 72 };
+  })() : { left: 12, top: 72 }) };
   const roles = [...roleTones(map).keys()].map((role) => {
     const n = map.walls.filter((w) => w.role.is === role).length;
     return `${n} ${role}${n === 1 ? "" : role.endsWith("s") ? "" : "s"}`;

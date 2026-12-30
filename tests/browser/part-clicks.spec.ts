@@ -105,7 +105,9 @@ test("an answer to a question keeps the places of its sentence; one that asks fo
   const sent = await open(page, ({ ask }) => ({ ...QUESTION, ask, question: asks[Math.min(sent.length, 2) - 1] }));
   const edge = await spot(page, ...EDGE), hole = await spot(page, ...HOLE);
   const send = async (text: string) => { await page.getByLabel("Message the part assistant", { exact: true }).fill(text); await page.getByLabel("Message the part assistant", { exact: true }).press("Enter"); };
+  const tag = page.getByTestId("part-tags").getByTestId("part-tag"); // the scene answers a click on its next frame
   await page.mouse.click(edge.x, edge.y);
+  await expect(tag).toHaveCount(1);
   await send("Pull this edge with 2 kN");
   await expect(page.getByTestId("plan-question")).toHaveCount(1);
   await send("along x");
@@ -114,6 +116,7 @@ test("an answer to a question keeps the places of its sentence; one that asks fo
   expect(sent[1].picks).toEqual(sent[0].picks);
   await expect(page.getByTestId("plan-question")).toHaveCount(2);
   await page.mouse.click(hole.x, hole.y);
+  await expect(tag).toHaveCount(1);
   await send("this one");
   await expect.poll(() => sent.length).toBe(3);
   expect(sent[2].picks.map((p) => p.is)).toEqual(["edge", "hole"]); // the sentence's own, and the new one in the place of none

@@ -154,7 +154,8 @@ export function PartChat() {
   /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
   const heldFor = (request: AgentRequest) => {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
-    return { ...held(), ...(model ? { project: model } : {}), ...picksWith(clicksOf.current.get(request.id) ?? []) };
+    const picks = clicksOf.current.get(request.id) ?? [];
+    return { ...held(), ...(model ? { project: model } : {}), ...(picks.length ? picksWith(picks) : {}) };
   };
   /** the places clicked, as they go with a call that carries the part (ADR-0253) */
   const picksWith = (picks: readonly ClickedPlace[]) => (live.current.map ? { picks } : {});

@@ -1,19 +1,20 @@
 {
- "agent": "part",
- "about": "Questions the part planner answers: every question of the banks sent to POST /v1/part-plans (route plan on page part).",
- "questions": {
-  "route": "plan",
-  "pages": [
-   "part"
-  ]
- },
- "banks": [
-  "core-questions.json",
-  "fea-exam.json",
-  "layup-exam.json",
-  "part-agent.json",
-  "part-tools.json",
-  "past-jobs-at-start.json"
- ],
-  "count": 178
+  "agent": "part",
+  "about": "Questions the part planner answers: every question of the banks sent to POST /v1/part-plans (route plan on page part).",
+  "questions": {
+    "route": "plan",
+    "pages": [
+      "part"
+    ]
+  },
+  "banks": [
+    "core-questions.json",
+    "fea-exam.json",
+    "layup-exam.json",
+    "part-agent.json",
+    "part-clicks.json",
+    "part-tools.json",
+    "past-jobs-at-start.json"
+  ],
+  "count": 190
 }
