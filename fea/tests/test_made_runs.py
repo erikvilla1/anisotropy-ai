@@ -60,6 +60,18 @@ def test_a_part_is_offered_only_the_ways_it_can_take():
     assert m.ways_for(pointed) == ["pressed"]
 
 
+def test_a_hole_is_clamped_only_where_it_is_wide_beside_its_walls_thickness():
+    plate = flat(holes=[(50, "round"), (150, "round")])
+    wide = min(h["diameter_mm"] for h in plate["walls"][0]["holes"])
+    assert "held at its holes" in m.ways_for(plate, wide / m.HOLE_OVER_THICKNESS)
+    assert "held at its holes" not in m.ways_for(plate, 1.01 * wide / m.HOLE_OVER_THICKNESS)
+
+
+def test_a_value_worked_out_here_is_kept_at_six_digits():
+    assert m.rounded(0.08488465040861333) == m.rounded(0.08488465040470101) == 0.0848847
+    assert m.rounded(None) is None
+
+
 def test_a_pulled_part_is_free_to_narrow_at_both_ends():
     import random
 

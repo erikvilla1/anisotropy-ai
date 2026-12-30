@@ -29,6 +29,8 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - **How a run is made.** Its seed and number alone fix it. A design's lengths are multiplied by 0.85 to 1.20; a unidirectional tape of the library, one of three ply thicknesses and one of six symmetric layups are drawn by chance; the part is pulled with both ends free to narrow, bent by its end, pressed, or held at its holes, by where its edges lie and never by its name. Straight parts are pulled in one of three of their runs, since a hand formula answers those.
 - **Settled** means the movement on a mesh 1.5 times finer is within 3 %.
 - **A strength is kept** only where the two meshes agree within 3 %, neither the solver's check of its holes nor of its mesh leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
+- **A hole is clamped** round its edge only where it is at least 10 times as wide as its wall is thick.
+- What `made_runs.py` works out itself is kept at six significant digits.
 - No model is trained here, and no language model is asked.
 
 ## Why (evidence)
@@ -36,8 +38,21 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - The Z stiffener, C channel, hat, I beam, T stiffener and box spar pulled with free ends: stretch and strength ratio within 0.1 % of laminate theory (`fea/tests/test_made_runs.py` holds one).
 - Two meshes that agree are not enough at a hole. The lightened plate under pressure read 26.56 and 26.65 on two meshes, 0.3 % apart, while the solver's check said its peak was too sharp for the elements round the hole and the ratio could read high.
 - The solver's flag for a held edge goes by where a value lies, not by what it is, so it calls a pulled strip's even stress unknown. The rule for an even stress reads both and changes nothing in the solver.
+- Of 15 runs solved again by CalculiX, an angle bracket clamped at two 6.33 mm holes in a 2.2 mm wall moved 3.1 % less there, on every mesh. The cause is the shear through the thickness: our shell takes the plies' in series, from their equilibrium, and CalculiX's one brick adds them side by side. With the second rule put into our shell the bracket moved as in CalculiX, within 0.13 %. Plates clamped at two holes and pushed across, against the same plates with every ply solid bricks:
+
+  | Hole's width over the wall's thickness | Our shell moves | CalculiX's shell moves |
+  |---|---|---|
+  | 10 | 0.6 % less | 2.2 % less |
+  | 5 | 2.2 % less | 7.1 % less |
+  | 2.9 (two plates) | 5.8 and 6.0 % less | 15.4 and 13.5 % less |
+
+  Ours is the nearer one, but neither shell is right beside a hole that narrow, so such runs are not made.
+- A rib's first mesh moved 4.0 % less than CalculiX's on the same mesh and its finer one within 0.4 %. The second solver is therefore compared with the movement the run keeps; the first mesh's difference is written beside it.
+- Three of ten runs made again differed from the eleventh digit on, on one processor too, hence the six digits.
 
 ## Consequences
+
+- A bracket bolted through holes about as wide as its wall is thick is not in these runs. It needs solid plies, which the solver builds only for flat walls that meet no other.
 
 - The rows can be asked by part, size, layup and load, and each says what it does not know.
 - A straight part's bending strength is mostly empty: its lowest value lies at a fold or a clamped end, where the shell model has no finite value.

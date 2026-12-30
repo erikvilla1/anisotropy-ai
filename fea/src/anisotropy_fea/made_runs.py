@@ -57,6 +57,11 @@ HALF_PLIES = (4, 6, 8, 12)  # the plies of half a stack, the other half its mirr
 SIZE_RANGE = (0.85, 1.20)  # what each length is multiplied by
 RATIO = 1.5
 SETTLED = 0.03
+DIGITS = 6  # significant digits kept of what this module works out itself; the last ones a solve gives differ from one process to the next
+# A hole is clamped round its edge only where it is this many times as wide as its wall is thick. What bends a wall round a narrower one
+# is mostly shear through its thickness, which a shell only estimates: beside the same plates with every ply solid, our shell moved
+# 0.6 % less at 10 times, 2.2 % less at 5 and 6 % less at 3, and CalculiX's 2.2, 7 and 14 to 15 % less (ADR-0252).
+HOLE_OVER_THICKNESS = 10.0
 EVEN = 0.01
 SMALL = 0.02  # a movement past this share of the part's longest size is outside the small-movement solve
 COARSE_MOST = 3000  # about the most elements of the first mesh; the second's are about RATIO squared times as many
@@ -135,7 +140,7 @@ def zero_degrees(wall: dict, axis: int) -> list[float]:
 # --------------------------------------------------------------------------------------------------------------------------- the ways
 
 
-def pulled(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict], dict]:
+def pulled(part_map: dict, rng: random.Random, thick_mm: float = 0.0) -> tuple[list[dict], list[dict], dict]:
     """One end held along the pull alone and the other pulled along it, so both are free to narrow. What stops the part from sliding
     or turning is held along one edge of the held end for each of the other two directions, an edge whose wall stands across that
     direction, so nothing holds an edge's own width."""
@@ -166,7 +171,7 @@ def along(axis: int, value: float) -> list[float]:
     return [round(value, 3) if i == axis else 0.0 for i in range(3)]
 
 
-def bent(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict], dict]:
+def bent(part_map: dict, rng: random.Random, thick_mm: float = 0.0) -> tuple[list[dict], list[dict], dict]:
     """One end clamped, the other pushed across the part's length."""
     axis, low, high, length = ends(part_map)
     other = rng.choice([i for i in range(3) if i != axis])
@@ -174,7 +179,7 @@ def bent(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict], di
     return [{"on": on(low), "holds": "clamped"}], [{"is": "edge force", "on": on(high), "force_N": along(other, force)}], {}
 
 
-def pressed(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict], dict]:
+def pressed(part_map: dict, rng: random.Random, thick_mm: float = 0.0) -> tuple[list[dict], list[dict], dict]:
     """The largest wall under an even pressure: a part of one flat wall held round its outside, any other part at both ends."""
     walls = part_map["walls"]
     wall = max(walls, key=lambda w: float(w["area_mm2"]))
@@ -187,12 +192,14 @@ def pressed(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict],
                        "pushes_on": rng.choice(("side_a", "side_b"))}], {}
 
 
-def held_at_holes(part_map: dict, rng: random.Random) -> tuple[list[dict], list[dict], dict]:
+def held_at_holes(part_map: dict, rng: random.Random, thick_mm: float = 0.0) -> tuple[list[dict], list[dict], dict]:
     """The first and the last round hole clamped round their edges, as bolts or spars hold them, and the longest free edge pushed: a
-    bracket's far flange, a rib's upper side. A hole of several curves is left out: the solver cannot hold one whole yet."""
-    holes = [(w["id"], h) for w in part_map["walls"] for h in w.get("holes") or [] if h.get("is") == "round"]
+    bracket's far flange, a rib's upper side. A hole of several curves is left out: the solver cannot hold one whole yet; so is one too narrow for the wall's
+    thickness (`HOLE_OVER_THICKNESS`)."""
+    holes = [(w["id"], h) for w in part_map["walls"] for h in w.get("holes") or []
+             if h.get("is") == "round" and h["diameter_mm"] >= HOLE_OVER_THICKNESS * thick_mm]
     if len(holes) < 2:
-        raise NotOffered("the part has no two round holes")
+        raise NotOffered("the part has no two round holes wide enough for its thickness")
     at = np.array([h["centre_mm"] for _, h in holes], float)
     line = at[:, int(np.argmax(np.ptp(at, axis=0)))]
     first, last = int(np.argmin(line)), int(np.argmax(line))
@@ -211,12 +218,12 @@ def held_at_holes(part_map: dict, rng: random.Random) -> tuple[list[dict], list[
 WAYS = {"pulled": pulled, "bent by its end": bent, "pressed": pressed, "held at its holes": held_at_holes}
 
 
-def ways_for(part_map: dict) -> list[str]:
-    """The ways this part can take."""
+def ways_for(part_map: dict, thick_mm: float = 0.0) -> list[str]:
+    """The ways this part can take, its walls `thick_mm` thick."""
     found = []
     for name, way in WAYS.items():
         try:
-            way(part_map, random.Random(0))
+            way(part_map, random.Random(0), thick_mm)
         except NotOffered:
             continue
         found.append(name)
@@ -256,7 +263,8 @@ def setup_of(planned: dict, part_map: dict) -> tuple[str, dict]:
     """The way the run holds and loads its part, and the part's setup. A straight part is pulled in one of `STRAIGHT_PULL_EVERY` of its
     runs; any other part takes one of its ways by chance."""
     rng = random.Random(f"{planned['seed']}:{planned['number']}:way")
-    offered = ways_for(part_map)
+    thick = sum(ply["thickness_mm"] for ply in planned["plies"])
+    offered = ways_for(part_map, thick)
     if not offered:
         raise NotOffered("no way to hold and load this part")
     others = [w for w in offered if w != "pulled"]
@@ -264,7 +272,7 @@ def setup_of(planned: dict, part_map: dict) -> tuple[str, dict]:
         way = "pulled" if planned["turn"] % STRAIGHT_PULL_EVERY == 0 else rng.choice(others)
     else:
         way = rng.choice(offered)
-    supports, loads, more = WAYS[way](part_map, rng)
+    supports, loads, more = WAYS[way](part_map, rng, thick)
     boxes = np.array([body["box_mm"] for body in part_map["bodies"]], float)
     axis = int(np.argmax(boxes[:, 1].max(axis=0) - boxes[:, 0].min(axis=0)))
     regions = [{"id": f"R{i}", "name": w["id"], "walls": [w["id"]], "zero_degrees": zero_degrees(w, axis), "plies": planned["plies"]}
@@ -368,6 +376,11 @@ def along_load(solved) -> float | None:
     return float(np.sum(forces * solved.displacements) / np.linalg.norm(forces.sum(axis=0)) * 1e3)
 
 
+def rounded(value: float | None) -> float | None:
+    """A value at `DIGITS` significant digits: the same run made again then writes the same number."""
+    return None if value is None else float(f"{value:.{DIGITS}g}")
+
+
 def share(coarse: float | None, fine: float | None) -> float | None:
     """How far the finer mesh's value lies from the coarser one's, as a share of the finer's."""
     if coarse is None or fine is None:
@@ -381,9 +394,9 @@ def read(solved, part_map: dict) -> dict:
     failure = answer.get("first_ply_failure") or {}
     lowest, away = lowest_ratios(solved, part_map)
     return {"element_mm": answer["mesh"]["element_size_mm"], "elements": answer["mesh"]["elements"], "seconds": answer["seconds"],
-            "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": along_load(solved), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
-            "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"), "ply": failure.get("ply"),
-            "lowest_away": away, "even": even(lowest, away), "untrusted": untrusted(answer)}
+            "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": rounded(along_load(solved)), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
+            "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"),
+            "lowest_away": rounded(away), "even": even(lowest, away), "untrusted": untrusted(answer)}
 
 
 def untrusted(answer: dict) -> str | None:
@@ -506,16 +519,18 @@ def shape(part_map: dict) -> dict:
 
 
 def second_solver(record: dict) -> dict:
-    """The same part and setup solved by CalculiX on a mesh of the run's first size: its movement beside our shell's at that size."""
+    """The same part and setup solved by CalculiX on a mesh of the run's first size, beside the movement the run keeps and
+    our shell's on that first mesh. CalculiX's eight-node elements need no finer mesh for a movement; our four-node ones can."""
     from .part_solve import solve
 
     with tempfile.TemporaryDirectory(prefix="made-") as folder:
         step = Path(folder) / "part.step"
         part_map = draw(record, step)
         answer = solve(step, part_map, record["setup"], element_size_mm=record["meshes"][0]["element_mm"], shell="calculix").answer
-    ours, theirs = record["meshes"][0]["movement_mm"], answer["displacement"]["largest_mm"]
+    ours, theirs = record["movement_mm"], answer["displacement"]["largest_mm"]
     return {"id": record["id"], "number": record["number"], "design": record["design"], "way": record["way"], "solver": answer["solver"]["name"],
-            "version": answer["solver"]["version"], "movement_mm": theirs, "ours_mm": ours, "difference": share(theirs, ours)}
+            "version": answer["solver"]["version"], "movement_mm": theirs, "ours_mm": ours, "difference": share(theirs, ours),
+            "first_mesh_mm": record["meshes"][0]["movement_mm"], "first_mesh_difference": share(theirs, record["meshes"][0]["movement_mm"])}
 
 
 # ------------------------------------------------------------------------------------------------------------------------ many runs
