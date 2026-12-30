@@ -58,8 +58,8 @@ for: it is solved on the two coarser meshes as well, and the largest force and t
 same rule, each against itself (`settle_pull`). A mesh whose elements are longer than its plies can soften in where the failure
 gathers fails them at once, as a ply discount, and is not one of the three: where a coarser mesh is such, or the answer's own, the
 series goes finer in its place, `PULL_FINER` meshes at most, and one more where the answer's own elements were such and its break
-does not start at one place (ADR-0205 amendment 12). A finer mesh is started only where the job's time holds it, as the meshes before
-it grew, and one that runs past its time is stopped: it is no mesh of the study and its load is nowhere. The answer is the finest of the three, and its check of the ultimate
+does not start at one place (ADR-0205 amendment 12). A finer mesh is started only where the work a job is given holds it, as the
+meshes before it grew, and one that runs past that is stopped (`PULL_STOP_WORK`): it is no mesh of the study and its load is nowhere. The answer is the finest of the three, and its check of the ultimate
 load says the three forces, the error left and whether the force settled; where it did not, it says where the fibres first break
 if that is a point whose stress has no value in the model (the end of a held edge), since a break that begins there begins
 earlier on every finer mesh, and whether the fibres first broke before the largest force, a rise that grows as the elements shrink.
