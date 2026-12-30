@@ -468,21 +468,22 @@ Built as decided, with these additions and differences.
 **Options.** (1) Ask what the old strengths are worth before changing anything, as for joints. Rejected for now: no message can state a ply's strengths (they are not among `STATED_PATHS`), so the question could not be answered in the conversation. (2) Take them out and work the rest. Rejected as it stands: a load to failure is then not worked, or a slice's first limit is told with those plies unchecked, and nothing says so. (3) Take them out, say each with its number and where the new one is stated, plan no run to failure, and have a slice name the plies it did not check. Chosen.
 
 **Decision.** (`_of_another`, `left_of_before` and `describe_repair` in the engine's `repair/changes.py`; `check_repair_plan` in the API's `planner_kinds.py`; `lib/old-values.ts`.)
-- *Another material* is another name, another E1 or the same one stated again, or E1, E2, G12 and ν12 stated together, as for a bonded joint's ply (`another_material.left_behind`). A name that only says whose plies they are ("the patch ply") is no material.
+- *Another material* is another name, another E1 or the same one stated again, or E1, E2, G12 and ν12 stated together, as for a bonded joint's ply (`another_material.left_behind`). A name that only says whose plies they are ("the patch ply" of the patch) is no material; "new material", or "as the laminate" of the patch, is another.
 - *What goes*: the five strengths, the fracture energies, the shear law, and with another name or four constants the constants through the thickness too. Another name also drops the constants and the thickness it does not state, and all of them are asked for at once (`MissingRepairValues`).
 - *What stays* on E1 alone, since the ply cannot be worked without it: E2, G12, ν12, ν23, the weave and the thickness. The line says that they are as before.
 - *The law between the patch's plies* goes when the patch's or the cover plies' material is another, or the laminate's where the patch is made of its ply. The patch is then one solid that cannot part, and that is said.
 - *A new adhesive* takes no low and high of the one before.
-- *It is said*: in the change's own line, with every number, and over the message box until the new values are stated, the change is undone or the material changes again.
+- *It is said*: in the change's own line, with every number, and over the message box until the new values are stated or the change is undone. A later change of the same ply, or of the units, does not end it.
 - *No load to failure*: a plan that changes the material and asks what the repair carries makes the change, leaves the run out, and names the words it did not answer (`no_strengths`, a reason of the server's own). The same holds for any plan that leaves plies whose strengths can only be stated on the page, such as a library ply changed to typed constants or a repair stated from nothing. Asked later, the question names the page's step where a ply's strengths are stated.
-- *A slice* whose materials state strengths for some plies alone says beside its first limit which plies were not checked. This held before for any ply typed without strengths, and nothing said so.
+- *A slice* whose materials state strengths for some plies alone says beside its first limit which plies were not checked. This held before for any ply typed without strengths, and nothing said so. The solver's own line says it too, and an answer at a load speaks of the plies that were checked.
+- *The bond before the plies*: where a ply was not checked, the page does not say that the bond lets go first. It says that this is not known, with both loads. A ply that was checked and goes before the bond is still told as first.
 
 **Changes to an earlier rule.** Amendment 2 kept the rest of a typed material when one of its constants was stated. That now holds for every value but a name and E1. A question for a ply's strengths no longer ends in "What are they?".
 
 **Not in it.**
 - A weave stated alone keeps the ply's constants and strengths, as ADR-0219 decided; the line now says that they stand.
-- E2, G12 or a Poisson's ratio stated alone is read as a correction of the same ply.
+- E2, G12 or a Poisson's ratio stated alone is read as a correction of the same ply: its strengths stay, and the line says that its other values stand as they were.
 - A material changed on the page's own form: the engineer has the fields in view.
 - A ply's strengths still cannot be given in a message. That needs new paths, which the model sees, and a paid check. **Open.**
 
-**Evidence.** `engine/tests/test_repair_new_material.py`, `api/tests/test_repair_plan_new_material.py`, `tests/old-values.test.ts`, `tests/repair.test.ts`, `tests/repair-chat.test.ts`. Made-up materials, plans written by hand, no model. What the model is shown did not change.
+**Evidence.** `engine/tests/test_repair_new_material.py`, `api/tests/test_repair_plan_new_material.py`, `tests/old-values.test.ts`, `tests/repair.test.ts`, `tests/repair-chat.test.ts`, `fea/tests/test_slice_scale.py`. A solver review found the answer of the bond before the plies, the names that hid another material and the places that left out what was not checked; all three are in the decision above. Made-up materials, plans written by hand, no model. What the model is shown did not change.

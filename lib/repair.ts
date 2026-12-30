@@ -803,10 +803,10 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
       : { load: early, text: plies.range?.onset === early ? "Over the low and the high stated, the earliest it starts to soften is at "
         : `With the patch's plies ${o.beside ? PLIES_RUN_WORDS[o.beside.plies] : "whole"} it starts to soften first, at `, after: ".", whole: true };
   } else if (bond) {
-    const ply = slice?.first_ply ?? null;
+    const ply = slice?.first_ply ?? null, open = slice ? ahead(pliesNotChecked(slice)) : "";
     first = ply && slice?.units.force === bond.units.force && ply.load < bond.onset.load
-      ? { load: ply.load, text: plyFirst(ply.name), after: " on the solved slice.", whole: true }
-      : { load: bond.onset.load, text: "The bond starts to soften first, at ", after: ".", whole: true };
+      ? { load: ply.load, text: plyFirst(ply.name), after: ` on the solved slice.${open}`, whole: true }
+      : { load: bond.onset.load, text: "The bond starts to soften first, at ", after: `.${open}`, whole: true };
   } else if (slice?.first) {
     const f = slice.first;
     const text = f.what === "ply" && slice.first_ply ? plyFirst(slice.first_ply.name)
@@ -1557,11 +1557,13 @@ export function bondWords(report: BondReport): { headline: string; short: string
 
 /** What the solved slice says comes before the load at which a followed bond lets go (ADR-0140): the run leaves the plies' damage out,
  * so where the elastic slice has a ply at a strength at a lower load, the page says so beside the bond's load. Empty when there is no
- * such ply, no solved slice or no load at which the bond lets go. Both loads are the solver's; this only sets them side by side. */
+ * such ply and every ply was checked, no solved slice or no load at which the bond lets go. Both loads are the solver's; this only sets them side by side. */
 export function plyBefore(bond: BondReport, slice: SliceReport | null): string {
   const fell = bond.let_go, ply = slice?.first_ply ?? null;
-  if (!fell || !ply || bond.units.force !== slice?.units.force || !(ply.load < fell.load)) return "";
-  return `Before that load, in the solved slice, ${inSentence(ply.name)} reaches a strength at ${shown(ply.load)} ${unitText(bond.units.force)}: from there the plies' damage, which this run leaves out, would change the answer.`;
+  if (!fell || !slice || bond.units.force !== slice.units.force) return "";
+  const open = pliesNotChecked(slice), before = ply && ply.load < fell.load
+    ? `Before that load, in the solved slice, ${inSentence(ply.name)} reaches a strength at ${shown(ply.load)} ${unitText(bond.units.force)}: from there the plies' damage, which this run leaves out, would change the answer.` : "";
+  return [before, open && `${before ? "" : "Whether a ply fails before that load is not known. "}${open}`].filter(Boolean).join(" ");
 }
 
 /** What a solve of the slice still needs, as one sentence, or empty when it can be solved. */

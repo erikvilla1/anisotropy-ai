@@ -1075,14 +1075,20 @@ function bondOrPlies(asked: "yes-no" | "which", bond: BondReport, held: RepairHe
     return said("none", `${words.headline}; the plies' loads are not worked here`,
       [slice ? "The solved slice checks no ply: the materials state no strengths." : staleLine(held), LET_GO_IS_NOT_THE_STRENGTH], data, "repair-solve", slice ? undefined : "solve");
   }
-  const pliesFirst = ply.load < fell.load, yes = asked === "yes-no";
+  const pliesFirst = ply.load < fell.load, yes = asked === "yes-no", open = pliesNotChecked(slice!);
   const plyLoad = `${shown(ply.load)} ${force}`, bondLoad = `${shown(fell.load)} ${force}`;
   const softens = `The bond first softens at ${shown(bond.onset.load)} ${force} and goes on carrying load while it softens.`;
   if (pliesFirst) {
     return said("result", `${yes ? "No: a" : "A"} ply reaches a strength first, at ${plyLoad}`, [
       `${capital(inSentence(ply.name))}, in the solved slice. The bond lets go later in this model, at ${bondLoad}, with every ply kept elastic.`,
+      ...(open ? [open] : []),
       softens,
       "From the ply's load on, the plies' damage, which neither run follows, would change both answers.",
+    ], { ...data, first_ply: ply.load }, "repair-solve");
+  }
+  if (open) { // a ply held to no strength may go before the bond, so neither is said to come first
+    return said("result", "Which comes first is not known: not every ply was checked", [
+      open, `In this model the bond lets go at ${bondLoad}. In the solved slice the first ply that was checked, ${inSentence(ply.name)}, reaches a strength at ${plyLoad}.`, softens, LET_GO_IS_NOT_THE_STRENGTH,
     ], { ...data, first_ply: ply.load }, "repair-solve");
   }
   return said("result", `${yes ? "Yes: the" : "The"} bond lets go first in this model, at ${bondLoad}`, [
@@ -1501,7 +1507,7 @@ function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
   if (topic === "shear") return [`Here: ${shown(Math.abs(answer.peak_shear.value))} ${stress} by hand, ${peakPlace(report)}.`];
   if (topic === "limit" || topic === "verdict" || topic === "elastic") return answer.elastic_limit_load === undefined ? [] : [`Here: the adhesive reaches its elastic limit at ${shown(answer.elastic_limit_load)} ${force} by hand.`];
   if (topic === "peel") return held.slice ? [`Here: ${shown(held.slice.bond.peak_peel.value)} ${stress} in the solved slice (${inSentence(held.slice.bond.peak_peel.part)}).`] : [];
-  if (topic === "first") return held.slice?.first ? [`Here: ${FIRST_WORDS[held.slice.first.what]} first, at ${shown(held.slice.first.load)} ${force}, in the solved slice.`] : [];
+  if (topic === "first") return held.slice?.first ? [`Here: ${FIRST_WORDS[held.slice.first.what]} first, at ${shown(held.slice.first.load)} ${force}, in the solved slice.${notChecked(held.slice)}`] : [];
   return [];
 }
 

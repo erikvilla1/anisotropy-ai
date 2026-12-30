@@ -352,14 +352,21 @@ def _isotropic_in_plane(table: dict) -> bool:
     return "library" not in table and math.isclose(e1, e2, rel_tol=1e-9) and math.isclose(g12, e1 / (2 * (1 + nu)), rel_tol=1e-6)
 
 
-_WHICH_PLIES = re.compile(r"(?:the|a|its|our|new|laminate|parent|skin|panel|patch|cover|ply|plies|as|described|material|\s)+(?:'s)?", re.I)  # a name that says only whose plies they are
+_ITS_OWN = {"parent": "laminate|parent|skin|panel", "patch": "patch", "cover": "cover"}
+_WHICH_PLIES = {table: re.compile(rf"(?:\b(?:the|a|its|our|ply|plies|{own})\b(?:'s)?\s*)+", re.I) for table, own in _ITS_OWN.items()}
 
 
 def _no_name(table: str) -> str:
     return f"The {table if table != 'parent' else 'laminate'} ply as described"
 
 
-def _of_another(held: dict, now: dict, stated: set[str]) -> list[str]:
+def _says_which(table: str, name: object) -> bool:
+    """Whether a name says only whose plies they are, which they still are when their material is another: "the patch ply" of the patch. "New material"
+    is another material, and so is "as the laminate" of a patch."""
+    return str(name).strip().lower() == _no_name(table).lower() or bool(_WHICH_PLIES[table].fullmatch(str(name).strip()))
+
+
+def _of_another(table: str, held: dict, now: dict, stated: set[str]) -> list[str]:
     """What a typed ply held of the material before, where what is `stated` of it `now` makes it another (`another_material.left_behind`; ADR-0136
     amendment 19): another name, its modulus along the fibres, or its four constants in the plane stated anew, as a bonded joint's ply. Its strengths,
     its fracture energies and its shear's law were measured on the one before. On its modulus alone it keeps the constants it cannot be worked
@@ -367,7 +374,7 @@ def _of_another(held: dict, now: dict, stated: set[str]) -> list[str]:
     if "library" in held or "E1" not in held:
         return []
     whole = set(LAMINA) <= stated
-    if "name" in stated and _WHICH_PLIES.fullmatch(str(now["name"])):  # "the patch ply" is still that when its material is another
+    if "name" in stated and _says_which(table, now["name"]):
         now, stated = {key: value for key, value in now.items() if key != "name"}, stated - {"name"}
     stays = ("weave", *LAMINA[1:], "ply_thickness", *(() if whole else THROUGH))
     return left_behind({**held, ANOTHER: True}, now, stated, (*OF_A_MATERIAL, ANOTHER), stiffness=LAMINA if whole else ("E1",), names=("name",), stays=stays, sized=False)
@@ -400,7 +407,7 @@ def _stated_material(table: str, given: dict[str, Stated], kept: dict, data: dic
             raise RepairError(f"{where[0].upper()}{where[1:]}: an isotropic material is stated by E and its Poisson's ratio")
         new = dict(kept)  # a ply's thickness, or a constant of a material typed already: the rest of the material stays, unless it is another now
         now = {key: given[key].text.strip() if key == "name" else number(key) for key in given}
-        for key in _of_another(kept, now, set(now)):
+        for key in _of_another(table, kept, now, set(now)):
             new.pop(key, None)
         new |= now
         if "name" not in new:
@@ -582,7 +589,7 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         if given:
             changed[table] = _stated_material(table, given, kept, changed)
             typed = "library" not in kept and "E1" in kept and not {"library", "E", "nu"} & set(given)
-            if set(given) != {"ply_thickness"} and (not typed or ANOTHER in _of_another(kept, changed[table], set(given))):
+            if set(given) != {"ply_thickness"} and (not typed or ANOTHER in _of_another(table, kept, changed[table], set(given))):
                 another.add(table)
                 if typed and not begun and (missing := _material_missing(f"{TABLE_WORDS[table]}'s" if table != "cover" else "the cover plies'", changed[table])):
                     raise MissingRepairValues(f"The repair still needs {'; '.join(missing)}", missing)
@@ -717,19 +724,20 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         stated_here = changed.get(table) if isinstance(changed.get(table), dict) else None
         if stated_here is None or not named(table):
             continue
-        parts = []
+        parts, renamed = [], f"{table}.name" in paths and not _says_which(table, stated_here.get("name"))
         if any(path.split(".", 1)[1] in MATERIAL_STATED for path in paths if path.startswith(f"{table}.")):
             held = data.get(table) if isinstance(data.get(table), dict) else {}
             stand = [words for key, words in ((*((key, key) for key in LAMINA), *((key, key) for key in THROUGH), ("ply_thickness", "the ply's thickness"))) if key in held and key in stated_here]
-            stand = [] if f"{table}.E1" not in paths or f"{table}.name" in paths else [words for words in stand if f"{table}.{'ply_thickness' if words[0] == 't' else words}" not in paths]
+            stand = [] if f"{table}.E1" not in paths or renamed else [words for words in stand if f"{table}.{'ply_thickness' if words[0] == 't' else words}" not in paths]
             parts.append(_material_words(stated_here, system, {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith(f"{table}.")})
                          + (f" ({', '.join(stand[:-1])}{' and ' if len(stand) > 1 else ''}{stand[-1]} as before)" if stand else ""))
             if held.get("weave") == "woven" and "weave" not in stated_here and f"{table}.weave" not in paths and "library" not in stated_here:
                 parts.append("a unidirectional tape, as no weave is stated for it")
         if f"{table}.weave" in paths:
             parts.append("a woven fabric, its fibres running both ways" if stated_here.get("weave") == "woven" else "a unidirectional tape, its fibres all along 1")
-            if isinstance(held := data.get(table), dict) and "E1" in held and "E1" in stated_here and not any(f"{table}.{key}" in paths for key in ("name", "E1", "E")):
-                parts.append("its other values stand as they were")
+        corrected = any(f"{table}.{key}" in paths for key in ("weave", *LAMINA[1:], *THROUGH)) and not renamed and not {f"{table}.E1", f"{table}.E"} & paths
+        if corrected and "E1" in (data.get(table) or {}) and "E1" in stated_here:  # the same material still, so its strengths are kept, and said to be
+            parts.append("its other values stand as they were")
         layup = stated_here.get("layup")
         if f"{table}.plies" in paths and isinstance(layup, list):
             parts.append(f"{count_words(len(layup))} {'ply' if len(layup) == 1 else 'plies'} at 0°, an isotropic ply's angle changing nothing")

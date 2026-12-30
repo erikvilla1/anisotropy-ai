@@ -11,7 +11,7 @@ import { bareChange, commands, compares, goesOn, ofOther, ofSize, signedAmount, 
 import { amountOnLoad, LOAD_FIGURE, MULTIPLE, MULTIPLE_BEHIND, MULTIPLE_OF_IT, MULTIPLIED_FIGURE, SIGNED_BEFORE, TURNED_BEHIND } from "./load-multiple";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { numbersLeft, type Span } from "./numbers-left";
-import { carriedData, elasticLimit, loadWarned, lowerMesh, shown, unitText, withoutLoadWarned, type PliesReport } from "./repair";
+import { carriedData, elasticLimit, loadWarned, lowerMesh, pliesNotChecked, shown, unitText, withoutLoadWarned, type PliesReport } from "./repair";
 import type { RepairAsk, RepairHeld, RepairSaid } from "./repair-chat";
 import { ELASTIC_AT, loadIn, loadsSpelled, notALoad, saidAsLoad, shareAfter, sharedBefore, SPEAKS_OF_FACTOR } from "./repair-load";
 import { recordOf, saidFactor, SENTENCES, withoutFactor } from "./repair-safety";
@@ -734,7 +734,7 @@ export function notAtAsked(question: string, before: readonly string[], held: Re
 function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-reference" }>, held: RepairHeld, load: number): Judged | null {
   const report = held.report!, force = unitText(report.units.force), size = `${shown(load)} ${force}`, unit = report.units.force;
   const slice = held.slice?.units.force === unit ? held.slice : null, bond = held.bond?.units.force === unit ? held.bond : null, plies = held.plies && !held.pliesStale && held.plies.units.force === unit ? held.plies : null;
-  const more = ask.route === "repair-result" ? ask : null;
+  const more = ask.route === "repair-result" ? ask : null, open = slice !== null && pliesNotChecked(slice) !== ""; // open: a ply held to no strength may be past it
   const limit = (at: number | null | undefined, yes: string, no: string, rests: (at: string) => string): Judged | null => {
     const past = reached(load, at);
     return past === null ? null : { happened: past, words: `${past ? yes : no} at ${size}`, rests: [rests(load < 0 ? `a push of ${shown(Math.abs(at!))} ${force}` : `${shown(at!)} ${force}`)] };
@@ -757,13 +757,13 @@ function judge(ask: Extract<RepairAsk, { route: "repair-result" | "repair-refere
     }
     case "carries": {
       if (load < 0 && !more?.failed) return null;
-      if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+      if (more?.failed) return plies && load > 0 ? failedAt(load, plies, more.crack, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", open ? "no ply that was checked reaches a strength" : "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
       if (!plies) return null;
       const { carried, words, warned } = carriedAt(load, plies, held);
       return { happened: carried === null ? null : !carried, words: warned ? `the repair is not shown to carry ${size}` : carried === null ? `it is not settled at ${size}` : `the repair ${carried ? "carries" : "does not carry"} ${size}`, rests: [words] };
     }
-    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
-    case "first": return limit(slice?.first ? sliced(slice.first.load) : byHand, "the first limit is reached", "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
+    case "ply": return plies && load > 0 ? failedAt(load, plies, undefined, size, [held.pliesFiner, held.pliesSettle]) : limit(sliced(slice?.first_ply?.load), "a ply reaches a strength", open ? "no ply that was checked reaches a strength" : "no ply reaches a strength", (at) => `In the solved slice, the first ply reaches a strength at ${at}.`);
+    case "first": return limit(slice?.first ? sliced(slice.first.load) : byHand, "the first limit is reached", slice?.first && open ? "no limit that was checked is reached" : "no limit is reached", (at) => (slice?.first ? `In the solved slice, the first limit is reached at ${at}.` : `By hand, the adhesive reaches its elastic limit in shear at ${at}.`));
     case "peel": return limit(sliced(slice?.peel_limit_load), "the peel strength is reached", "the peel strength is not reached", (at) => `In the solved slice, the peel stress reaches the peel strength at ${at}.`);
     case "shear": case "limit": {
       return limit(byHand, "the elastic limit is reached", "the elastic limit is not reached", (at) => `By hand, the adhesive reaches its elastic limit in shear at ${at}.`);

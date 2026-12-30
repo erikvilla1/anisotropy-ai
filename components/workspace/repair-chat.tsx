@@ -29,7 +29,7 @@ import { answersGiven, newKindFlow, repairRuns, saidOnce, type KindFlow, type Pl
 import { goneAfter, goneWarning, keptAfter, keptWarning, lastGone, lastKept } from "@/lib/old-values";
 import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, repairEmpty, sameRepair, sliceWords,
-  unitsOf, valueAt, type RepairDescription, type RepairReport } from "@/lib/repair";
+  pliesNotChecked, unitsOf, valueAt, type RepairDescription, type RepairReport } from "@/lib/repair";
 import { repairSolvedFor } from "@/lib/repair-other-case";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
@@ -914,6 +914,7 @@ function Solved({ entry, factor, talk }: { entry: Said; factor: FactorSaid; talk
   return (
     <div data-testid="repair-chat-solved">
       <h4>{words.first ? keepUnits(words.first.replace(/\.$/, "")) : "The slice is solved"}</h4>
+      {pliesNotChecked(solve.report) ? <p data-testid="repair-chat-not-checked">{pliesNotChecked(solve.report)}</p> : null}
       <p>{keepUnits(words.shear)}</p>
       <p>{keepUnits(words.peel)}</p>
       <RunNote limit={NOT_THE_STRENGTH} factor={factor} held={heldNow(ctx)} heading={words.first} lines={[words.shear, words.peel]} />

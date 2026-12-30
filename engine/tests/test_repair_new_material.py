@@ -110,3 +110,24 @@ def test_a_low_and_a_high_of_the_adhesive_before_do_not_pass_to_a_new_one():
     data = {**copy.deepcopy(BASE), "range": {"adhesive.shear_strength": [25.0, 40.0], "patch.F1t": [2100.0, 2500.0], "parent.F1t": [2100.0, 2600.0]}}
     out = changed(said("adhesive.shear_modulus", 700.0, "MPa"), said("adhesive.thickness", 0.14, "mm"), said("adhesive.shear_strength", 30.0, "MPa"), said("patch.E1", 43.0, "GPa"), data=data)
     assert out["range"] == {"parent.F1t": [2100.0, 2600.0]}
+
+
+@pytest.mark.parametrize("name", ["new material", "the new ply", "New laminate material", "as the laminate", "parent material", "the laminate", "the skin's ply"])
+def test_a_name_that_is_more_than_the_plies_own_is_another_material(name):
+    out = changed(said("patch.name", text=name), *constants("patch"), said("patch.ply_thickness", 0.19, "mm"))["patch"]
+    assert out["name"] == name and not set(out) & {"F1t", "matrix_tension_energy", "nu23"}
+    with pytest.raises(MissingRepairValues):  # none of the constants before stands in for one left out
+        changed(said("patch.name", text=name), said("patch.E2", 8.7, "GPa"), said("patch.G12", 4.6, "GPa"), said("patch.nu12", 0.31))
+
+
+@pytest.mark.parametrize("name", ["patch ply", "The patch's plies", "The patch ply as described", "our patch"])
+def test_a_name_of_the_plies_themselves_leaves_the_material_and_says_what_stands(name):
+    out = changed(said("patch.name", text=name), said("patch.E2", 9.1, "GPa"))["patch"]
+    assert (out["E1"], out["F1t"], out["E2"]) == (151000.0, 2310.0, 9100.0)
+    assert "its other values stand as they were" in words(said("patch.name", text=name), said("patch.E2", 9.1, "GPa"))
+    assert "(E2, G12, nu12, nu23 and the ply's thickness as before)" in words(said("patch.name", text=name), said("patch.E1", 43.0, "GPa"))
+
+
+def test_a_constant_corrected_keeps_the_strengths_and_says_so():
+    line = words(said("parent.E2", 9.1, "GPa"), said("parent.G12", 4.7, "GPa"), said("parent.nu12", 0.3))
+    assert "its other values stand as they were" in line and "Not used" not in line

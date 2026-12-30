@@ -96,3 +96,12 @@ def test_the_tool_writes_the_scaled_report_or_refuses(tmp_path, capsys):
     given.write_text(json.dumps({"report": small(), "load": -200}), encoding="utf-8")
     assert main([str(given), "--out", str(tmp_path / "out")]) == REFUSED
     assert "refused: A pull and a push" in capsys.readouterr().out
+
+
+def test_the_line_of_a_slice_says_which_plies_had_no_strength_to_be_checked_against():
+    report = {"units": {"force": "N/mm", "stress": "MPa", "length": "mm"}, "load": 90.0, "hand": {"peak_shear": 11.0},
+              "bond": {"peak_shear": {"value": 12.0}, "peak_peel": {"value": 1.5}}, "first": {"what": "ply", "load": 469.1},
+              "plies": [{"kind": "parent", "strength_ratio": None}, {"kind": "patch", "strength_ratio": 4.7}]}
+    assert headline(report).endswith("first, a ply reaches a strength at 469.1 N/mm, with no strength stated to check the laminate's plies against")
+    report["plies"][0]["strength_ratio"] = 5.0
+    assert headline(report).endswith("a ply reaches a strength at 469.1 N/mm")

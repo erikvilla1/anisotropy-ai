@@ -122,7 +122,8 @@ export function goneAfter(before: unknown, after: unknown, earlier: GoneValue[] 
       if (typeof value === "number" && row?.[key] === undefined) out.push({ place, key, value, units: String(before.units), now: plyOf(after, place) });
     }
   }
-  return [...stillGone(earlier, before).filter((g) => plyOf(after, g.place) === g.now && !out.some((o) => o.place === g.place && o.key === g.key)), ...out];
+  const still = stillGone(earlier, before).filter((g) => !out.some((o) => o.place === g.place && o.key === g.key)).map((g) => ({ ...g, now: plyOf(after, g.place) }));
+  return [...stillGone(still, after), ...out]; // a later change of the same ply, or of the units, states none of them
 }
 
 /** Those taken out that the repair the page holds still lacks, beside the same material: a strength is also there where the library holds it. */

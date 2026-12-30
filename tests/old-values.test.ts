@@ -127,6 +127,9 @@ test("what a repair's change took out for a new material is said with its number
   assert.deepEqual(goneWarning(gone, { ...after, parent: { library: "im7-8552" } }), []); // another material again, chosen on the page
   const later = goneAfter(after, { ...after, applied: { load: 90 } }, gone);
   assert.deepEqual(later, gone); // carried on by a change of something else
+  const corrected = { ...after, parent: { ...glass, E2: 9100 } }, psi = { ...after, units: "psi", parent: { ...glass, E1: 6.24e6 } };
+  for (const table of [corrected, psi]) assert.deepEqual(goneWarning(goneAfter(after, table, gone), table), [line]); // the new strengths are still not stated
+  assert.deepEqual(goneWarning(goneAfter(after, before, gone), before), []);
   const patch = goneAfter(before, { units: "mm-MPa", parent, patch: glass });
   assert.deepEqual([...new Set(patch.map((g) => g.place))], ["patch", "delamination"]);
   assert.match(goneWarning(patch, { units: "mm-MPa", parent, patch: glass })[1], /peel strength \(52 MPa\) and fracture energy in shear \(0\.8 N\/mm\) between them.*one solid that cannot part/);
