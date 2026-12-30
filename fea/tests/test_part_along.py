@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
@@ -12,6 +13,7 @@ from test_plate_step import Drawn
 from anisotropy_fea import part_along, part_damage, part_settle, part_solve
 from anisotropy_fea.facet_shell import FacetShell
 from anisotropy_fea.facet_softening import Splits, band_widths, longer_than_high
+from anisotropy_fea.facet_steps import TooMuchWork
 from anisotropy_fea.part_map import read_part_map
 
 PLY = {"id": "M1", "name": "a ply", "E1_MPa": 140000, "E2_MPa": 9000, "G12_MPa": 5000, "nu12": 0.3,
@@ -195,27 +197,50 @@ def test_a_wall_another_stands_on_is_laid_too(tmp_path):
     assert isinstance(part_damage.splits_of(model, _Shell(model)), Splits)
 
 
+@dataclass(frozen=True)
+class Followed:
+    """What a followed part's solve hands on: its mesh, and the work it took."""
+    model: object
+    work: float = 1.0
+
+
 def test_a_mesh_past_the_ceiling_is_made_in_rings_instead_and_it_is_said(tmp_path, monkeypatch):
     path, found, setup = plate(tmp_path, hole(5.0))
-    monkeypatch.setattr(part_damage, "solve_progressive", lambda model, *_: model)
-    laid = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000)
+    monkeypatch.setattr(part_damage, "solve_progressive", lambda model, *_: Followed(model))
+    laid = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000).model
     assert laid.along and laid.not_along is None
-    rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=len(laid.mesh.elements) - 1)
+    rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=len(laid.mesh.elements) - 1).model
     assert rings.along == {} and "a solve here takes at most" in rings.not_along
 
 
-def test_a_solve_past_its_time_is_made_in_rings_instead_and_it_is_said(tmp_path, monkeypatch):
+def test_a_solve_past_its_work_is_made_in_rings_instead_and_it_is_said_however_fast_the_clock_runs(tmp_path, monkeypatch):
+    """Work decides which mesh answers, and no clock (ADR-0205 amendment 14): over it, rings, with the work of both; and past a job's own
+    time, or a study's work, no mesh answers in the other's place."""
     path, found, setup = plate(tmp_path, hole(5.0))
 
-    def followed(model, stated, part_map, stage, began):
+    def followed(model, stated, part_map, stage, began, most_work=None):
         stage("plies soften")
-        return model
+        if most_work is not None and most_work < 7.0:
+            raise TooMuchWork(7.0)
+        return Followed(model)
+
+    def solve(**more):
+        return part_solve.solve(path, found, setup, element_size_mm=1.2, **more)
 
     monkeypatch.setattr(part_damage, "solve_progressive", followed)
-    monkeypatch.setattr(part_solve, "ALONG_STOP_S", -1.0)
-    rings = part_solve.solve(path, found, setup, element_size_mm=1.2, most_elements=30_000)
-    assert rings.along == {} and "past the time" in rings.not_along
-    assert part_solve.solve(path, found, setup, element_size_mm=1.2).along  # with no job's ceiling there is no job's time
+    clock, late = part_solve.time.perf_counter, [0.0]
+    monkeypatch.setattr(part_solve.time, "perf_counter", lambda: clock() + late[0])
+    for late[0] in (0.0, 1e6):
+        assert solve(most_elements=30_000).model.along
+    monkeypatch.setattr(part_solve, "ALONG_WORK", 6.0)
+    for late[0] in (0.0, 1e6):
+        rings = solve(most_elements=30_000)
+        assert rings.model.along == {} and "more work" in rings.model.not_along and rings.work == 8.0
+    assert solve().model.along  # with no job's ceiling there is no job's work
+    with pytest.raises(TooMuchWork):
+        solve(most_elements=30_000, most_work=6.0)
+    with pytest.raises(part_solve.OutOfTime):
+        solve(most_elements=30_000, until=clock() + late[0] - 1.0)
 
 
 def test_a_job_of_several_solves_takes_rings_and_says_so_only_where_the_elements_would_have_been_laid(tmp_path):
@@ -229,31 +254,29 @@ def test_a_job_of_several_solves_takes_rings_and_says_so_only_where_the_elements
     assert part_solve.build_model(whole[0], whole[1], part_solve.read_setup(*whole[1:]), 4.0, in_rings=part_solve.IN_TURN).not_along is None
 
 
-def a_pull(size, along, not_along, force=1000.0):
+def a_pull(size, along, not_along, force=1000.0, work=1.0):
     """What a pull's study asks of a solve: its model, its setup and its answer, on a mesh of this size."""
     model = SimpleNamespace(element_size_mm=size, across=0, round_a_hole=64, along=along, not_along=not_along, laid_across={})
     found = {"raised": "moves", "moved": [{"largest_force_n": force, "at_move_mm": 1.0}], "stopped": "gave way", "element_needed_mm": None, "break_starts_at_one_place": True,
              "may_read_high_measured_percent": 70, "law": "crack band"}
     region = SimpleNamespace(walls=("W1",), plies=(1, 2, 2, 1))
-    return SimpleNamespace(model=model, setup=SimpleNamespace(regions=(region,), analysis="progressive"),
+    return SimpleNamespace(model=model, work=work, setup=SimpleNamespace(regions=(region,), analysis="progressive"),
                            answer={"seconds": 1.0, "mesh": {"elements": 100, "element": part_settle.OUR_ELEMENT}, "progressive": found, "checks": [{"name": "ultimate load", "says": "", "settled": False}]})
 
 
-@pytest.mark.parametrize(("laid", "why"), [(True, None), (False, "laid along them the solve would run past the time it has here")])
-def test_a_pulls_further_meshes_are_laid_as_its_first_and_share_its_time(monkeypatch, laid, why):
-    """A first mesh that ran out of its time along the fibres is not tried along them again at the next size; and the coarser meshes of
-    one laid along them are stopped with the job's time, not each given its own."""
+@pytest.mark.parametrize(("laid", "why"), [(True, None), (False, "laid along them the solve would take more work than it is given here")])
+def test_a_pulls_further_meshes_are_laid_as_its_first_and_share_its_work(monkeypatch, laid, why):
+    """A first mesh that took more than its work along the fibres is not tried along them again at the next size; and the coarser meshes of
+    one laid along them are given what the first left of the pull's work, not each its own."""
     monkeypatch.setattr(part_damage, "pulled_words", lambda *_, **__: "")
     rows = {"W1": SimpleNamespace(high=1.0)} if laid else {}
-    first, asked, late = a_pull(1.0, rows, why), [], [0.0]
-    clock = part_settle.time.perf_counter
-    monkeypatch.setattr(part_settle.time, "perf_counter", lambda: clock() + late[0])
+    first, asked = a_pull(1.0, rows, why, work=0.6 * part_settle.PULL_STOP_WORK), []
 
     def run(step, part_map, setup, size, workdir, ccx, most, stage, **more):
         asked.append(more.get("in_rings"))
+        assert more["most_work"] == pytest.approx(0.4 * part_settle.PULL_STOP_WORK - (len(asked) - 1))
         if laid:
-            late[0] = part_settle.PULL_STOP_S + 1
-            stage("plies soften")
+            raise TooMuchWork(more["most_work"])
         return a_pull(size, rows, why)
 
     wall = {"id": "W1", "area_mm2": 2400.0, "holes": []}

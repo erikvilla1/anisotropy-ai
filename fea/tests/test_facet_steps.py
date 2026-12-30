@@ -4,15 +4,17 @@ with walls tied and glued and an edge held in axes of its own, and a run of many
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import count
 
 import numpy as np
 import pytest
 from test_facet_glue import doubled_strip
 from test_facet_shell import grid, isotropic
-from test_facet_softening import pulled_strip
+from test_facet_softening import ENERGIES, pulled_strip
 
 from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
-from anisotropy_fea.facet_steps import SteppedShell
+from anisotropy_fea.facet_softening import soften_to_failure
+from anisotropy_fea.facet_steps import SteppedShell, TooMuchWork
 from anisotropy_fea.factoring import CHOLMOD, REPAIR_SWITCH, SUPERLU, cholmod_module
 from anisotropy_fea.mesh import KernelError
 
@@ -65,6 +67,37 @@ def test_many_small_steps_keep_the_factors_and_stay_the_direct_solve():
         last = steps.solve(now)
     alike(last, solve_facet(now, dict(held)))
     assert steps.factored == 1 and steps.iterations <= 2 * 25  # one correction a solve, or two
+
+
+def test_the_work_of_a_run_is_counted_and_never_timed(monkeypatch):
+    """The same steps take the same work on every machine: no clock moves it, it grows with every solve, and a run given less than
+    it takes is stopped, at the same place each time (ADR-0205 amendment 14)."""
+    shell, _, held, _ = pulled_strip(1e-3)
+
+    def run() -> list[float]:
+        steps, taken = SteppedShell(held), []
+        for k in range(12):
+            steps.solve(weakened(shell, [k], 0.5 ** (k + 1)))
+            taken.append(steps.work)
+        return taken
+
+    first = run()
+    ticks = count(0.0, 1e6)  # a clock on which every step takes days
+    monkeypatch.setattr("time.perf_counter", lambda: next(ticks))
+    assert run() == first and all(b > a for a, b in zip(first, first[1:]))
+
+
+def test_a_run_past_its_work_is_stopped_where_it_was_the_last_time():
+    shell, stacks, held, _ = pulled_strip(1e-3)
+    energies = [[ENERGIES] * len(stack) for stack in stacks]
+    whole = soften_to_failure(shell, stacks, energies, held)
+    assert whole.work > 0 and soften_to_failure(shell, stacks, energies, held, most_work=whole.work).ultimate_factor == whole.ultimate_factor
+    stopped = []
+    for _ in range(2):
+        with pytest.raises(TooMuchWork) as over:
+            soften_to_failure(shell, stacks, energies, held, most_work=0.5 * whole.work)
+        stopped.append(over.value.work)
+    assert stopped[0] == stopped[1] and 0.5 * whole.work < stopped[0] < whole.work
 
 
 def test_a_step_that_changes_a_large_part_is_factored_again_and_small_ones_after_it_are_not():

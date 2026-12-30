@@ -235,6 +235,7 @@ SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
 LEAST_QUALITY = 0.1  # the least minimum scaled Jacobian taken: 1 is a square, 0 a flat element, below 0 one turned inside out
+RELOCATED = 5  # Gmsh's passes over the nodes of a mesh numbered in order (`_smoothed_in_order`): as well shaped as its own smoothing leaves it
 COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements its area holds at its size: Gmsh's quadrilateral
 # frontal-Delaunay put 137 elements on a tube that holds 1005 at 5 mm, some wrapped round it (2026-12-03), and frontal-Delaunay with
 # Blossom 1180
@@ -585,6 +586,7 @@ class Solved:
     # displacement's study solved them
     cases: tuple[tuple[str, object, float | None], ...] = ()
     coarser: tuple["Solved", ...] = ()
+    work: float = 0.0  # what following its plies to failure took, a mesh left for its work included (`facet_steps.SteppedShell.work`)
 
 
 def answering_shell(part_map: dict) -> str:
@@ -593,22 +595,25 @@ def answering_shell(part_map: dict) -> str:
     return SHELL
 
 
-# A break followed on elements laid along the fibres is stopped once the job's solve has run this long (s): the queue stops a job after
-# 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS) and its answer is then lost, and the mesh in rings needs its own time after this:
-# held to two processors, as the hosted solver has, the slowest part timed (two holes, 200 by 100 mm) took 321 s in rings and 37 s else
-ALONG_STOP_S = 300.0
+# A break followed on elements laid along the fibres is stopped once its solves have taken this much work (`facet_steps.SteppedShell.work`),
+# and the part is solved in rings. By work and not by the clock (ADR-0205 amendment 14): the same part answers on the same mesh however
+# fast the machine is that minute. Of twelve plates an engineer might send, the most any took was 284 (200 by 100 mm, two holes, 22,400
+# elements) and the next 236 (200 by 50 mm of [0]8, a hole of 10 mm), so none lies within a tenth of the limit; the rings of the first took
+# 159 more, and both with the rest of the job end inside `part_job.FOLLOWED_S`
+ALONG_WORK = 330.0
 IN_TURN = "a job that solves the part several times over does not have the time for it"  # why such a job's elements are laid in rings
 
 
-class SlowAlong(Exception):
-    """The solve on elements laid along the fibres ran past its time."""
+class OutOfTime(Exception):
+    """A job's own time ran out while its part was followed to failure: it has no answer, and never another mesh's (ADR-0205 amendment 14)."""
 
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
           plane: bool = True, across: int | None = None, drilling: float | None = None,
-          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None, in_rings: str | None = None) -> Solved:
+          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None, in_rings: str | None = None,
+          most_work: float | None = None, until: float | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -631,7 +636,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     as `part_cases.load_case_setups` makes them, with `setup` the same setup with all its loads (ADR-0169 amendment 13), solves each
     case on the one mesh and answers the governing case whole with every case's row beside it: on our shell each load once and the
     cases summed from them (`part_shell.solve_model_cases`), else each case's setup solved in turn. `in_rings`, why no wall's elements
-    are to lie along its plies' fibres (`build_model`), given by a job that solves the part several times on meshes of one kind."""
+    are to lie along its plies' fibres (`build_model`), given by a job that solves the part several times on meshes of one kind.
+    `most_work`, what following the plies to failure may take on whichever mesh, past which `facet_steps.TooMuchWork` is raised; without
+    it a job's part laid along its fibres is given `ALONG_WORK` and then solved in rings. `until`, the moment (`time.perf_counter`) a
+    job's time runs out: a part still being followed to failure then has no answer, and `OutOfTime` is raised."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -706,20 +714,24 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
 
         return solve_modes(model, stated, part_map, stage, began)
     if stated.analysis == "progressive":  # the answer to the loads, then its plies followed to failure on our shell (ADR-0205)
+        from .facet_steps import TooMuchWork
         from .part_damage import solve_progressive
 
-        if model.along and most_elements is not None:  # a job has its time: past this the part is solved in rings, and it is said
-            def in_time(name: str) -> None:
-                if time.perf_counter() - began > ALONG_STOP_S:
-                    raise SlowAlong
-                stage(name)
+        def in_time(name: str) -> None:
+            if until is not None and time.perf_counter() > until:
+                raise OutOfTime
+            stage(name)
 
-            try:
-                return solve_progressive(model, stated, part_map, in_time, began)
-            except SlowAlong:
+        left = 0.0
+        if model.along and most_elements is not None and most_work is None:  # a job's elements along the fibres have their work: past it
+            try:  # the part is solved in rings, and it is said
+                return solve_progressive(model, stated, part_map, in_time, began, ALONG_WORK)
+            except TooMuchWork as over:
+                left = over.work
                 model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across, along=False)
-                model.not_along = "laid along them the solve would run past the time it has here"
-        return solve_progressive(model, stated, part_map, stage, began)
+                model.not_along = "laid along them the solve would take more work than it is given here"
+        solved = solve_progressive(model, stated, part_map, in_time, began, most_work)
+        return replace(solved, work=solved.work + left) if left else solved
     if stated.analysis == "buckling":  # the answer to the loads and the factors that buckle the part, on our shell (amendment 1)
         from .part_modes import solve_buckling
 
@@ -1679,8 +1691,10 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     for wall_id, rows in fibre_rows.items():
         laid_extra += part_along.lay(gmsh, pieces_of[wall_id], rows, near) - float(walls[wall_id]["area_mm2"]) / size_mm**2
         ringed = {**ringed, "walls": [{**w, "holes": []} if w["id"] == wall_id else w for w in ringed["walls"]]}
+    # a break followed on rows is a grid's, the same at every run by itself
+    steady = setup.analysis == "progressive" and not fibre_rows
     try:
-        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places, least_mm)
+        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places, least_mm, steady)
     except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
         owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
         said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
@@ -1695,11 +1709,14 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             raise
         model.mesh.removeConstraints([])  # the rows' counts, the only constraints set: the walls are meshed at the size alone
         laid = {}
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(ringed, element_size_mm, round_a_hole, finer), places)
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(ringed, element_size_mm, round_a_hole, finer), places, steady=steady)
 
     node_tags, coords, _ = model.mesh.getNodes()
-    index = {int(tag): k for k, tag in enumerate(node_tags)}
     nodes_mm = np.asarray(coords, dtype=float).reshape(-1, 3)
+    if steady:  # numbered by where they lie, and the elements by their nodes, so that ties and sums are taken in one order as well
+        order = _in_order(nodes_mm)
+        node_tags, nodes_mm = np.asarray(node_tags)[order], np.round(nodes_mm[order], 6)  # to a nanometre: no last digit is left to the order the kernel summed in
+    index = {int(tag): k for k, tag in enumerate(node_tags)}
     quads, piece_of = [], []
     for piece in pieces:
         types, _, connectivity = model.mesh.getElements(2, piece)
@@ -1707,6 +1724,10 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             raise PartSolveRefused("The part's surfaces could not be meshed with quadrilaterals only")
         quads.append(np.vectorize(index.__getitem__)(np.asarray(connectivity[0], dtype=np.int64).reshape(-1, 4)))
         piece_of += [piece] * len(quads[-1])
+        if steady:
+            first = quads[-1].argmin(axis=1)[:, None]
+            turned = np.take_along_axis(quads[-1], (first + np.arange(4)) % 4, axis=1)
+            quads[-1] = turned[np.lexsort(turned.T[::-1])]
     quads = np.vstack(quads)
     piece_of = np.asarray(piece_of)
     # Each piece's wall: the face it lies on, measured at a point of the piece near one of its elements' middle.
@@ -1721,6 +1742,8 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         if [int(t) for t in types] != [1]:
             raise PartSolveRefused("The part's edges could not be meshed")
         lines[curve] = np.vectorize(index.__getitem__)(np.asarray(connectivity[0], dtype=np.int64).reshape(-1, 2))
+        if steady:
+            lines[curve] = lines[curve][np.lexsort(lines[curve].T[::-1])]
 
     model.setCurrent("part-as-drawn")
     wall_of_piece = {}
@@ -2291,7 +2314,7 @@ class SurfacesNotMeshed(PartSolveRefused):
 
 
 def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0,
-              places: list[tuple[list[int], float, float]] | None = None, least_mm: float = math.inf) -> bool:
+              places: list[tuple[list[int], float, float]] | None = None, least_mm: float = math.inf, steady: bool = False) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
@@ -2303,7 +2326,8 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     in layers along the hole (`RING_LAYERS`, amendment 6); where no way meshes the layers well, the rings are meshed freely. Answers
     whether the rings were laid in layers. `places` are the curves a setup makes finer, each with its size and length (ADR-0188), each
     held to its size by a field of its own (`_ring_fields`) and counted as `refined_count` counts it. `least_mm`, the shortest elements a
-    surface laid as a grid takes on its own curves, where they are shorter than all of these."""
+    surface laid as a grid takes on its own curves, where they are shorter than all of these. `steady`, the same mesh to the last bit at
+    every run (`_smoothed_in_order`)."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -2312,8 +2336,10 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     rings, places = rings or {}, places or []
     expected = refined_count(area, size_mm, places) + ring_extra
     finest = min([size_mm, least_mm, *rings.values(), *(s for _, s, _ in places)])
-    extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
+    extend, smoothing = option.getNumber("Mesh.MeshSizeExtendFromBoundary"), option.getNumber("Mesh.Smoothing")
     try:
+        if steady:
+            option.setNumber("Mesh.Smoothing", 0)
         for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))
                                                                  for way in MESHINGS]:
             mesh.clear()
@@ -2329,6 +2355,8 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
             try:
                 with _quiet():
                     mesh.generate(2)
+                    if steady:
+                        _smoothed_in_order(mesh)
             except Exception:  # noqa: S112  the kernel cannot mesh the surfaces this way: the next way is tried
                 continue
             finally:
@@ -2346,8 +2374,26 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 return layered
     finally:
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
+        option.setNumber("Mesh.Smoothing", smoothing)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
+
+
+def _in_order(points: np.ndarray) -> np.ndarray:
+    """The order of these points (n, 3), mm, by where they lie: x, then y, then z, each to a millionth of a millimetre."""
+    return np.lexsort(np.round(points, 6).T[::-1])
+
+
+def _smoothed_in_order(mesh) -> None:
+    """The mesh's nodes numbered by where they lie, and then moved to better its elements' shapes. Gmsh numbers them in an order that changes
+    from run to run and smooths them in that order, which left a third of a plate's nodes up to 3 millionths of a metre apart from one run to
+    the next: nothing to a stress, but plies followed to failure crack in another order, and the load they gave way at moved by up to 3 %
+    (ADR-0205 amendment 14)."""
+    tags, points, _ = mesh.getNodes()
+    numbers = np.empty(len(tags), dtype=np.int64)
+    numbers[_in_order(np.asarray(points, dtype=float).reshape(-1, 3))] = np.arange(1, len(tags) + 1)
+    mesh.renumberNodes(tags, numbers)
+    mesh.optimize("Relocate2D", niter=RELOCATED)
 
 
 def _pieces_of(model, pieces: list[int], face_of: dict[int, str], near: float, by_corners: bool = False) -> dict[str, list[int]]:

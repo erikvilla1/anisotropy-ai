@@ -355,6 +355,7 @@ def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp
 @pytest.mark.parametrize("fault, said", [
     (CalculixError("CalculiX not found: set ANISOTROPY_CCX; looked in /srv/jobs/1234/model"), "CalculiX is not installed where this job ran"),
     (RuntimeError("could not open /srv/jobs/1234/input/part.step"), "the solve stopped on a fault of its own (RuntimeError)"),
+    (part_job.OutOfTime(), "ran out of time before the part had broken, so it has no breaking load. Run it again"),
 ])
 def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp_path, monkeypatch, fault, said):
     (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
@@ -367,7 +368,8 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     monkeypatch.setattr(part_job, "settle", stops)
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
-    assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
+    assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"] and not outcome["outputs"]
+    assert outcome["repeatable"] is False  # no such run stands for the next one
 
 
 @pytest.mark.parametrize(("more", "called"), [
@@ -380,8 +382,9 @@ def test_a_job_of_several_solves_keeps_them_on_one_kind_of_mesh(tmp_path, monkey
     file, asked = tmp_path / "request.json", []
     file.write_text(json.dumps({"step": "part.step", "part_map": {}, "setup": {}, **more}), encoding="utf-8")
 
-    def solved(*_args, in_rings=None, **_kwargs):
+    def solved(*_args, in_rings=None, until=None, **_kwargs):
         asked.append(in_rings)
+        assert until is not None  # every solve of a job knows when the job's time runs out
         raise PartSolveRefused("enough")
 
     monkeypatch.setattr(part_job, "solve", solved)

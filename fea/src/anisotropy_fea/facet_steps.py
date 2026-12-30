@@ -41,6 +41,19 @@ COLUMN = 0.25  # a column of G's time over one substitution's, many of them take
 DENSE = 1000.0  # the freedoms at S whose equations take as long as one substitution
 LINKED = 1e-13  # two freedoms, each scaled by its own stiffness, whose stiffness together is under this do not move each other
 AT_ONCE = 64  # columns of G worked out at a time
+# The work of a run, counted and never timed, so that it is the same on every machine (ADR-0205 amendment 14). One unit is about what one
+# processor of the machine the shares were measured on did in a second with nothing beside it, and in 1.4 to 1.7 s with two such runs beside it.
+# Fitted to 13 runs of plates of 3,120 to 22,400 elements, 8 and 16 plies, in rows and in rings: the first solve, for each element; a solve, for each element; a ply read, its strain, stress and next tooth in one element; a substitution, a column of G and a
+# factorisation, for each freedom factored; and the equations at S, for a thousand freedoms there, by their cube
+FIRST, SOLVED, READ, SUBSTITUTED, COLUMN_OF, FACTORED, EQUATIONS = 1.5e-3, 4.5e-6, 0.4e-6, 0.1e-6, 0.12e-6, 50e-6, 0.14
+
+
+class TooMuchWork(Exception):
+    """A run of solves took more work than it was given (`SteppedShell.work`): `work`, what it had taken when it was stopped."""
+
+    def __init__(self, work: float):
+        super().__init__(f"stopped at {work:.4g} units of work")
+        self.work = work
 
 
 class SteppedShell:
@@ -50,6 +63,7 @@ class SteppedShell:
                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None):
         self.held, self.forces, self.pressure, self.ties, self.glued, self.axes = dict(held), forces, pressure, ties, glued, axes
         self.factored = self.iterations = 0  # how often the stiffness was factored, and the corrections in all
+        self.work = 0.0  # what the solves so far took, counted and not timed (`SOLVED`)
         self.spent: list[float] = []  # what each solve since the last factorisation cost, in substitutions, the columns of G left out
         self.K: csr_matrix | None = None
 
@@ -58,7 +72,9 @@ class SteppedShell:
         if self.K is None:
             first = solve_facet(shell, dict(self.held), self.forces, pressure=self.pressure, ties=self.ties, glued=self.glued, axes=self.axes)
             self._keep(shell, first)
+            self.work += FIRST * shell.element_count
             return first
+        self.work += SOLVED * shell.element_count
         everyone = np.arange(shell.element_count)
         now = facet_sections(shell, everyone)
         changed = np.flatnonzero(np.any([(a != b).reshape(len(everyone), -1).any(axis=1) for a, b in zip(now, self.sections)], axis=0))
@@ -185,6 +201,7 @@ class SteppedShell:
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
         self.factored += 1
+        self.work += FACTORED * np.count_nonzero(self.moving)
         self.spent = []
         self.K0 = self.K.data.copy()
         self.changed = np.zeros(self.free.size, dtype=bool)  # the free freedoms whose stiffness changed since, and S, those of them met
@@ -201,6 +218,7 @@ class SteppedShell:
         """G with these freedoms' columns too."""
         before = self.S.size
         self.S = np.r_[self.S, new]
+        self.work += COLUMN_OF * new.size * np.count_nonzero(self.moving)
         G = np.zeros((self.S.size, self.S.size))
         G[:before, :before] = self.G
         for k in range(0, new.size, AT_ONCE):
@@ -236,8 +254,10 @@ class SteppedShell:
         rhs = float(np.linalg.norm(scale * (load - self._times(moved)[free] if moved.any() else load)))
         if rhs == 0.0:
             u[free] = 0.0
+            self.pushes = self._times(u)
             return u
-        r = load - self._times(u)[free]
+        self.pushes = self._times(u)  # K u, kept in step with u: `_solution` reads the reactions from it
+        r = load - self.pushes[free]
         for turn in range(MOST_CORRECTIONS + 1):
             left = scale * r
             if float(np.linalg.norm(left)) <= CLOSE * rhs:
@@ -258,23 +278,27 @@ class SteppedShell:
             if self.S.size:
                 if new.size or turn == 0:
                     D = self._change()
+                    self.work += EQUATIONS * (1e-3 * self.S.size) ** 3
                     dense = lu_factor(np.eye(self.S.size) + self.G @ D, check_finite=False)
                 # the last solve held the equations, so what is left lies at S, but for rounding the next turn takes
                 x = r.copy()
                 x[self.S] -= D @ lu_solve(dense, self.G @ r[self.S], check_finite=False)
+            self.work += SUBSTITUTED * np.count_nonzero(self.moving)
             x = self._substitute(x)
             if not np.isfinite(x).all():
                 break
             moved[:] = 0.0
             moved[free] = x
             u[free] += x
-            r = r - self._times(moved)[free]
+            more = self._times(moved)
+            self.pushes += more
+            r = r - more[free]
             self.iterations += 1
         return None
 
     def _solution(self, shell: FacetShell, u: np.ndarray) -> FacetSolution:
         n, size = shell.node_count, DOFS * shell.node_count
-        residual = self._times(u) - self.load
+        residual = (self.pushes if self.free.size else self._times(u)) - self.load
         reaction = np.zeros(size)
         if self.T is not None:
             reaction[self.kept[self.fixed]] = residual[self.fixed]

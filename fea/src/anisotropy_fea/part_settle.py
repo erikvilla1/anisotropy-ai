@@ -76,6 +76,7 @@ from pathlib import Path
 import numpy as np
 
 from . import facet_shell, hole_study, part_hole_study
+from .facet_steps import TooMuchWork
 from .part_shell import ELEMENT as OUR_ELEMENT
 from .part_standing import NEAR_ELEMENTS, _distance, _singular_places, standing_of
 from .stopwatch import timed
@@ -107,14 +108,12 @@ FACTORS = (("lowest", "lowest_factor", "the lowest buckling factor"), ("reversed
 PULL_CHECK = "ultimate load"  # the check of a pull's largest force (`part_damage.pulled_check`), which the study of its meshes joins
 PULL_QUANTITY = "part pull largest force"  # what a pull's series is in `hole_study.FORMAL_ORDERS`: no order is shown for it yet
 PULL_FINER = 2  # the most meshes finer than the answer's a pull's study solves, where a coarser mesh's elements are too long to soften
-PULL_START_S = 480.0  # a finer mesh of a pull is started only where it is expected to end this long after the job's solve began (s): the
-# queue stops a job after 12 minutes and its answer is then lost (`part_job.MOST_ELEMENTS`)
-PULL_STOP_S = 600.0  # and it is stopped, and left out, once that long has passed all the same
-
-
-class OutOfTime(Exception):
-    """A finer mesh of a pull's study ran past the job's time: it has no load."""
-
+# What the pull's meshes may take together, the answer's own included, counted and not timed (`facet_steps.SteppedShell.work`, ADR-0205
+# amendment 14): a finer mesh is started only where it is expected to end within the first, and any further mesh is stopped, and left
+# out, at the second. So the same part is judged on the same meshes however fast the machine is that minute. Both leave the job's
+# other steps their time inside `part_job.FOLLOWED_S` (one unit is about a second)
+PULL_START_WORK = 430.0
+PULL_STOP_WORK = 500.0
 
 
 def applies(solved: Solved) -> bool:
@@ -165,10 +164,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     estimate is made on, with the check of its displacement (`DISPLACEMENT_CHECK`): the meshes judged (each size, rows, elements, the
     largest displacement and the probes' displacements), each quantity's estimate, whether it settled, whether at the ceiling. `solve_at`
     stands in for `part_solve.solve` (a test's)."""
-    run, since = solve_at or solve, time.perf_counter()
+    run = solve_at or solve
     first = part_hole_study.settle(step_path, part_map, setup, element_size_mm, workdir, ccx, most_elements, on_stage, solve_at=solve_at)
     if pulled(first):  # a part pulled to failure: its largest force on three meshes (ADR-0205 amendment 4)
-        return settle_pull(first, run, step_path, part_map, setup, workdir, ccx, most_elements, on_stage, since)
+        return settle_pull(first, run, step_path, part_map, setup, workdir, ccx, most_elements, on_stage)
     if not applies(first):
         return first
     stage = on_stage or (lambda _: None)
@@ -305,10 +304,9 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 
 def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str, part_map: dict, setup: dict,
                 workdir: Path | str | None, ccx: str | None, most_elements: int | None,
-                on_stage: Callable[[str], None] | None, since: float | None = None) -> Solved:
+                on_stage: Callable[[str], None] | None) -> Solved:
     """A part pulled to failure by a support that moves, solved on the two coarser meshes too, and its largest force judged on three
-    (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's. `since`: when the
-    part's solve began (`time.perf_counter`), what its time is counted from."""
+    (see the module). Returns the finest of the three judged, its check of the ultimate load joined with the study's."""
     from .part_damage import NOT_ENDED, pulled_words
 
     (on_stage or (lambda _: None))(REFINE_STAGE)
@@ -320,14 +318,10 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
                              [float(wall["area_mm2"]) for wall in part_map["walls"]])
     solved: dict[float, Solved] = {sized(size0): first}
     series: list[dict] = []
-    since = began - float(first.answer.get("seconds") or 0.0) if since is None else since
-    untimely: str | None = None  # the finer mesh the job's time did not hold
-    # an answer whose elements could not lie along its fibres, or not in time, is judged on meshes laid as its own is
+    spent = first.work  # by every mesh of the pull so far
+    untimely: str | None = None  # the mesh the work of a job did not hold
+    # an answer whose elements could not lie along its fibres, or not for the work they are given, is judged on meshes laid as its own is
     rings = {} if getattr(first.model, "not_along", None) is None else {"in_rings": first.model.not_along}
-
-    def in_time(_: str) -> None:
-        if time.perf_counter() - since > PULL_STOP_S:
-            raise OutOfTime
 
     def entry(size: float, done: Solved, seconds: float) -> dict:
         found = done.answer["progressive"]
@@ -338,24 +332,26 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
                 "softens": found.get("element_needed_mm") is None and found.get("stopped") not in NOT_ENDED, "spread": found.get("stopped") in NOT_ENDED,
                 "needed_mm": found.get("element_needed_mm")}
 
-    def tried(size: float, stage: Callable[[str], None] | None = None) -> dict | None:
+    def tried(size: float) -> dict | None:
+        nonlocal spent
         size = sized(size)
         started = time.perf_counter()
         try:
-            solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, stage, round_a_hole=round_a_hole,
-                               size_rule=rule, across=rows_at(size, size0, rows0), **rings)
+            solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, None, round_a_hole=round_a_hole,
+                               size_rule=rule, across=rows_at(size, size0, rows0), most_work=PULL_STOP_WORK - spent, **rings)
         except PartSolveRefused:  # a mesh the mesher cannot make, or one past the ceiling: the series does without it
             return None
+        spent += solved[size].work
         return entry(size, solved[size], time.perf_counter() - started) if pulled(solved[size]) else None
 
     # a wall laid along its fibres in rows lower than the size asked takes the same rows at a coarser one: the same mesh, which tells nothing
     laid = getattr(first.model, "along", None) or {}
     alike = any(rows.high < size0 * (1 - 1e-9) for rows in laid.values())
     for step in range(0 if alike else COARSER, 0, -1):  # the coarser meshes, the coarsest first: each a fraction of the answer's cost,
-        try:  # which is most of the job's time where its elements lie along the fibres
-            made = tried(size0 * RATIO**step, in_time if laid else None)
-        except OutOfTime:
-            untimely = "the coarser meshes were left out, since they ran past the time of a job"
+        try:  # which is most of the job's work where its elements lie along the fibres
+            made = tried(size0 * RATIO**step)
+        except TooMuchWork:
+            untimely = "the coarser meshes were left out, since they took more work than a job is given"
             break
         if made is not None:
             series.append(made)
@@ -372,16 +368,17 @@ def settle_pull(first: Solved, run: Callable[..., Solved], step_path: Path | str
         size = size / RATIO
         if expected_elements(part_map, size, round_a_hole) + narrow_elements(part_map, size, rows_at(size, size0, rows0)) > most:
             break
-        # its time as the last mesh's grew over the one before, never less than its elements grow
-        last, before = series[-1]["seconds"], series[-2]["seconds"] if len(series) > 1 else 0.0
+        # its work as the last mesh's grew over the one before, never less than its elements grow
+        last = solved[series[-1]["size_mm"]].work
+        before = solved[series[-2]["size_mm"]].work if len(series) > 1 else 0.0
         grows = max(RATIO**2, last / before) if before > 0 else RATIO**4
-        if time.perf_counter() - since + last * grows > PULL_START_S:
-            untimely = f"a finer mesh of {size:.3g} mm was not started, since the time of a job would not have held it"
+        if spent + last * grows > PULL_START_WORK:
+            untimely = f"a finer mesh of {size:.3g} mm was not started, since it would take more work than a job is given"
             break
         try:
-            made = tried(size, in_time)
-        except OutOfTime:
-            untimely = f"a finer mesh of {size:.3g} mm was stopped, since it ran past the time of a job, and has no load"
+            made = tried(size)
+        except TooMuchWork:
+            untimely = f"a finer mesh of {size:.3g} mm was stopped, since it took more work than a job is given, and has no load"
             break
         if made is None:
             break
@@ -430,7 +427,7 @@ def pull_study(chosen: list[dict], found: dict, series: list[dict], progressive:
     not, where the fibres first break if that is a point whose stress has no value in the model. `own`: the finest judged is the mesh
     the part was first solved on. Where the break starts at one place every mesh may read high alike (`part_damage.ONE_PLACE_HIGH`,
     ADR-0205 amendment 10), so meshes that agree settle nothing there and the change between them is not given as the error left.
-    `untimely`: the finer mesh the job's time did not hold, in words."""
+    `untimely`: the mesh the work of a job did not hold, in words."""
     one_place = bool(progressive.get("break_starts_at_one_place"))
     settled = bool(found["settled"]) and len(chosen) == 3 and not one_place
     at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)

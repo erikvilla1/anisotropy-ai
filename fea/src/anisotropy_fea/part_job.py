@@ -71,7 +71,7 @@ from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, rows_at, settle
 from .part_shell import OWN_FAULT, SOLVER, THIS_RUNS_OWN, second_solver_check, twin_not_run
 from .part_size_study import solve_study
-from .part_solve import HOLE_CHECK, IN_TURN, MESH_CHECK, PartSolveRefused, Solved, solve
+from .part_solve import HOLE_CHECK, IN_TURN, MESH_CHECK, OutOfTime, PartSolveRefused, Solved, solve
 from .part_standing import standing_of
 from .stopwatch import pieces, reset, timed
 from .wing_shape import ShapeError
@@ -95,6 +95,11 @@ EARLY_KEY = "part_result_early"  # the key the progress lists the answer under w
 # 25,600. The memory runs out long before the time. 30,000 of 8 plies come to about 5.4 GiB, leaving 2.6 GiB; 35,000 would leave 1.6,
 # and less once the API's process is counted. A first choice, to be revised from the hosted jobs' peak memory (jobs.peak_memory_bytes).
 MOST_ELEMENTS = 30_000
+# A part followed to failure is stopped for good once its job has run this long (s): the queue stops a job after 12 minutes and its answer is
+# then lost, and what comes after the solve needs its own time. A safety stop, for a machine far slower than the work limits were set on
+# (`part_solve.ALONG_WORK`, `part_settle.PULL_STOP_WORK`): it gives no load, never another one (ADR-0205 amendment 14)
+FOLLOWED_S = 640.0
+OUT_OF_TIME = "The solve ran out of time before the part had broken, so it has no breaking load. Run it again"
 
 
 def read_request(path: Path) -> tuple[Path, dict, dict, object]:
@@ -238,10 +243,10 @@ def solve_again(step: Path, part_map: dict, setup: dict, solved: Solved, most: i
     return again
 
 
-def in_turn(*args, **kwargs) -> Solved:
+def in_turn(*args, until: float | None = None, **kwargs) -> Solved:
     """One of the solves of a job that solves the part several times over: every one on elements in rings (`part_solve.IN_TURN`), so that
     each has its time and they are compared on one kind of mesh."""
-    return settle(*args, solve_at=partial(solve, in_rings=IN_TURN), **kwargs)
+    return settle(*args, solve_at=partial(solve, in_rings=IN_TURN, until=until), **kwargs)
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -262,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this, fewer past 8 plies (default {MOST_ELEMENTS:,})")
     args = parser.parse_args(argv)
     began = time.monotonic()
+    until = time.perf_counter() + FOLLOWED_S
     reset()  # the pieces timed are this job's alone
     done: list[str] = []
     timings: dict[str, float] = {}
@@ -297,21 +303,24 @@ def main(argv: list[str] | None = None) -> int:
         if has_load_cases(setup):  # each case its own setup (ADR-0169 amendment 13); the governing one's setup from here on
             if study_asked(args.request):
                 raise PartSolveRefused("A request asks for a mesh study of a setup with load cases: study one case's setup")
-            solved, setup, load_cases = solve_load_cases(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+            solved, setup, load_cases = solve_load_cases(step, part_map, setup, size, most_elements=args.most, on_stage=progress, solve_at=partial(solve, until=until))
         elif isinstance(swept, dict) and swept.get("what") == "size":  # the part drawn and solved at each size listed (ADR-0224): the
             # sample answered is the lightest that passes, and the second solver, the standing and the files are that sample's
             solved, own, size_study, sample_fields = solve_study(step, part_map, setup, swept, size, most_elements=args.most,
-                                                                on_stage=progress, out=args.out, solve_at=in_turn)
+                                                                on_stage=progress, out=args.out, solve_at=partial(in_turn, until=until))
             step, part_map, setup = own["step"], own["part_map"], own["setup"]
             asked = setup
         elif swept is not None:
-            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress, solve_at=in_turn)
+            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress,
+                                        solve_at=partial(in_turn, until=until))
             asked = case_setup(setup, cases, cases["values"][0])  # the answer is the first case's
         elif study_asked(args.request):
             solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress,
-                                  solve_at=partial(solve, in_rings=IN_TURN))
+                                  solve_at=partial(solve, in_rings=IN_TURN, until=until))
         else:
-            solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+            solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress, solve_at=partial(solve, until=until))
+    except OutOfTime:  # no load of another mesh in its place (ADR-0205 amendment 14)
+        return end("stopped", OUT_OF_TIME)
     except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
         return end("refused", str(error))
     except CalculixError as error:  # `solver_refusal` keeps only a solver that is not there as this error

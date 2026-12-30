@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import numpy as np
 from scipy.sparse.linalg import splu
+from threadpoolctl import threadpool_limits
 
 SWITCH = "ANISOTROPY_FACTOR"
 REPAIR_SWITCH = "ANISOTROPY_REPAIR_FACTOR"
@@ -90,6 +93,17 @@ class CholeskyFactor:
     @property
     def pivots(self):
         return np.asarray(self.factor.L.diagonal(), dtype=float) ** 2
+
+
+@contextmanager
+def one_processor() -> Iterator[None]:
+    """The block's matrix arithmetic on one processor. A run of hundreds of solves substitutes with small dense blocks, and SciPy's and
+    CHOLMOD's own copies of OpenBLAS, each with a thread for every processor, wait on one another there: a substitution for 43,785 freedoms took
+    110 ms on two processors and 15 ms on one. And the sums are then taken in one order whatever the machine's processors, so a run's
+    rounding, which decides ties between mirrored elements, does not move with them (ADR-0205 amendment 14)."""
+    cholmod_module()  # its library is held to one only once it is loaded
+    with threadpool_limits(limits=1, user_api="blas"):
+        yield
 
 
 def factor(K, repairs: bool = False):
