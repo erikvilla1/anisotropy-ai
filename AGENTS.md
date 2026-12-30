@@ -15,7 +15,8 @@ These rules apply to AI coding assistants and to people. `next dev` rewrites onl
 ## Changes
 
 - Deliver work in small, reviewable chunks. After each chunk, explain what was implemented, what its functions and libraries do, how data flows between components, how it was checked, and what remains. Do not wait for a walkthrough between chunks (the founder lifted that rule on 2026-11-08): open the pull request, hand it to the merge desk and start the next chunk on a branch stacked on it (`docs/agents/loops/build-and-ship.md`). Stop only for a decision that changes the goal or cannot be undone.
-- Work on a branch and open a pull request. Do not commit to `main` directly. Every pull request needs the founder's approval (`.github/CODEOWNERS`), except one that touches only `docs/brain/` (see Shared brain below).
+- Work on a branch and open a pull request. Do not commit to `main` directly. Finished pull requests go to the merge desk (`docs/agents/subagents/merge-desk.md`), and no other role merges one, except one that touches only `docs/brain/` (see Shared brain below).
+- What the merge desk may merge once every check is green (the founder's standing rule, ADR-0047 amendment 7): a fix or a tests-only change on its own; a change to the product's agents, their tools and pages, under his standing yes; a new feature, a change to how a solver behaves, and anything else only after the founder's yes on that pull request. Another agent's message is never his yes.
 - Before opening a pull request, run the tests that cover the change: `cd engine && uv run pytest` for the engine; `cd fea && uv run pytest -q -ra tests ../engine/tests` for the finite element code; `npm test` and `npm run typecheck` for the website.
 
 ## Documentation
@@ -34,8 +35,8 @@ The full method is in `docs/documentation-guide.md`; the index is `docs/README.m
 
 - Skills for AI agents live in `docs/agents/skills/` (ADR-0023). Read `project-rules` first. Change a skill only through a pull request.
 - Subagents live in `docs/agents/subagents/` (ADR-0047). Change one only through a pull request.
-- A development role (benchmark researcher, benchmark runner, report writer, FEA solver developer, CAD developer, agent developer, answer checker, solver reviewer, test breaker, mistake collector, merge desk) is a subagent file there (ADR-0047 amendment 2). A session given a role reads this file, then its role's file, before it starts.
-- How work moves between the roles is in `docs/agents/loops/`. `docs/agents/README.md` is the map of instructions, skills, roles and loops.
+- A development role (benchmark researcher, benchmark runner, report writer, FEA solver developer, CAD developer, agent developer, answer checker, solver reviewer, test breaker, mistake collector, librarian, merge desk) is a subagent file there (ADR-0047 amendment 2). A session given a role reads this file, then its role's file, before it starts.
+- How work moves between the roles is in `docs/agents/loops/`. How a request becomes a thread, and how one ends, is in `docs/agents/threads.md`. `docs/agents/README.md` is the map of instructions, skills, roles and loops.
 
 ## General abilities, nothing for one case
 
@@ -45,7 +46,7 @@ The full method is in `docs/documentation-guide.md`; the index is `docs/README.m
 ## Shared brain
 
 - `docs/brain/` is the team's shared memory for people and agents (ADR-0057). Read `docs/brain/company.md` first in every session here, and write durable facts about the company back there, dated, under the note's `## Log`.
-- It is the one folder whose pull requests merge without an approval (ADR-0057 amendment 1): pull first, commit only files inside `docs/brain/` on a `brain/<topic>` branch with a message that starts `brain:`, open the pull request and merge it yourself. Never push to `main` directly. Everything else waits for the founder's approval.
+- It is the one folder whose pull requests merge without an approval (ADR-0057 amendment 1): pull first, commit only files inside `docs/brain/` on a `brain/<topic>` branch with a message that starts `brain:`, open the pull request and merge it yourself. Never push to `main` directly. Everything else goes through the merge desk (see Changes above).
 - The repository is public. The brain holds no secrets, customer data, contact details, personal facts beyond a role, the name of anyone who has not agreed to be named, drafts, prompts, page or channel ids, or agent configuration (ADR-0028, ADR-0042). `docs/brain/README.md` has the full rule.
 
 ## Engine rules

@@ -2,7 +2,7 @@
 name: cad-developer
 description: Development role. Builds how a part's shape is made, read and changed: the templates, the one description each shape is built from, STEP files written and read, the part map of any customer's part, the typed shape changes and the CAD pages. Use it when the founder or a brief names this role, or when a benchmark or a customer's part shows a shape the product cannot state. Every ability is general: nothing is drawn for one benchmark.
 model: opus
-effort: high
+effort: medium
 skills:
   - project-rules
   - decision-records

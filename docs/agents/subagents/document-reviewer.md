@@ -3,6 +3,7 @@ name: document-reviewer
 description: Peer reviewer for a document this repository generates, today the coupon package PDF in .local/fea/<coupon>/documents/<date>_<coupon>/. Reads the PDF the team receives and returns a ranked list of findings by page and section, each with where the fix goes. Read-only. It never edits a file and never computes a number. Use it when the founder asks for a review of a package or names this agent. Not for code.
 tools: Read, Grep, Glob
 model: opus
+effort: medium
 skills:
   - project-rules
   - workspace-layout
