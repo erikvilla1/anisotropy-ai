@@ -216,6 +216,40 @@ class Reading:
         return Stack(tuple(angles), False, (), of if any(of) else ())
 
 
+# ----------------------------------------------------------------------------------------------- what the form did not take
+
+# a number of a message: not one glued to a letter, which is part of a name (IM7, T300), and not a digit of another number
+_WRITTEN = re.compile(r"(?<![\w.,/])[+-]?(?:\d+\s*/\s*\d+(?![\d/])|\d+(?:,\d+)*(?:\.\d+)?(?:e[+-]?\d+)?|\.\d+)(?![\d])", re.I)
+_UNIT_AFTER = re.compile(r"\s*-?\s*([A-Za-zµμ°%\"″']+(?:\s*[/*·^-]\s*[A-Za-z°\"0-9²³]+){0,2})")
+
+
+def _places(statement: str, quote: str) -> list[tuple[int, int]]:
+    """Where a statement writes a quote, whatever white space stands between its words."""
+    parts = [re.escape(part) for part in quote.split()]
+    return [found.span() for found in re.finditer(r"\s+".join(parts), statement, re.I)] if parts else []
+
+
+def left_over(statement: str, taken: list[tuple[str, str]], quotes: list[str]) -> list[str]:
+    """The numbers a statement writes that the form did not take, each with the words around it. `taken` is every value the form holds with
+    its unit; `quotes` the words that are held whole: a name, a layup, what is said to be put aside. A number that repeats a value taken is
+    that value said again, unless its own unit measures something else. Only numbers are looked for: words with none are never called unused."""
+    whole = [span for quote in quotes for span in _places(statement, quote)]
+    values = [(value, unit(name) if name.strip() else None) for text, name in taken if (value := number(text)) is not None]
+    found = []
+    for token in _WRITTEN.finditer(statement):
+        start, end = token.span()
+        if any(a <= start and end <= b for a, b in whole) or re.match(r"[A-Za-z]", statement[end:end + 1]) and unit(re.match(r"[A-Za-z]+", statement[end:]).group()) is None:
+            continue
+        value = number(token.group())
+        after = _UNIT_AFTER.match(statement, end)
+        own = None if after is None else unit(after.group(1)) or unit(re.split(r"[\s-]", after.group(1))[0])
+        if value is None or any(abs(value) == abs(held) and (own is None or known is None or own.measures == known.measures) for held, known in values):
+            continue
+        around = re.compile(r"(?:\S+\s+){0,3}\S*$"), re.compile(r"\S*(?:\s+\S+){0,3}")
+        found.append(" ".join(f"{around[0].search(statement[:start]).group()}{token.group()}{around[1].match(statement[end:]).group()}".split()))
+    return list(dict.fromkeys(found))
+
+
 # ----------------------------------------------------------------------------------------------- the library
 
 def _row_ply(row: dict[str, Any]) -> Decimal:

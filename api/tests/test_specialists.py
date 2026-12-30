@@ -209,7 +209,7 @@ OWNERS = {
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": ["study"],
-            "reader": ["statement"], "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
+            "reader": ["repair", "statement"], "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
 
 
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():
