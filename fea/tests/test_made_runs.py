@@ -1,0 +1,122 @@
+"""Runs of our library parts made in number (ADR-0252): a run is written down from its number alone, held and loaded by where its part's
+edges lie, solved on two meshes, and keeps a value only where it is the part's and not the mesh's."""
+
+import json
+
+import numpy as np
+import pytest
+
+from anisotropy_fea import made_runs as m
+from anisotropy_fea.mesher import gmsh_available
+
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None, reason="Gmsh is not available: from fea/ run `uv sync --extra mesh`")
+
+
+def flat(length=200.0, width=50.0, holes=(), meets=()):
+    """A map of one flat rectangle along x, as the part reader states it."""
+    edges = [("E1", length, [length / 2, 0, 0]), ("E2", width, [length, width / 2, 0]), ("E3", length, [length / 2, width, 0]), ("E4", width, [0, width / 2, 0])]
+    wall = {"id": "W1", "shape": {"is": "flat"}, "normal": [0.0, 0.0, 1.0], "size_mm": [length, width], "area_mm2": length * width, "centre_mm": [length / 2, width / 2, 0],
+            "edges": [{"id": i, "length_mm": n, "centre_mm": c, "meets": ["W2"] if i in meets else []} for i, n, c in edges],
+            "holes": [{"id": f"H{k}", "is": kind, "centre_mm": [x, width / 2, 0], **({"diameter_mm": 6.0} if kind == "round" else {"size_mm": [9.0, 6.0]})}
+                      for k, (x, kind) in enumerate(holes, start=1)]}
+    return {"walls": [wall], "bodies": [{"box_mm": [[0.0, 0.0, 0.0], [length, width, 0.0]]}]}
+
+
+def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None):
+    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension"}
+
+
+def test_a_run_is_written_down_from_its_seed_and_number_alone():
+    assert m.plan(7, 40) == m.plan(7, 40)
+    assert m.plan(7, 40)["sizes"] != m.plan(8, 40)["sizes"]
+    assert m.plan(7, 3)["changed"] == {}  # the first run of each design keeps the library's sizes
+    assert {m.plan(7, n)["design"] for n in range(len(m.PARTS))} == set(m.PARTS)
+
+
+def test_every_planned_layup_reads_the_same_from_either_side_and_its_sizes_stay_in_range():
+    for number in range(13, 65):
+        planned = m.plan(3, number)
+        angles = [p["angle_degrees"] for p in planned["plies"]]
+        assert angles == angles[::-1] and 8 <= len(angles) <= 24
+        own = {s["name"]: s["value"] for s in m.design(planned["design"])["sizes"]}
+        for name, value in planned["changed"].items():
+            assert m.SIZE_RANGE[0] - 0.01 <= value / own[name] <= m.SIZE_RANGE[1] + 0.01
+
+
+def test_a_part_is_straight_only_where_a_pull_stretches_it_evenly():
+    assert m.straight(flat())
+    assert not m.straight(flat(holes=[(50, "round")]))
+    notched = flat()
+    notched["walls"][0]["area_mm2"] *= 0.9
+    assert not m.straight(notched)
+
+
+def test_a_part_is_offered_only_the_ways_it_can_take():
+    assert m.ways_for(flat()) == ["pulled", "bent by its end", "pressed"]
+    assert "held at its holes" in m.ways_for(flat(holes=[(50, "round"), (150, "round")]))
+    assert "held at its holes" not in m.ways_for(flat(holes=[(50, "round"), (150, "other")]))
+    pointed = flat()
+    pointed["walls"][0]["edges"][1]["length_mm"] = 1.0  # a side that all but comes to a point is no end to pull
+    assert m.ways_for(pointed) == ["pressed"]
+
+
+def test_a_pulled_part_is_free_to_narrow_at_both_ends():
+    import random
+
+    supports, loads, _ = m.pulled(flat(), random.Random(1))
+    held = {(item["edge"], freedom) for s in supports for item in s["on"] for freedom in s["freedoms"]}
+    assert ("E4", "x") in held and ("E4", "y") not in held and ("E2", "y") not in held
+    assert loads[0]["on"] == [{"wall": "W1", "edge": "E2"}] and loads[0]["force_N"][0] > 0 and loads[0]["force_N"][1:] == [0.0, 0.0]
+
+
+def test_a_strength_is_kept_only_where_it_is_known_on_both_meshes_and_does_not_move():
+    kept = m.strength(mesh(ratio=4.0), mesh(ratio=4.05))
+    assert kept["strength_ratio"] == 4.05 and kept["strength_known_by"] == "solver" and kept["strength_why"] is None
+    moved = m.strength(mesh(ratio=4.0), mesh(ratio=3.8))
+    assert moved["strength_ratio"] is None and moved["strength_known_by"] is None and "between the two meshes" in moved["strength_why"]
+    unknown = m.strength(mesh(), mesh(known=False, why="it lies at an end of support S1's edges"))
+    assert unknown["strength_ratio"] is None and unknown["failure_mode"] is None and unknown["strength_why"].startswith("it lies at")
+    level = m.strength(mesh(known=False, even=True), mesh(known=False, even=True))
+    assert level["strength_ratio"] == 4.0 and level["strength_known_by"] == "even stress"
+    one_only = m.strength(mesh(known=False, even=True), mesh(known=False, even=False, why="a peak"))
+    assert one_only["strength_ratio"] is None and one_only["strength_why"] == "a peak"
+    assert m.strength(mesh(ratio=None, known=None), mesh(ratio=None, known=None))["strength_why"] == "the solver read no strength ratio"
+
+
+def test_stress_is_even_only_where_nothing_singular_lowers_the_ratio():
+    assert m.even(4.0, 4.03) and not m.even(4.0, 4.05) and not m.even(4.0, None) and not m.even(None, 4.0)
+
+
+def test_a_run_keeps_the_same_id_and_another_request_has_another():
+    record = {"schema": m.SCHEMA, "seed": 1, "number": 2, "design": "c-channel", "sizes": {}, "plies": [], "way": "pulled", "setup": {}, "solver": {}, "commit": "a"}
+    assert m.digest(record) == m.digest({**record, "movement_mm": 3.0, "seconds": 9})
+    assert m.digest(record) != m.digest({**record, "way": "pressed"})
+
+
+@needs_gmsh
+def test_a_pulled_straight_part_answers_as_laminate_theory_does():
+    record = m.make(1, 12)  # the library's Z stiffener
+    assert record["state"] == "solved" and record["straight_pull"] and record["settled"] and record["strength_known_by"] == "even stress"
+    assert record["along_load_mm"] == pytest.approx(record["by_hand"]["along_load_mm"], rel=1e-3)
+    assert record["strength_ratio"] == pytest.approx(record["by_hand"]["strength_ratio"], rel=1e-3)
+    assert [p["is"] for p in record["loaded_at"]] == ["edge"] * 3 and all(len(p["centre_mm"]) == 3 for p in record["held_at"])
+    json.dumps(record)
+
+
+@needs_gmsh
+def test_a_part_the_drawer_refuses_is_a_refused_run_with_its_reason(monkeypatch):
+    planned = m.plan(1, 7)  # the plate with holes, its holes made to meet
+    monkeypatch.setattr(m, "plan", lambda seed, number: {**planned, "sizes": {**planned["sizes"], "hole_pitch_mm": 30.0}})
+    record = m.make(1, 7)
+    assert record["state"] == "refused" and record["why_not"] and record["movement_mm"] is None and record["meshes"] == []
+
+
+def test_the_reach_of_a_singular_place_is_the_solvers(monkeypatch):
+    from types import SimpleNamespace
+
+    from anisotropy_fea import part_solve
+
+    monkeypatch.setattr(part_solve, "singular_places", lambda *_: (np.array([[0.0, 0.0, 0.0]]), ["a held end"]))
+    points = SimpleNamespace(ratio=np.array([1.0, 2.0, np.inf]), place=np.array([[0.001, 0, 0], [0.010, 0, 0], [0.02, 0, 0]]))
+    solved = SimpleNamespace(points=points, edges=None, model=SimpleNamespace(element_size_mm=2.0), setup=None)
+    assert m.lowest_ratios(solved, {}) == (1.0, 2.0)
