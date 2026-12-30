@@ -35,7 +35,7 @@ export function PartPlanCard({ flow, again, earlier = false, clicks = [], onFlow
   again: "last" | "later" | null;
   /** another run of the damage has followed this plan's */
   earlier?: boolean;
-  /** the places clicked for its sentence (ADR-0253) */
+  /** the places clicked for its sentence (ADR-0255) */
   clicks?: readonly ClickedPlace[];
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;

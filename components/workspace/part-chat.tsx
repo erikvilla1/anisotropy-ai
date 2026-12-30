@@ -34,7 +34,7 @@ import { answerWith, NO_CLICKS, type AskClicks, type ClickedPlace } from "@/lib/
 import { answersLater, ownRequest, type OpenQuestion } from "@/lib/own-request";
 import { useEarlyWords } from "@/components/use-early-words";
 
-/** The places clicked for a sentence (ADR-0253): the ones sent with it, and the ones the words before its own had. */
+/** The places clicked for a sentence (ADR-0255): the ones sent with it, and the ones the words before its own had. */
 type EntryClicks = { sent: AskClicks; before: AskClicks };
 type Entry =
   /** said before the part was opened again (ADR-0235), in the words it had */
@@ -157,7 +157,7 @@ export function PartChat() {
     const picks = clicksOf.current.get(request.id) ?? [];
     return { ...held(), ...(model ? { project: model } : {}), ...(picks.length ? picksWith(picks) : {}) };
   };
-  /** the places clicked, as they go with a call that carries the part (ADR-0253) */
+  /** the places clicked, as they go with a call that carries the part (ADR-0255) */
   const picksWith = (picks: readonly ClickedPlace[]) => (live.current.map ? { picks } : {});
   const clicksOf = useRef(new Map<string, ClickedPlace[]>()); // the places clicked for each request's sentence, by the request's id
   const talk = useKeptTalk<Entry>("part", entries, setEntries, { nextId, restore: (e) => (goesOn(e) ? e : null), words: (e) => !goesOn(e),
@@ -234,7 +234,7 @@ export function PartChat() {
     setClicks([]); // the tags go with the message
     const back = asking === null ? undefined : [...entries].reverse().find((e) => questionOf(e)?.ask === asking);
     if (asking === null) { void planFor(message, message, { sent: { picks: mine, since: 0 }, before: NO_CLICKS }, mine); return; }
-    // the clicks of the sentence it answers go on with it, or give way to these where the question was which place was meant (ADR-0253)
+    // the clicks of the sentence it answers go on with it, or give way to these where the question was which place was meant (ADR-0255)
     const had = (back?.role === "plan" || back?.role === "request") && back.clicks ? back.clicks : { sent: NO_CLICKS, before: NO_CLICKS };
     const { ask, picks, since } = answerWith({ ask: asking, question: back ? questionOf(back)!.question : "", ...had }, message, mine);
     const before = since < asking.replace(/[.\s]+$/, "").length ? had.before : { picks: had.sent.picks, since };

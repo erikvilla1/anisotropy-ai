@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { pageErrors } from "./page-errors";
 
-// The places clicked on a part's model go with the message (ADR-0253): each a tag in the message box, Shift and click adding more; sent
+// The places clicked on a part's model go with the message (ADR-0255): each a tag in the message box, Shift and click adding more; sent
 // with the message in the order clicked, with the size and the position the map gives; the plan's place lit from its card before anything
 // runs; and a question back keeping the places its sentence had. The API is played: a plate with two holes, and plans in its shape.
 test.describe.configure({ mode: "parallel" });

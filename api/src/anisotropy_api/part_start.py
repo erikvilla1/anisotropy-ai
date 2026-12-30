@@ -645,7 +645,7 @@ RESIZE_ARGS = ("name", "value", "unit", "how")
 def resize_view(sentence: str, part: dict[str, Any], refused: dict[str, Any] | None = None, clicked: part_clicks.Sizes | None = None) -> dict[str, Any]:
     """What the model is shown to change a size: the sentence, the part as the design it is (`shown_designs`' entry, its sizes as the
     part has them), the one step and its rule. With `refused`, the steps it gave before and why they were refused. With `clicked`, the
-    places the engineer clicked, a hole with the sizes that draw it (ADR-0253)."""
+    places the engineer clicked, a hole with the sizes that draw it (ADR-0255)."""
     view: dict[str, Any] = {"statement": sentence, "part": part, "tools": {RESIZE_TOOL: TOOL_WORDS[RESIZE_TOOL]}, "part_rule": RESIZE_RULE}
     if clicked is not None and clicked.clicks:
         view["clicked"] = clicked.view()
@@ -807,7 +807,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     if not changed:
         out.reasons.append(no_step_reason(out.unread))
         return out
-    if clicked is not None and clicked.clicks:  # a size changed for a place clicked is one that draws that place (ADR-0253)
+    if clicked is not None and clicked.clicks:  # a size changed for a place clicked is one that draws that place (ADR-0255)
         reasons, asked = clicked.judge({name: quote for name, (_, quote) in changed.items()}, sentence)
         if reasons:
             out.reasons += reasons

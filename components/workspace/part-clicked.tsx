@@ -6,7 +6,7 @@ import { idList } from "@/lib/part-pick";
 import type { Plan } from "@/lib/studio-api";
 import { usePart } from "./part-context";
 
-/** The places clicked for the message, as tags in the message box (ADR-0253), numbered when there are several since the words that point
+/** The places clicked for the message, as tags in the message box (ADR-0255), numbered when there are several since the words that point
  * take them in that order. */
 export function ClickTags({ clicks, onRemove }: { clicks: readonly ClickedPlace[]; onRemove?: (place: ClickedPlace) => void }) {
   if (!clicks.length) return null;
@@ -25,7 +25,7 @@ export function ClickTags({ clicks, onRemove }: { clicks: readonly ClickedPlace[
   );
 }
 
-/** Where a waiting plan's steps go, on its card, as the model lights them now (ADR-0253), and any clicked place it does nothing at. */
+/** Where a waiting plan's steps go, on its card, as the model lights them now (ADR-0255), and any clicked place it does nothing at. */
 export function PlanPlaces({ plan, clicks }: { plan: Plan; clicks: readonly ClickedPlace[] }) {
   const { map } = usePart();
   if (!map) return null;

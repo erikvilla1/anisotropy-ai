@@ -1,4 +1,4 @@
-"""The places an engineer clicked on a part, held to the part and to the plan (ADR-0253).
+"""The places an engineer clicked on a part, held to the part and to the plan (ADR-0255).
 
 The page sends each place clicked on the model with the message: a wall, or an edge, a hole or a corner of one, by its number in the
 part map and by its size and position (`PartPick`). Three things are done with them here, all by code:

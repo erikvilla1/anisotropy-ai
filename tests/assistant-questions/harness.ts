@@ -240,7 +240,7 @@ export type Question = {
   /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
    * the last damaged part it worked and sends them with a sentence (ADR-0237). */
   damaged?: true;
-  /** On page "part": the places clicked for the sentence, in the order clicked (ADR-0253), each as the model names it: "W1 E2", "W1 H1", a
+  /** On page "part": the places clicked for the sentence, in the order clicked (ADR-0255), each as the model names it: "W1 E2", "W1 H1", a
    * corner "W1 E1/E2", a face "W3", or a face where the pointer was, "W1 @ 100,40,3". They go with it as `lib/part-clicks.ts` sends them. */
   clicked?: string[];
   /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
@@ -1048,7 +1048,7 @@ const inThePlan = (part: ProposalAnswer["unread"][number]) => part.reason === "f
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
- * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237, and the places clicked, ADR-0253), or on the repair the page holds
+ * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237, and the places clicked, ADR-0255), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
 export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "bolted-plans" | "scarf-plans";
   body: Record<string, unknown> };

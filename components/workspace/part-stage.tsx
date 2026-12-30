@@ -192,7 +192,7 @@ export function PartStage() {
   // a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13), and where on the screen it was pointed at or clicked
   const [pointed, setPointed] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
   const [picked, setPicked] = useState<{ pick: PartPick; at: { x: number; y: number } | null } | null>(null);
-  // the places clicked for the next message, tagged in the message box, and where a plan waiting for approval goes (ADR-0253)
+  // the places clicked for the next message, tagged in the message box, and where a plan waiting for approval goes (ADR-0255)
   const clicked = useMemo(() => clicks.map(pickOf), [clicks]);
   const tagged = clicks.length > 0;
   useEffect(() => { if (!tagged) setPicked(null); }, [tagged]); // sent or taken off, a place is lit no more: only the plan's is
@@ -272,7 +272,7 @@ export function PartStage() {
   const apart = damageApart ? apartWords(damageApart, map) : null;
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
-  // what is pointed at is named beside the pointer; what is clicked, in the corner, so the next place can be clicked beside it (ADR-0253)
+  // what is pointed at is named beside the pointer; what is clicked, in the corner, so the next place can be clicked beside it (ADR-0255)
   // a readout beside the pointer takes no click: the part under it does
   const place: CSSProperties = picked ? { right: 12, top: 12 } : { pointerEvents: "none", ...(shownWall?.at && box ? (() => {
     const at = shownWall.at!, x = at.x - box.left, y = at.y - box.top;

@@ -1,5 +1,5 @@
 /**
- * The places clicked on a part's model for a message (ADR-0253): each pick as it goes with the message (its kind, wall, number, size and
+ * The places clicked on a part's model for a message (ADR-0255): each pick as it goes with the message (its kind, wall, number, size and
  * position, as the part map writes them, and where the pointer was), the tags in the message box, which clicks an answer carries on, and
  * the places a plan would use, so the model lights them before anything runs. The server finds each place again by its size and
  * position and holds the plan to it (`api/src/anisotropy_api/part_clicks.py`). Pure, so `tests/part-clicks.test.ts` holds it; nothing

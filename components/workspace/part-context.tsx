@@ -64,7 +64,7 @@ export type PartState = {
   kept_as: string | null;
   /** the kept model and its file deleted, and the page emptied; the words of a delete that did not go through */
   forget(): Promise<string | null>;
-  /** the places clicked for the next message, in the order clicked (ADR-0253); a new part has none */
+  /** the places clicked for the next message, in the order clicked (ADR-0255); a new part has none */
   clicks: readonly ClickedPlace[];
   setClicks: Dispatch<SetStateAction<readonly ClickedPlace[]>>;
   /** what the last approved plan touched, lit on the model */

@@ -2904,7 +2904,7 @@ class StepReport(Contract):
 
 
 class PartPick(Contract):
-    """One place clicked on the model of a part (ADR-0253): a wall, or an edge, a hole or a corner of one, with its `id` in the part map
+    """One place clicked on the model of a part (ADR-0255): a wall, or an edge, a hole or a corner of one, with its `id` in the part map
     (a corner's is its two edges, `E1/E2`), its size as the map writes it (an edge's length, a round hole's diameter or a cutout's larger
     size, a wall's area in mm2, a corner's angle in degrees), its position (`centre_mm`), and where the pointer was (`at_mm`). A number
     alone is never taken: the place is matched by its size and position too (`part_clicks.found`)."""
@@ -2925,7 +2925,7 @@ class PartPick(Contract):
         return self
 
 
-# the places clicked for a message, in the order clicked (ADR-0253); null from a page that sends none
+# the places clicked for a message, in the order clicked (ADR-0255); null from a page that sends none
 PartPicks = Annotated[list[PartPick], Field(max_length=60)] | None  # a message's 12 at most, with those of the messages it answers
 
 

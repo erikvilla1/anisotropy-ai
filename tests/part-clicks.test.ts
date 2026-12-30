@@ -1,4 +1,4 @@
-/** The places clicked on a part for a message (ADR-0253, `lib/part-clicks.ts`), on the maps the API's planner is tested on. */
+/** The places clicked on a part for a message (ADR-0255, `lib/part-clicks.ts`), on the maps the API's planner is tested on. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";

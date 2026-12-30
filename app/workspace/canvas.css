@@ -857,7 +857,7 @@ li[data-current="true"] > .wk-item { color: var(--text); }
   /* over the model: the mark alone, the views in the middle, the tree's button on the right */
 }
 @media (max-width: 480px) { .wk-views button svg { display: none; } }
-/* The places clicked for a message, as tags in the message box and on the message sent (ADR-0253), in the blue they are lit in on the
+/* The places clicked for a message, as tags in the message box and on the message sent (ADR-0255), in the blue they are lit in on the
    model; and where a waiting plan's steps go, on its card */
 .part-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .cv-chat .chat-studio-composer:has(> .part-tags) { flex-wrap: wrap; row-gap: 4px; }

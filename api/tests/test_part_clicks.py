@@ -1,4 +1,4 @@
-"""The places clicked on a part (ADR-0253, `part_clicks.py`): a click found on the map by its size and position as well as its number,
+"""The places clicked on a part (ADR-0255, `part_clicks.py`): a click found on the map by its size and position as well as its number,
 the words that point at it written out as the place, and a plan held to it. The maps are the public parts of `tests/fixtures/part-agent/`,
 the setup's check is the real one, and each plan is what a model might answer, written here: no model is called."""
 

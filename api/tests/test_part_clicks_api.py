@@ -1,4 +1,4 @@
-"""The places clicked on a part through its routes (ADR-0253): a message's clicks written into the sentence that is planned and kept, a
+"""The places clicked on a part through its routes (ADR-0255): a message's clicks written into the sentence that is planned and kept, a
 click that cannot be told asked back with no model asked, and a request's later stages and changes held to the same places. The
 model is a script, the setup's check is the real one."""
 

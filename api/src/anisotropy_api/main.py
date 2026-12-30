@@ -5657,7 +5657,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
                     stopped: planner.Planned | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `known` gives the stages code knows from what the page holds, and the
-    model is then not asked for them (ADR-0237). `stopped`: what the places clicked leave to ask, with no model asked (ADR-0253). `kept_input` is what the run record keeps of the body. `designs`: the
+    model is then not asked for them (ADR-0237). `stopped`: what the places clicked leave to ask, with no model asked (ADR-0255). `kept_input` is what the run record keeps of the body. `designs`: the
     library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
@@ -7231,7 +7231,7 @@ def _part_drawer(request: Request) -> part_start.Drawer:
 
 def _part_features(request: Request, description: dict[str, Any]) -> dict[str, Any] | None:
     """What each move of a part's description is in its map, as its drawing answers it (`/v1/part-drawings`): which move drew the hole an
-    engineer clicked (ADR-0253). None when it is not drawn now: no size is then taken to draw the hole."""
+    engineer clicked (ADR-0255). None when it is not drawn now: no size is then taken to draw the hole."""
     live: LiveSolver = request.app.state.live
     try:
         with live.one_read_of(_email(request)):
@@ -7452,7 +7452,7 @@ def _past_jobs_at_start(request: Request, actor: str, sentence: str, part_map: d
 
 
 def _click_stops(read: part_clicks.Read) -> planner.Planned | None:
-    """The plan of a message whose clicks stop it with no model asked (ADR-0253): the question they leave, or why it is refused."""
+    """The plan of a message whose clicks stop it with no model asked (ADR-0255): the question they leave, or why it is refused."""
     if read.question is not None:
         return planner.Planned("question", question=read.question, writer="template")
     return planner.Planned("refused", reason=read.refused, writer="template") if read.refused is not None else None
@@ -7474,7 +7474,7 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
     to the model as a row of `model_calls`. 429 when the setup's checkers stay busy, 503 when none can run."""
     engine = _records_engine(request)
     data = _map_and_setup(problem.part_map, problem.setup)
-    # the places clicked, written into the sentence before anything reads it (ADR-0253); the plan's `ask` is the sentence so written
+    # the places clicked, written into the sentence before anything reads it (ADR-0255); the plan's `ask` is the sentence so written
     read = part_clicks.read(picks_sent(problem.picks), problem.part_map, problem.ask, problem.since)
     ask = read.sentence
     receipt = PartPlanReceipt(ask=ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
@@ -7647,7 +7647,7 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
                      whole: str = "") -> Callable[[str, list[ModelCall]], PlanOutput]:
     """A stage's sentence planned on the map and the setup the page holds, as the part's own plan route plans one. With `agents`
     (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed. With
-    `picks`, the places clicked for the request's sentence (`whole`), found again on the part as it is now (ADR-0253)."""
+    `picks`, the places clicked for the request's sentence (`whole`), found again on the part as it is now (ADR-0255)."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup, damaged)
         read = part_clicks.carried(picks, part_map, sentence, whole)
@@ -7772,12 +7772,12 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
     run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
     it is no model), the request goes with that model and is deleted with it, its stages' plans too. With `picks`, the places clicked are
-    written into the sentence first (ADR-0253), and one that cannot be told is asked back with no model asked."""
+    written into the sentence first (ADR-0255), and one that cannot be told is asked back with no model asked."""
     model_id = _requesters_model(request, actor, problem.project)[1].id if problem.project is not None else None
     held = problem.part_map is not None and problem.setup is not None
     # with no part yet (ADR-0206 amendment 9) the CAD agent's stage comes first and states the shape; nothing is there to check
     data = _map_and_setup(problem.part_map, problem.setup) if held else b""
-    clicked = part_clicks.read(picks_sent(problem.picks), problem.part_map, problem.ask, problem.since)  # ADR-0253
+    clicked = part_clicks.read(picks_sent(problem.picks), problem.part_map, problem.ask, problem.since)  # ADR-0255
     ask = clicked.sentence
     receipt = PartPlanReceipt(ask=ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
@@ -7866,7 +7866,7 @@ def change_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Re
     if at is not None and at["n"] == n and orchestrator.confirms(at):
         return _verification_word(request, response, actor, engine, kept, n, PART_REQUESTS + "/{request_id}/stages/{n}/change",
                                   _part_stage_content(request, actor, engine, problem), change=problem.change)
-    # the change's own words that point at a place clicked, written out as the sentence's were (ADR-0253)
+    # the change's own words that point at a place clicked, written out as the sentence's were (ADR-0255)
     earlier = " ".join([kept.ask, *(c for s in kept.stages for c in s.get("changes", []))]) + " "
     read = part_clicks.read(picks_sent(problem.picks), problem.part_map, earlier + problem.change, len(earlier))
     if (stop := read.question or read.refused) is not None:

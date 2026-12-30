@@ -1,4 +1,4 @@
-# ADR-0253: A place clicked on the model goes with the message, is found again by its size and position, and the plan is held to it
+# ADR-0255: A place clicked on the model goes with the message, is found again by its size and position, and the plan is held to it
 
 - Status: Proposed
 - Date: 2026-12-30

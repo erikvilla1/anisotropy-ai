@@ -698,7 +698,7 @@ class EdgeGroup:
     lies_in: list[str] = field(default_factory=list)
     end: tuple[int, str, float] | None = None
     mirrors: str | None = None  # the end across the part from it, when the part's shape is its own mirror image between them
-    out: tuple[int, str] | None = None  # a clicked edge's: the axis and side it faces out of its wall, the way a pull on it goes (ADR-0253)
+    out: tuple[int, str] | None = None  # a clicked edge's: the axis and side it faces out of its wall, the way a pull on it goes (ADR-0255)
 
     @property
     def faces(self) -> tuple[int, str] | None:
@@ -729,7 +729,7 @@ class Offer:
     # the damage and the patch of the damaged part the page holds (ADR-0237, `part_damage_plan.held`): what a sentence that changes one of
     # their values keeps; None before one was run
     damaged: dict[str, Any] | None = None
-    clicks: list[part_clicks.Click] = field(default_factory=list)  # the places clicked for the sentence (ADR-0253)
+    clicks: list[part_clicks.Click] = field(default_factory=list)  # the places clicked for the sentence (ADR-0255)
     click_groups: dict[tuple[str, str], str] = field(default_factory=dict)  # the edge group of each edge and hole clicked
 
 
@@ -942,7 +942,7 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any], damaged: Any = N
 
 
 def with_clicks(offer: Offer, clicks: list[part_clicks.Click]) -> Offer:
-    """The offer with the places clicked for the sentence (ADR-0253): each clicked edge or hole an edge group of its own, where no group is
+    """The offer with the places clicked for the sentence (ADR-0255): each clicked edge or hole an edge group of its own, where no group is
     it alone, with the way it faces. A part with a place clicked is planned here, never opened as a coupon, which has no place of its own."""
     if not clicks:
         return offer
@@ -5592,7 +5592,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if not typed.reasons:
             planned.append((index, tool, typed, quote, None))
 
-    if offer.clicks and not out.reasons and bond_asked is None:  # each step on the place its words point at (ADR-0253)
+    if offer.clicks and not out.reasons and bond_asked is None:  # each step on the place its words point at (ADR-0255)
         out.reasons += _off_clicks(planned, sentence, offer, damage, repair, steps)
         if out.reasons:
             out.asking = part_clicks.asked_again(offer.clicks)

@@ -171,7 +171,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, clicke
   /** a wall's name as the page writes it, for the probe */
   wallName?: (id: string) => string;
   onPoint: (pick: PartPick | null, pointer: Pointer | null) => void;
-  /** `at` is the point of the part under the pointer, and `add` a click with Shift held (ADR-0253) */
+  /** `at` is the point of the part under the pointer, and `add` a click with Shift held (ADR-0255) */
   onPick: (pick: PartPick | null, pointer: Pointer | null, at?: number[], add?: boolean) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
