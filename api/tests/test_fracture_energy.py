@@ -176,8 +176,26 @@ def test_a_figure_far_above_an_energy_is_asked_of_and_not_refused_for_a_word_beh
     assert not checked.steps and checked.ask_now
 
 
-@pytest.mark.parametrize("words", ["1.2, ", "300 or ", "0.3 N/mm to ", "(N/mm) 1.2 "])
+@pytest.mark.parametrize("words", ["1.2, ", "300 or ", "0.3 N/mm to ", "(N/mm) 1.2 ", "The crack took 2 N/mm. ", "GIc 1.2 N/mm ", "the toughness is good, "])
 def test_a_long_list_is_read_in_no_time(words):
     start = time.perf_counter()
     fe.figures((words * 6000)[:6000])
     assert time.perf_counter() - start < 3.0
+
+
+@pytest.mark.parametrize("message", ["GIc (N/mm) - 1.2", "GIc (N/mm) was measured at 1.2", "GIc in N/mm comes to about 1.2", "GIc (N/mm) > 1.2", "GIc (N/mm) min 1.2", "GIc (N/mm), RT: 1.2", "fracture energy N/mm 1.2 at 23 C",
+                                     "the load in N/mm is 600, the film's crack value 1.2", "Film data (N/mm)\nmode I 1.2\nmode II 2.4", "interlaminar: 1.2 (N/mm)", "GIc (kJ/m2): 1.2. The load is 600 N/mm",
+                                     "GIc (kJ/m2) 1.2, load to come in N/mm", "Fracture toughness [kJ/m²] | 1.2 | tension 600 N/mm", "the opening force was 1.2 N/mm", "load cell read 1.2 N/mm in the DCB test", "FM300 (N/mm), RT: 1.2"])
+def test_a_number_with_no_unit_of_its_own_beside_a_word_of_a_crack_is_never_taken(message):
+    checked = taken(message, "1.2")
+    assert not checked.steps and (checked.ask_now or "to a fracture energy" in checked.reasons[0]), checked.reasons
+
+
+@pytest.mark.parametrize("message, value", [("Tension of 90 N/mm. The toughness is not known.", "90"), ("Tension flow of 90 N/mm at cruise. No toughness data for the film.", "90"), ("Tension of 45 N/mm with the film adhesive", "45"),
+                                            ("The tension is 90 N/mm and there is no toughness value.", "90"), ("Load 300, all in N/mm, film adhesive", "300"), ("Load: 40 N/mm\nGIc: unknown", "40"), ("will it crack at 80 N/mm?", "80")])
+def test_a_plain_load_beside_a_word_of_an_energy_with_no_figure_is_the_load(message, value):
+    assert fe.taken_for_a_load([(value, False, "N/mm")], message) == ([], [])
+
+
+def test_a_load_with_a_unit_of_its_own_is_not_asked_of_for_a_toughness_beside_it():
+    assert fe.taken_for_a_load([("500", False, "N"), ("120", False, "MPa")], "A force of 500 N, a stress of 120 MPa, toughness unknown") == ([], [])

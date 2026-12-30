@@ -266,8 +266,8 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 
 **Why.** A second independent review of amendment 11 found two forms still taken as the load. A data sheet writes the unit first, "GIc (N/mm) 1.2", and the check read a unit only behind its number. In "The load is 2 kip/in and the toughness 2 lb/in" the load's 2 cleared the energy's. It also found plain loads refused for a word behind them, "Check 250 N/mm for cracking".
 
-**Decision.** A unit written before its number, in brackets, after "in" or in a table's column, is that number's and that of the list it opens. A plan's figure is looked for among those written in its own size of unit first. Above 50 N/mm a word behind the figure no longer gives it to an energy by itself: it is asked of.
+**Decision.** A unit written before its number, in brackets, after "in" or in a table's column, is that number's and that of the list it opens. A plan's figure is looked for among those written in its own size of unit first. Above 50 N/mm a word behind the figure no longer gives it to an energy by itself: it is asked of. A third review found more ways to join the two, "GIc (N/mm), RT: 1.2", and an area energy's unit first, "GIc (kJ/m2): 1.2". No list of joining words closes that. So a load per width whose number stands in the message with no unit read as its own, beside no word of a load, is asked of where it is no larger than an energy may be, by the same three limits. A tension, a pull or a push above 10 N/mm is a load unless its own sentence names an energy before it.
 
-**What it leaves out.** A table whose heading and value stand in different rows.
+**What it leaves out.** A figure the message writes with no word of a crack, a test or an adhesive anywhere, above 10 N/mm, is read as the plan reads it. So is a number a message writes twice, once as the load. The words of a crack, a test and an adhesive are a closed list; a material's trade name alone is not on it.
 
 **Evidence.** `api/tests/test_fracture_energy.py`, with the review's wordings, so they count as built with and not as unseen.

@@ -1,1 +1,1 @@
-Fixed: a flush scarf's plan no longer takes a fracture energy for the load where its unit stands before its number, "GIc (N/mm) 1.2", or where the load has the same number in another unit; "check 250 N/mm for cracking" is asked of and not refused (ADR-0243 amendment 12).
+Fixed: a flush scarf's plan no longer takes a fracture energy for the load where its unit stands before its number, "GIc (N/mm), RT: 1.2" or "GIc (kJ/m2): 1.2", or where the load has the same number in another unit; "check 250 N/mm for cracking" is asked of and not refused (ADR-0243 amendment 12).
