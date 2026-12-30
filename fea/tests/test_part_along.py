@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import subprocess
+import sys
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -154,6 +158,19 @@ def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angle
     assert model.along == {} and why in model.not_along
     said = part_damage.one_place_says("ultimate load", 70, model.not_along)
     assert "do not lie along the plies' fibres" in said and "may carry less" in said
+
+
+def test_a_break_followed_in_rings_has_the_same_mesh_to_the_last_bit_at_every_run(tmp_path):
+    """Gmsh numbers and smooths a mesh in an order that changes from process to process, and nodes a few millionths of a metre apart moved
+    the load a plate gave way at by up to 3 % (ADR-0205 amendment 14). Each process here has its own order: another memory, another hash seed."""
+    path, found, setup = plate(tmp_path, hole(5.0), (0, 45, -45, 90))
+    (tmp_path / "asked.json").write_text(json.dumps([found, setup]))
+    code = ("import json, sys; from pathlib import Path; from anisotropy_fea import part_solve as p; "
+            "found, setup = json.loads(Path(sys.argv[2]).read_text()); "
+            "model = p.build_model(Path(sys.argv[1]), found, p.read_setup(found, setup), 1.2); print(p.mesh_digest(model.mesh), model.along)")
+    digests = {subprocess.run([sys.executable, "-c", code, str(path), str(tmp_path / "asked.json")], capture_output=True, text=True, check=True,
+                              env={**os.environ, "PYTHONHASHSEED": str(seed), "PADDING": "x" * 997 * seed}).stdout.split()[0] for seed in (1, 2, 3)}
+    assert len(digests) == 1
 
 
 def test_a_ply_whose_fibres_break_before_it_splits_is_meshed_in_rings_and_nothing_is_said(tmp_path):

@@ -2375,6 +2375,8 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     finally:
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
         option.setNumber("Mesh.Smoothing", smoothing)
+    if steady:  # no way of meshing leaves it well shaped so: as Gmsh smooths it, then, and not refused
+        return _generate(gmsh, size_mm, rings, ring_extra, places, least_mm)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
 

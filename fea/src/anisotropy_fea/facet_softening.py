@@ -85,7 +85,7 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
 from anisotropy_engine.rotation import transformed_reduced_stiffness
 
-from .facet_damage import DISCOUNT, _reach, hashin_ratios
+from .facet_damage import DISCOUNT, _reach
 from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie, element_frames, least_shear
 from .facet_steps import READ, SteppedShell, TooMuchWork
 from .factoring import one_processor
