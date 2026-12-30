@@ -29,6 +29,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - **How a run is made.** Its seed and number alone fix it. A design's lengths are multiplied by 0.85 to 1.20; a unidirectional tape of the library, one of three ply thicknesses and one of six symmetric layups are drawn by chance; the part is pulled with both ends free to narrow, bent by its end, pressed, or held at its holes, by where its edges lie and never by its name. Straight parts are pulled in one of three of their runs, since a hand formula answers those.
 - **Settled** means the movement on a mesh 1.5 times finer is within 3 %.
 - **A strength is kept** only where the two meshes agree within 3 %, neither the solver's check of its holes nor of its mesh leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
+- **No strength is kept at a clamp**: where the lowest ratio lies within three wall thicknesses of a clamped edge or hole, the row says so in place of a number.
 - **A hole is clamped** round its edge only where it is at least 10 times as wide as its wall is thick.
 - What `made_runs.py` works out itself is kept at six significant digits.
 - No model is trained here, and no language model is asked.
@@ -48,6 +49,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 
   Ours is the nearer one, but neither shell is right beside a hole that narrow, so such runs are not made.
 - A rib's first mesh moved 4.0 % less than CalculiX's on the same mesh and its finer one within 0.4 %. The second solver is therefore compared with the movement the run keeps; the first mesh's difference is written beside it.
+- At a clamp the solver's shell gives plate theory's value and calls it known. With every ply solid there is no such value: beside a straight clamped edge of a 3 mm plate the lowest ratio was 91.6 on 12 mm elements and 72.2 on 8 mm, and the shell's 114.5 and 114.1. How a real clamp holds decides the stress there. Three thicknesses is a rule of thumb for how far a clamp is felt, not a measured length.
 - Three of ten runs made again differed from the eleventh digit on, on one processor too, hence the six digits.
 
 ## Consequences
@@ -55,7 +57,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - A bracket bolted through holes about as wide as its wall is thick is not in these runs. It needs solid plies, which the solver builds only for flat walls that meet no other.
 
 - The rows can be asked by part, size, layup and load, and each says what it does not know.
-- A straight part's bending strength is mostly empty: its lowest value lies at a fold or a clamped end, where the shell model has no finite value.
+- A straight part's bending strength is mostly empty: its lowest value lies at a fold or a clamped end.
 - A hole drawn by several curves cannot be held whole by the solver yet, so the rib with a box spar is held at its round holes.
 - The runs hold small movements only, no buckling and no damage. A pushed part says that its buckling was not checked, and every check that did not pass is listed in the row.
 

@@ -15,6 +15,7 @@ What a record may say:
   or the stress is even (`even`). Otherwise the ratio is None and `strength_why` says why. `strength_known_by` says which of the two it
   was. The finer answer of a part with holes is the end of the solver's own study of the rings round them (`part_hole_study.settle`):
   two meshes that agree do not show that a sharp peak at a hole has settled, and one read too early reads the strength high.
+- No ratio is kept where the lowest lies within `CLAMP_REACH` wall thicknesses of a clamped edge or hole, whatever the solver says of it.
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
   every place it calls singular (`part_solve.singular_places`), on both meshes. A straight part pulled with its ends free to narrow has
   no peak at its held edge, but the solver marks every value there as unknown by where it lies.
@@ -62,6 +63,11 @@ DIGITS = 6  # significant digits kept of what this module works out itself; the 
 # is mostly shear through its thickness, which a shell only estimates: beside the same plates with every ply solid, our shell moved
 # 0.6 % less at 10 times, 2.2 % less at 5 and 6 % less at 3, and CalculiX's 2.2, 7 and 14 to 15 % less (ADR-0252).
 HOLE_OVER_THICKNESS = 10.0
+# No strength is kept where the lowest ratio lies within this many wall thicknesses of a clamped edge. A wall held there rigidly has no
+# finite stress at its faces: with every ply solid the ratio beside a straight clamped edge fell from 92 to 72 as the elements went from
+# 12 to 8 mm, where our shell held 114. A shell's value there is plate theory's, and how a real clamp holds decides the true one.
+CLAMP_REACH = 3.0
+AT_A_CLAMP = "the lowest strength ratio lies within three wall thicknesses of a clamped edge, where the stress depends on how the clamp holds"
 EVEN = 0.01
 SMALL = 0.02  # a movement past this share of the part's longest size is outside the small-movement solve
 COARSE_MOST = 3000  # about the most elements of the first mesh; the second's are about RATIO squared times as many
@@ -345,16 +351,35 @@ def by_hand(planned: dict, part_map: dict, setup: dict) -> dict:
     return {"along_load_mm": float(strain[0]) * length, "strength_ratio": float(np.min(ratios))}
 
 
+def ratios_of(solved) -> tuple[np.ndarray, np.ndarray]:
+    """Every strength ratio the answer reads and its place, m."""
+    read = [points for points in (solved.points, solved.edges) if points is not None and points.ratio.size]
+    ratio = np.concatenate([points.ratio for points in read])
+    where = np.concatenate([points.place for points in read])
+    finite = np.isfinite(ratio)
+    return ratio[finite], where[finite]
+
+
+def at_a_clamp(solved) -> bool:
+    """Whether the lowest ratio lies within `CLAMP_REACH` wall thicknesses of a clamped edge."""
+    from .part_solve import held_nodes
+
+    clamped = {support.id for support in solved.setup.supports if support.holds == "clamped"}
+    nodes = [owned for support, owned in held_nodes(solved.model, solved.setup)[0].items() if support in clamped and len(owned)]
+    ratio, where = ratios_of(solved)
+    if not nodes or not ratio.size:
+        return False
+    thick = max(region.thickness_m for region in solved.setup.regions)
+    held = solved.model.mesh.nodes[np.concatenate(nodes)]
+    return bool(np.linalg.norm(held - where[int(np.argmin(ratio))], axis=1).min() <= CLAMP_REACH * thick)
+
+
 def lowest_ratios(solved, part_map: dict) -> tuple[float | None, float | None]:
     """The lowest strength ratio read anywhere on the part, and the lowest read farther from every singular place than the solver's own
     reach; None where nothing was read."""
     from .part_solve import MM, SINGULAR_REACH, singular_places
 
-    read = [points for points in (solved.points, solved.edges) if points is not None and points.ratio.size]
-    ratio = np.concatenate([points.ratio for points in read])
-    where = np.concatenate([points.place for points in read])
-    finite = np.isfinite(ratio)
-    ratio, where = ratio[finite], where[finite]
+    ratio, where = ratios_of(solved)
     if not ratio.size:
         return None, None
     singular, _ = singular_places(solved.model, solved.setup, part_map)
@@ -396,7 +421,7 @@ def read(solved, part_map: dict) -> dict:
     return {"element_mm": answer["mesh"]["element_size_mm"], "elements": answer["mesh"]["elements"], "seconds": answer["seconds"],
             "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": rounded(along_load(solved)), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
             "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"),
-            "lowest_away": rounded(away), "even": even(lowest, away), "untrusted": untrusted(answer)}
+            "lowest_away": rounded(away), "even": even(lowest, away), "at_a_clamp": at_a_clamp(solved), "untrusted": untrusted(answer)}
 
 
 def untrusted(answer: dict) -> str | None:
@@ -418,6 +443,8 @@ def strength(coarse: dict, fine: dict) -> dict:
         by, why = None, "the solver read no strength ratio"
     elif fine["untrusted"]:
         by, why = None, fine["untrusted"]
+    elif coarse["at_a_clamp"] or fine["at_a_clamp"]:
+        by, why = None, AT_A_CLAMP
     elif by is None:
         why = fine["why"] or coarse["why"] or "the solver does not know the value on both meshes"
     elif moved is None or moved > SETTLED:

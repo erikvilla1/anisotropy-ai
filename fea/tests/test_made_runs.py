@@ -2,6 +2,7 @@
 edges lie, solved on two meshes, and keeps a value only where it is the part's and not the mesh's."""
 
 import json
+import random
 
 import numpy as np
 import pytest
@@ -22,8 +23,8 @@ def flat(length=200.0, width=50.0, holes=(), meets=()):
     return {"walls": [wall], "bodies": [{"box_mm": [[0.0, 0.0, 0.0], [length, width, 0.0]]}]}
 
 
-def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None, untrusted=None):
-    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension", "untrusted": untrusted}
+def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None, untrusted=None, clamp=False):
+    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension", "untrusted": untrusted, "at_a_clamp": clamp}
 
 
 def test_a_run_is_written_down_from_its_seed_and_number_alone():
@@ -102,6 +103,27 @@ def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes
     for known, even in ((True, False), (False, True)):
         kept = m.strength(mesh(), mesh(known=known, even=even, untrusted=said))
         assert kept["strength_ratio"] is None and kept["strength_known_by"] is None and kept["strength_why"] == said
+
+
+def test_a_strength_read_at_a_clamp_is_never_kept():
+    for meshes in ((mesh(clamp=True), mesh()), (mesh(), mesh(clamp=True))):
+        kept = m.strength(*meshes)
+        assert kept["strength_ratio"] is None and kept["strength_known_by"] is None and "clamped" in kept["strength_why"]
+
+
+@needs_gmsh
+def test_the_lowest_ratio_is_at_a_clamp_where_the_wall_is_clamped_and_not_where_its_edge_is_only_held(tmp_path):
+    from anisotropy_fea.part_solve import solve
+
+    planned = m.plan(1, 6)  # the flat plate of an L, all its edges clamped and pressed
+    part_map = m.draw(planned, tmp_path / "part.step")
+    _, setup = m.setup_of(planned, part_map)
+    supports, loads, _ = m.WAYS["pressed"](part_map, random.Random(0), 1.0)
+    pressed = {**setup, "supports": [{"id": "S1", **supports[0], "holds": "clamped"}], "loads": [{"id": "L1", **loads[0]}]}
+    assert m.at_a_clamp(solve(tmp_path / "part.step", part_map, pressed))
+    supports, loads, _ = m.WAYS["pulled"](part_map, random.Random(0), 1.0)
+    pulled = {**setup, "supports": [{"id": f"S{i}", **s} for i, s in enumerate(supports, start=1)], "loads": [{"id": "L1", **loads[0]}]}
+    assert not m.at_a_clamp(solve(tmp_path / "part.step", part_map, pulled))
 
 
 @needs_gmsh
