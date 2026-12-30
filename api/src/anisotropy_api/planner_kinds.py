@@ -32,7 +32,7 @@ from anisotropy_engine.repair import MissingRepairValues, RepairChange, RepairSw
     repair_unstated, solve_needs, sweep_repair
 from anisotropy_engine.repair.repair_file import A_BALANCED, A_PULL
 from anisotropy_engine.library import library_adhesive, library_material, list_datasets
-from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated, left_of_before
+from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
@@ -1172,7 +1172,7 @@ def _pick_change(found: dict[str, Any]) -> RepairChange:
     return RepairChange(action="set", quantity=found["sweep"]["quantity"], value=row["value"])
 
 
-OLD_STRENGTHS = "old_strengths"  # the server's own reason: a run left out until the strengths of a ply's new material are stated; the model never gives it
+NO_STRENGTHS = "no_strengths"  # the server's own reason: a run left out until the strengths of a ply's new material are stated; the model never gives it
 NEEDS_HEAD = {"solve": "The solve of the slice needs", "bond": "To follow the bond until it lets go the repair needs",
               "plies": "To carry the repair until its plies and its bond cannot hold the load it needs"}  # as each run's own route says it
 
@@ -1205,6 +1205,11 @@ STEP_OF = {"parent": "Plies", "patch": "Patch", "cover": "Cover plies"}  # the p
 PULL_OR_PUSH = "Should it be followed under a pull of that size, or its stresses and its first limit be worked under the push?"
 
 ANOTHER_LAYUP = "Should its layup be changed, or its stresses and its first limit be worked as it is?"
+
+
+def on_the_page(repair: dict[str, Any]) -> set[str]:
+    """The plies' strengths and fracture energies the run to failure still needs, by path: what only the page takes."""
+    return {need["path"] for need in needs_of("plies", repair) if ON_THE_PAGE.match(need["path"])}
 
 
 def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
@@ -1404,7 +1409,6 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
 
     kept = []
     data, found, picked = repair, None, False
-    gone: set[str] = set()  # what this plan's changes took out as measured on a material a ply no longer has, by path
     if unstated:
         planned = _one_description(planned)
     for index, tool, typed, quote, asked in planned:
@@ -1416,7 +1420,6 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 role = "Setup" if typed.quantity == "load" or typed.action == "describe" else "Geometry"
                 words = preview["words"] + "".join(f" ({note[:1].upper()}{note[1:]}.)" for note in said.get(index, []))
                 kept.append(_step(0, role, tool, words, quote=quote, change=typed.model_dump(mode="json")))
-                gone |= set(left_of_before(data, preview["repair"]))
                 data = preview["repair"]
             elif tool == "sweep":
                 found = sweep_repair(data, typed)  # worked by hand at every value, in milliseconds
@@ -1429,9 +1432,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 words = preview_repair_change(data, change)["words"]
                 kept.append(_step(0, "Geometry", tool, f"Use the sweep's pick: {_words(words)}", quote=quote, change=change.model_dump(mode="json")))
                 data, picked = found["picked"], True
-            elif tool == "plies" and gone and any(ON_THE_PAGE.match(need["path"]) and need["path"] in gone for need in needs_of(tool, data)):
+            elif tool == "plies" and data is not repair and on_the_page(data) - (set() if unstated else on_the_page(repair)):
                 # the change is made and the run is not: its load would rest on strengths nobody stated (ADR-0136 amendment 19)
-                out.unread.append({"quote": quote, "reason": OLD_STRENGTHS})
+                out.unread.append({"quote": quote, "reason": NO_STRENGTHS})
             elif tool in SOLVED:
                 missing = tool_needs(tool, data)
                 asked = missing and needs_question(tool, data, own)

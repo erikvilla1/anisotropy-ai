@@ -33,7 +33,7 @@ def test_the_change_is_made_and_the_run_to_failure_waits_for_the_new_strengths(c
     assert checked.ok and checked.question is None, checked.reasons
     assert [step["tool"] for step in checked.steps] == ["describe"], "no run is planned"
     assert "Not used, as given for the material before: the laminate, " in checked.steps[0]["line"] and "F1t 2,450 MPa" in checked.steps[0]["line"]
-    assert checked.unread == [{"quote": FAILS, "reason": kinds.OLD_STRENGTHS}]
+    assert checked.unread == [{"quote": FAILS, "reason": kinds.NO_STRENGTHS}]
 
 
 def test_a_run_whose_strengths_still_hold_is_planned_as_before():

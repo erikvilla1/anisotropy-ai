@@ -474,7 +474,7 @@ Built as decided, with these additions and differences.
 - *The law between the patch's plies* goes when the patch's or the cover plies' material is another, or the laminate's where the patch is made of its ply. The patch is then one solid that cannot part, and that is said.
 - *A new adhesive* takes no low and high of the one before.
 - *It is said*: in the change's own line, with every number, and over the message box until the new values are stated, the change is undone or the material changes again.
-- *No load to failure*: a plan that changes the material and asks what the repair carries makes the change, leaves the run out, and names the words it did not answer (`old_strengths`, a reason of the server's own). Asked later, the question names the page's step where a ply's strengths are stated.
+- *No load to failure*: a plan that changes the material and asks what the repair carries makes the change, leaves the run out, and names the words it did not answer (`no_strengths`, a reason of the server's own). The same holds for any plan that leaves plies whose strengths can only be stated on the page, such as a library ply changed to typed constants or a repair stated from nothing. Asked later, the question names the page's step where a ply's strengths are stated.
 - *A slice* whose materials state strengths for some plies alone says beside its first limit which plies were not checked. This held before for any ply typed without strengths, and nothing said so.
 
 **Changes to an earlier rule.** Amendment 2 kept the rest of a typed material when one of its constants was stated. That now holds for every value but a name and E1. A question for a ply's strengths no longer ends in "What are they?".

@@ -1385,7 +1385,7 @@ export type Proposal = { key: string; label: string; value: string; unit: string
  * `check_values` (ADR-0184 amendment 39), a finite element check asked for without a value the solid needs;
  * `not_used` (ADR-0236 amendment 7), a value the message gives that no step of the plan uses; `held_already`, one the joint holds that no step states anew; `no_factor`, a factor it names that no step states, or a number that may be one;
  * `factor_stated` (ADR-0243 amendment 6), a factor of safety a message about a scarf states, counted or not. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated", "old_strengths"] as const;
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated", "no_strengths"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
