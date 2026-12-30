@@ -50,10 +50,20 @@ def test_a_load_whose_number_the_words_give_to_an_energy_is_refused_with_why(mes
 @pytest.mark.parametrize("message, value", [
     ("With the high toughness film, 300 N/mm", "300"), ("The load is 2 N/mm and GIc is 2 N/mm.", "2"), ("GIc is 2 N/mm and the load is still 2 N/mm.", "2"), ("the load goes up to 12 N/mm", "12"),
     ("does it hold at 5 N/mm?", "5"), ("GIc 0.3 N/mm. Can it carry 4 N/mm?", "4"), ("it carries 300 N/mm for the cracked skin", "300"), ("make it 250 N/mm", "250"), ("with that toughness, is it fine at 200 N/mm?", "200"),
-    ("8 N/mm in tension", "8"), ("0.4 N/mm opening. 0.4 N/mm is the load.", "0.4"), ("the panel is pulled with 45 N/mm", "45"), ("running load of 12 N/mm, with 1.7 in-lb/in² toughness", "12"), ("design load is 300 N/mm for mode II", "300")])
+    ("8 N/mm in tension", "8"), ("0.4 N/mm opening. 0.4 N/mm is the load.", "0.4"), ("the panel is pulled with 45 N/mm", "45"), ("Pull it with 5 N/mm. By the way the toughness is also 5 N/mm.", "5"), ("Tough one: 25 N/mm in the fairing, any margin?", "25"), ("shear stress along the bond for 15 N/mm please", "15"),
+    ("the line load goes from 600 N/mm down to 8 N/mm at the tip. Use 8.", "8"), ("drop it to 30 N/mm", "30"), ("At 6 N/mm, does it still hold?", "6"), ("load it to 7 N/mm", "7"), ("running load of 12 N/mm, with 1.7 in-lb/in² toughness", "12"), ("design load is 300 N/mm for mode II", "300")])
 def test_a_load_stays_a_load(message, value):
     checked = taken(message, value)
     assert checked.ok and checked.steps[0]["change"]["stated"][0]["value"] == float(value), checked.reasons
+
+
+@pytest.mark.parametrize("message, value", [
+    ("the DCB tests came back at 0.7 N/mm, is the repair still ok?", "0.7"), ("our DCB coupons averaged out at 0.7 N/mm", "0.7"), ("the ENF result sits at 2.1 N/mm", "2.1"), ("R-curve plateau at 1.9 N/mm", "1.9"),
+    ("data sheet has the film at 1.4 N/mm", "1.4"), ("the lab measured it at 1.1 N/mm, does the repair hold?", "1.1"), ("the film holds 1.3 N/mm", "1.3"), ("the film holds 14 N/mm", "14"), ("the glue is good for 80 N/mm in T-peel", "80"),
+    ("the joint takes 0.9 N/mm to open further", "0.9"), ("it takes 0.8 N/mm to unzip the plies", "0.8"), ("this holds 0.6 N/mm per the handbook", "0.6"), ("With 0.3 N/mm does it hold?", "0.3")])
+def test_what_a_test_or_the_adhesive_gave_is_asked_of_and_never_taken(message, value):
+    checked = taken(message, value)
+    assert not checked.steps and checked.ask_now and checked.asking == f"Is {value} N/mm the load, or a fracture energy?"
 
 
 @pytest.mark.parametrize("message, value", [("0.4 N/mm opening", "0.4"), ("Does it hold with 0.4 N/mm opening?", "0.4"), ("with the high toughness film, 3 N/mm", "3"), ("make it 0.5 N/mm", "0.5"),

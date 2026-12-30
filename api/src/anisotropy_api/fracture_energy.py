@@ -80,7 +80,7 @@ def energy_figures(text: str) -> list[Span]:
 # ------------------------------------------------------------------------------------- a plan's load, against the words
 
 _FIGURE = re.compile(rf"(?<![\w.,/^#]){_NUM}", re.I)
-_SEP = r"\s*(?:,\s*(?:and|or)|,|and|or|to|-|–|/|&)\s*"
+_SEP = r"\s*(?:,\s*(?:and|or)|,|and|or|(?:down\s+|up\s+)?to|-|–|/|&)\s*"
 _LISTED = re.compile(rf"(?:\s*{_UNIT})?(?:{_SEP}{_NUM}(?:\s*{_UNIT})?)*", re.I)
 _WIDTH_UNIT = re.compile(rf"\s*({_UNIT})", re.I)
 _UNIT_OF_LIST = re.compile(rf"(?:{_SEP}{_NUM})*\s*({_UNIT})", re.I)
@@ -93,19 +93,34 @@ _ANY_UNIT = re.compile(r"\s*-?\s*(?:[a-zµ°%\"′″]|√)", re.I)
 _NO_UNIT = re.compile(r"\s*(?:\Z|[,;:?!)&]|\.(?!\d)|(?:and|or|to|in|for|is|as|with|but|so|does|do|will|the)\b)", re.I)
 _SIZE = {"n": 1.0, "newton": 1.0, "lb": 4.4482216, "lbf": 4.4482216, "pound": 4.4482216, "kip": 4448.2216}
 _WIDE = {"mm": 1.0, "millimeter": 1.0, "millimetre": 1.0, "cm": 10.0, "m": 1000.0, "meter": 1000.0, "metre": 1000.0, "in": 25.4, "inch": 25.4, "inche": 25.4}
-# In N/mm, or kJ/m² of a crack. A tough adhesive's energy is about 10, so a figure above 50 with no energy named beside it is a load; a ply broken across its fibres takes about
-# 100, so with an energy named somewhere and given no figure it is one only above 150. Below these it is asked, never decided.
-_MOST, _MOST_NAMED = 50.0, 150.0
+# In N/mm, or kJ/m² of a crack. A tough adhesive's energy is about 10, so a figure above that in a message with no word of a crack, a test or an adhesive is a load. A peel may
+# be some tens, so where a test or an adhesive is spoken of beside it the figure is a load by its size only above 50. A ply broken across its fibres takes about 100, so with a
+# word of a crack that has no figure of its own, only above 150. Below these it is asked, never decided.
+_MOST, _MOST_TESTED, _MOST_NAMED = 10.0, 50.0, 150.0
+# Most adhesives' and plies' energies are below this, and hardly a load is: here a verb of carrying does not settle it, "the joint takes 0.9 N/mm to open", only a word of a load does,
+# or an energy that has its own figure beside it.
+_LEAST = 5.0
 
 _GOES = (r"(?:\s*(?:\(|\)|=|:|≈|~|(?:per\s+(?:unit\s+)?(?:of\s+)?width|is|are|was|be|has\s+to\s+be|will\s+be|should\s+be|must\s+be|of|to|from|at|by|goes|going|up|down|becomes?|equals?|rises?|drops?|falls?|raised|increased|reduced|lowered|changed|set|now|still|again|"
          r"instead|about|around|roughly|approximately|only|just|nearly|almost|say|with|in\s+(?:tension|compression))\b))*\s*")
 _FIGURES = rf"(?:{_NUM}(?:\s*{_UNIT})?{_SEP})*\Z"
-_THE_LOAD = re.compile(rf"\b(?:loads?|loaded|loading|pull(?:s|ed|ing)?|push(?:es|ed|ing)?|tension|compression|forces?|line\s+load|N_?xx?|N(?=\s*=))\b{_GOES}{_FIGURES}", re.I)
+_SCARF = (r"(?:it|this|that|we|(?:(?:the|this|that|my|our|a)\s+)?(?:(?:flush|scarf|scarfed|bonded|patch|wing|fuselage)\s+)*(?:scarf|repair|joint|skin|panel|patch|laminate|parent|structure|part))(?![a-z])")
+_THE_LOAD = re.compile(rf"\b(?:loads?|(?:load|loaded|loading)(?:\s+{_SCARF})?|(?:pull(?:s|ed|ing)?|push(?:es|ed|ing)?)(?:\s+{_SCARF})?|tension|compression|forces?|line\s+load|N_?xx?|N(?=\s*=))\b{_GOES}{_FIGURES}", re.I)
 _LOAD_IS = re.compile(rf"\bloads?\b{_GOES}{_FIGURES}", re.I)
-_CARRIED = re.compile(rf"\b(?:carr(?:y|ies|ying)|holds?|holding|takes?|taking|withstands?|survives?|bears?|sustains?|resists?|pass(?:es)?|transfers?|transmits?|supports?|sees?|under|at|against|appl(?:y|ied|ying)){_GOES}{_FIGURES}", re.I)
+# What carries a load is the scarf, and what is asked of it is whether it holds. "The film holds 1.4 N/mm" and "the tests came back at 0.7 N/mm" say neither.
+_ASKED = (r"(?:carr(?:y|ies|ying)|hold(?:s|ing)?(?:\s+up)?|tak(?:e|es|ing)|withstands?|surviv(?:e|es|ing)|bears?|sustains?|resists?|pass(?:es)?|transfers?|transmits?|supports?|sees?|works?|do|fails?|yields?|breaks?|"
+          r"ok(?:ay)?|safe|fine|good|elastic|strong\s+enough|enough)")
+_CARRIED = re.compile(rf"(?:(?<![a-z]){_SCARF}(?:\s+(?!and\b|but\b|or\b)[a-z]+)?(?:\s+(?:is|be|still|now|also|to|safely|stay|stays|remain|remains|just))*\s+{_ASKED}|\bappl(?:y|ied|ying))"
+                      rf"(?:\s+(?:under|at|against|with|for|on))?{_GOES}{_FIGURES}", re.I)
+# "At 5 N/mm, does it hold?"
+_AT_FIRST = re.compile(rf"(?:\A|[.?!;])\s*(?:and\s+|so\s+)?(?:at|under|with|for)\s+{_FIGURES}", re.I)
+_THEN_ASKED = re.compile(rf"\s*,?\s*(?:does|do|is|will|would|can|could)\s+{_SCARF}\s+(?:still\s+|stay\s+|be\s+)*{_ASKED}\b", re.I)
 _LOAD_AFTER = re.compile(r"\s*(?:of\s+)?(?:(?:the|a|in|as|is|for|its|applied|design|limit|ultimate|steady|axial|membrane|line|running)\s+)*(?:loads?|loading|pull|push|tension|compression)\b(?!\s+(?:toughness|energy))", re.I)
 # Words of a crack, of which a small figure beside a verb of carrying may be: "will it take 0.4 N/mm opening".
-_CRACK = re.compile(rf"(?<![a-z\d])(?:{_NAME}|crack\w*|delaminat\w*|disbond\w*|debond\w*|peel\w*|opening|sliding|tearing|mode|tough\w*|fracture\w*|(?-i:G)(?=\s*(?:[=(]|at\b|of\b|is\b|was\b)))(?![a-z\d])", re.I)
+_CRACK = re.compile(rf"(?<![a-z\d])(?:{_NAME}|crack\w*|delaminat\w*|disbond\w*|debond\w*|peel\w*|opening|sliding|tearing|mode|tough(?!ened|\s+(?:one|question|call|case|job|ask)\b)\w*|flaws?|unzip\w*|dcb|adcb|[34]?enf|mmb|els|slb|senb|cls|wedge\s+tests?|climbing\s+drum|r[\s-]curves?|fracture\w*|(?-i:G)(?=\s*(?:[=(]|at\b|of\b|is\b|was\b)))(?![a-z\d])", re.I)
+# Words of a test or of the adhesive alone, whose figure a small one may be too: "data sheet has the film at 1.4 N/mm".
+_TESTED = re.compile(r"\b(?:tests?|tested|testing|coupons?|specimens?|samples?|lab|laboratory|measur\w+|data\s*sheets?|datasheets?|suppliers?|vendors?|manufacturers?|toughened|films?|adhesives?|glues?|resins?|epox\w+|pastes?|"
+                     r"plateaus?|averag\w+|c[ao]mes?\s+(?:back|out|in)|results?|readings?)\b", re.I)
 _SENTENCE = re.compile(r"[?!;]|\.(?!\d)")
 _TERM = r"(?:(?:a|the|an|our)\s+)?(?:(?P<load>(?:applied\s+)?loads?)|(?P<energy>fracture\s+energ(?:y|ies)))"
 _SETTLED = re.compile(rf"(?<![\w.,/^#])(?P<figures>{_NUM}{_LISTED.pattern})\s*(?:is|are)\s+{_TERM}(?=\s*(?:[.,;!]|\Z))", re.I)
@@ -163,6 +178,15 @@ def figures(text: str) -> list[Figure]:
     # a name with no figure of its own may be any figure's
     unmet = [w for w in _CRACK.finditer(text) if not any(w.end() <= at and _GIVEN.match(text[w.end():at]) or at < w.start() <= at + 60 and not _FIGURE.search(text, at + len(m[0]), w.start())
                                                          for m in seen if (at := m.start()) in energies)]
+
+    def _elsewhere(at: int, opens: int, closes: int) -> bool:
+        """Whether a word of a crack stands in another sentence, which writes a figure of its own: "Pull it with 5 N/mm. The toughness is also 5 N/mm"."""
+        if opens <= at < closes:
+            return False
+        first = max((e.end() for e in _SENTENCE.finditer(text, 0, at)), default=0)
+        last = e.start() if (e := _SENTENCE.search(text, at)) else len(text)
+        return any(first <= m.start() < last and (_WIDTH_UNIT.match(text, m.end()) or _OF_A_CRACK.match(text, m.end())) for m in seen)
+
     out: list[Figure] = []
     for m in seen:
         start, stop = m.span()
@@ -185,9 +209,15 @@ def figures(text: str) -> list[Figure]:
         # "the load is 2 N/mm" says so itself, unless its own sentence opens with an energy: "the energy release rate at the load is 0.4 N/mm"; any looser word only where no
         # word of a crack is left that the figure may be of
         opens = max((m.end() for m in _SENTENCE.finditer(text, max(0, start - 400), start)), default=0)
+        closes = m_end.start() if (m_end := _SENTENCE.search(text, end)) else len(text)
+        near = [w for w in unmet if not _elsewhere(w.start(), opens, closes)]
+        tested = _TESTED.search(text, opens, closes) is not None
+        size_named = any(_NAMES.fullmatch(w[0]) for w in unmet)
+        said_so = bool(_THE_LOAD.search(before) or _LOAD_AFTER.match(text, behind) or _LOAD_AFTER.match(text, end)
+                       or (size >= _LEAST or energies) and (_CARRIED.search(before) or _AT_FIRST.search(before) and _THEN_ASKED.match(text, end)))
         load = bool(_LOAD_IS.search(before)) and not any(opens <= w.start() < start for w in unmet) \
-            or not unmet and bool(_THE_LOAD.search(before) or _CARRIED.search(before) or _LOAD_AFTER.match(text, behind) or _LOAD_AFTER.match(text, end))
-        most = _MOST_NAMED if any(_NAMES.fullmatch(w[0]) for w in unmet) else _MOST
+            or said_so and (not near and not tested or size > _MOST_TESTED and not size_named)
+        most = _MOST_NAMED if near or size_named else _MOST_TESTED if tested else _MOST
         energy = start in energies
         if value in settled:
             of = settled[value]
