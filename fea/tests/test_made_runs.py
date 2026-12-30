@@ -85,7 +85,7 @@ def test_a_strength_is_kept_only_where_it_is_known_on_both_meshes_and_does_not_m
 
 def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes_agree():
     peak = {"name": "stress at holes", "passed": False, "walls": ["W1"], "says": "a peak this sharp is read low"}
-    said = m.untrusted({"checks": [{"name": "equilibrium", "passed": True}, {"name": "buckling", "passed": False}, peak]})
+    said = m.untrusted({"checks": [{"name": "equilibrium", "passed": True}, {"name": "buckling", "passed": False, "walls": ["W1"], "says": "W1 is pushed"}, peak]})
     assert said == "a peak this sharp is read low" and m.untrusted({"checks": [{**peak, "passed": True}]}) is None
     for known, even in ((True, False), (False, True)):
         kept = m.strength(mesh(), mesh(known=known, even=even, untrusted=said))
@@ -145,3 +145,10 @@ def test_every_design_of_the_library_states_its_places():
     for places in listed.values():
         assert len({(p["is"], p["wall"], p["id"]) for p in places}) == len(places)
     assert [p["is"] for p in listed["lightened-plate"]] == ["wall"] + ["edge"] * 4 + ["hole"] * 3
+
+
+@needs_gmsh
+def test_a_tubes_finer_mesh_follows_its_curve_as_closely_as_the_solver_asks():
+    record = m.make(1, 9)
+    assert record["state"] == "solved" and record["settled"]
+    assert next(c["passed"] for c in record["checks"] if c["name"] == "mesh at small features")

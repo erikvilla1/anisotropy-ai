@@ -18,6 +18,7 @@ What a record may say:
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
   every place it calls singular (`part_solve.singular_places`), on both meshes. A straight part pulled with its ends free to narrow has
   no peak at its held edge, but the solver marks every value there as unknown by where it lies.
+- `buckling_not_checked` is true where a wall is pushed: the part may buckle before the load its strength ratio speaks of.
 - `by_hand` is laminate theory's answer for a straight part that is only pulled, for comparison; None for every other run.
 
 The ways (`WAYS`) take a part map and no design's name: which edges are an end, what is held and what is pushed come from where the
@@ -386,9 +387,12 @@ def read(solved, part_map: dict) -> dict:
 
 
 def untrusted(answer: dict) -> str | None:
-    """What the answer's own checks say of a wall whose strength ratio they do not trust; None where they trust every wall's. One such
-    wall is enough: its ratio can read high, so it may be the part's lowest whatever another wall's says."""
-    said = [check["says"] for check in answer["checks"] if check.get("passed") is False and check.get("walls")]
+    """What the checks of the stress at holes and of the mesh at small features say of a wall whose strength ratio they do not trust;
+    None where they trust every wall's. One such wall is enough: its ratio can read high, so it may be the part's lowest whatever another
+    wall's says. That a pushed wall's buckling was not checked is another matter (`buckling_not_checked`): the ratio is right as read."""
+    from .part_solve import HOLE_CHECK, MESH_CHECK
+
+    said = [check["says"] for check in answer["checks"] if check["name"] in (HOLE_CHECK, MESH_CHECK) and not check.get("passed")]
     return "; ".join(said) or None
 
 
@@ -412,7 +416,7 @@ def strength(coarse: dict, fine: dict) -> dict:
 def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
     """The part on the rule's mesh, and on one `RATIO` times finer, its holes' rings refined there until the solver's study of them ends."""
     from . import part_hole_study
-    from .part_solve import ACROSS_OURS, default_element_size, expected_elements, narrow_floor, solve
+    from .part_solve import ACROSS_OURS, TURN_A_CURVE_DEG, default_element_size, expected_elements, narrow_floor, solve
     from .part_settle import rows_at
 
     size, _ = default_element_size(part_map)
@@ -423,6 +427,9 @@ def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
             count, last = expected_elements(part_map, size), count
             if count <= COARSE_MOST or count >= last:
                 break
+    tightest = [min(radius) for wall in part_map["walls"] if (radius := (wall.get("shape") or {}).get("radius_mm"))]
+    if tightest:  # the finer mesh follows every curve as closely as the solver asks before it trusts the stress there
+        size = min(size, float(f"{0.999 * RATIO * min(tightest) * math.radians(TURN_A_CURVE_DEG):.4g}"))
     rows = narrow_floor(part_map, size, max(0.0, COARSE_MOST - count), most_rows=ACROSS_OURS)  # rows across narrow walls, as the solve lays them
     coarse = solve(step, part_map, setup, element_size_mm=size, across=rows, size_rule="the first of a made run's two meshes")
     rows = rows_at(size / RATIO, size, coarse.model.across)
@@ -467,7 +474,7 @@ def make(seed: int, number: int) -> dict:
               "way": None, "setup": None, "held_at": [], "loaded_at": [], "part": None, "straight_pull": False, "by_hand": None,
               "solver": {"name": SOLVER, "version": __version__}, "commit": commit(), "state": "refused", "why_not": None, "settled": None, "movement_mm": None,
               "along_load_mm": None, "movement_change": None, "small_movement": None, "strength_ratio": None, "strength_known_by": None, "strength_why": None, "strength_change": None,
-              "failure_mode": None, "meshes": [], "checks": []}
+              "failure_mode": None, "buckling_not_checked": None, "meshes": [], "checks": []}
     try:
         with tempfile.TemporaryDirectory(prefix="made-") as folder:
             step = Path(folder) / "part.step"
@@ -483,6 +490,7 @@ def make(seed: int, number: int) -> dict:
             moved = share(coarse["movement_mm"], fine["movement_mm"])
             record |= {"state": "solved", "meshes": [coarse, fine], "movement_mm": fine["movement_mm"], "along_load_mm": fine["along_load_mm"], "movement_change": moved,
                        "settled": moved is not None and moved <= SETTLED, "small_movement": fine["movement_mm"] <= SMALL * record["part"]["longest_mm"],
+                       "buckling_not_checked": any(c["name"] == "buckling" and not c.get("passed") for c in solved[1].answer["checks"]),
                        "checks": [{"name": c["name"], "passed": c.get("passed")} for c in solved[1].answer["checks"]], **strength(coarse, fine)}
     except (ShapeError, PartSetupRefused, NotOffered) as refusal:
         record["why_not"] = str(refusal)
@@ -498,7 +506,7 @@ def shape(part_map: dict) -> dict:
 
 
 def second_solver(record: dict) -> dict:
-    """The same part and setup on the run's first mesh, solved by CalculiX: its movement beside our shell's on that mesh."""
+    """The same part and setup solved by CalculiX on a mesh of the run's first size: its movement beside our shell's at that size."""
     from .part_solve import solve
 
     with tempfile.TemporaryDirectory(prefix="made-") as folder:

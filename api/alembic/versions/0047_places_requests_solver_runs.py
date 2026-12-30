@@ -113,6 +113,7 @@ def upgrade() -> None:
         sa.Column("strength_known_by", sa.String(20)),
         sa.Column("strength_why", sa.Text),
         sa.Column("failure_mode", sa.String(60)),
+        sa.Column("buckling_not_checked", sa.Boolean),
         *_numbers("hand_along_load_mm", "hand_strength_ratio"),
         # what answered
         *_numbers("coarse_element_mm", "fine_element_mm"),
@@ -127,7 +128,7 @@ def upgrade() -> None:
         sa.CheckConstraint("made_by IN ('made_runs')", name="solver_runs_made_by_known"),
         sa.CheckConstraint("state IN ('solved', 'refused', 'stopped')", name="solver_runs_state_known"),
         sa.CheckConstraint("(state = 'solved') = (why_not IS NULL)", name="solver_runs_why_not"),
-        sa.CheckConstraint("(state = 'solved') = (movement_mm IS NOT NULL AND settled IS NOT NULL AND setup IS NOT NULL)", name="solver_runs_solved_has_answer"),
+        sa.CheckConstraint("(state = 'solved') = (movement_mm IS NOT NULL AND settled IS NOT NULL AND setup IS NOT NULL AND buckling_not_checked IS NOT NULL)", name="solver_runs_solved_has_answer"),
         sa.CheckConstraint("state = 'solved' OR (movement_mm IS NULL AND settled IS NULL AND strength_ratio IS NULL AND along_load_mm IS NULL)",
                            name="solver_runs_no_answer_unsolved"),
         sa.CheckConstraint("(strength_ratio IS NULL) = (strength_known_by IS NULL)", name="solver_runs_strength_known"),

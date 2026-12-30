@@ -28,7 +28,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - **`solver_runs`**: one row a made run: the part and every size, each ply, the material, the places held and loaded, the setup, both meshes, the result, the solver's version and the commit. Refused and stopped runs are rows with their reason. Its id is the digest of what was asked and the code that answered.
 - **How a run is made.** Its seed and number alone fix it. A design's lengths are multiplied by 0.85 to 1.20; a unidirectional tape of the library, one of three ply thicknesses and one of six symmetric layups are drawn by chance; the part is pulled with both ends free to narrow, bent by its end, pressed, or held at its holes, by where its edges lie and never by its name. Straight parts are pulled in one of three of their runs, since a hand formula answers those.
 - **Settled** means the movement on a mesh 1.5 times finer is within 3 %.
-- **A strength is kept** only where the two meshes agree within 3 %, no check of the solver leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
+- **A strength is kept** only where the two meshes agree within 3 %, neither the solver's check of its holes nor of its mesh leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
 - No model is trained here, and no language model is asked.
 
 ## Why (evidence)
@@ -42,7 +42,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - The rows can be asked by part, size, layup and load, and each says what it does not know.
 - A straight part's bending strength is mostly empty: its lowest value lies at a fold or a clamped end, where the shell model has no finite value.
 - A hole drawn by several curves cannot be held whole by the solver yet, so the rib with a box spar is held at its round holes.
-- The runs hold small movements only, no buckling and no damage; a check that did not pass is listed in the row.
+- The runs hold small movements only, no buckling and no damage. A pushed part says that its buckling was not checked, and every check that did not pass is listed in the row.
 
 ## How we will know it was wrong
 

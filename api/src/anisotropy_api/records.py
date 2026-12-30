@@ -672,6 +672,7 @@ class SolverRunRow(Base):
     strength_known_by: Mapped[str | None] = mapped_column(String(20))
     strength_why: Mapped[str | None] = mapped_column(Text)
     failure_mode: Mapped[str | None] = mapped_column(String(60))
+    buckling_not_checked: Mapped[bool | None] = mapped_column(Boolean)  # a wall is pushed: the part may buckle before that load
     hand_along_load_mm: Mapped[float | None] = mapped_column(Float)
     hand_strength_ratio: Mapped[float | None] = mapped_column(Float)
     coarse_element_mm: Mapped[float | None] = mapped_column(Float)
