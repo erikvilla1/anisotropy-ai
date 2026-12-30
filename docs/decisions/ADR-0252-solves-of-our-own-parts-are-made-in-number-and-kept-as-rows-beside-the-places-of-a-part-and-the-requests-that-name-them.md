@@ -50,7 +50,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
   Ours is the nearer one, but neither shell is right beside a hole that narrow, so such runs are not made.
 - A rib's first mesh moved 4.0 % less than CalculiX's on the same mesh and its finer one within 0.4 %. The second solver is therefore compared with the movement the run keeps; the first mesh's difference is written beside it.
 - At a clamp the solver's shell gives plate theory's value and calls it known. With every ply solid there is no such value: beside a straight clamped edge of a 3 mm plate the lowest ratio was 91.6 on 12 mm elements and 72.2 on 8 mm, and the shell's 114.5 and 114.1. How a real clamp holds decides the stress there. Three thicknesses is a rule of thumb for how far a clamp is felt, not a measured length.
-- Three of ten runs made again differed from the eleventh digit on, on one processor too, hence the six digits.
+- Three of ten runs made again differed from the eleventh digit on, on one processor too, hence the six digits. One of ten more still differed, 775.369 against 775.368: the mesher numbers nodes by where they fall in memory, which changed the ninth digit and here the rounding. Started with its memory laid out alike, the same run gave the same bits three times. On another machine the last digit kept may differ by one.
 
 ## Consequences
 

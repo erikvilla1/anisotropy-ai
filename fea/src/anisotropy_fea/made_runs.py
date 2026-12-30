@@ -32,12 +32,14 @@ import hashlib
 import json
 import math
 import os
+import platform
 import random
 import subprocess
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -563,11 +565,23 @@ def second_solver(record: dict) -> dict:
 # ------------------------------------------------------------------------------------------------------------------------ many runs
 
 
-def apart(arguments: list[str], limit_s: float) -> dict:
-    """One run in a process of its own on one thread, so a run can neither stop another nor change its last digits."""
-    threads = {f"{name}_NUM_THREADS": "1" for name in ("OMP", "OPENBLAS", "MKL")}
+@cache
+def same_addresses() -> tuple[str, ...]:
+    """The command that starts a process with its memory laid out alike each time, where the machine has it and allows it; else none."""
+    command = ("setarch", platform.machine(), "-R")
     try:
-        done = subprocess.run([sys.executable, "-m", "anisotropy_fea.made_runs", *arguments], capture_output=True, text=True, timeout=limit_s,
+        return command if subprocess.run([*command, "true"], capture_output=True, timeout=20).returncode == 0 else ()
+    except (OSError, subprocess.SubprocessError):
+        return ()
+
+
+def apart(arguments: list[str], limit_s: float) -> dict:
+    """One run in a process of its own on one thread, so a run can neither stop another nor change its last digits. The mesher numbers a
+    part's nodes by where they fall in memory, so the process's memory is laid out alike each time (`same_addresses`): without it the
+    same run ended apart in its ninth digit, and one value of ten runs' was rounded the other way."""
+    threads = {**{f"{name}_NUM_THREADS": "1" for name in ("OMP", "OPENBLAS", "MKL")}, "PYTHONHASHSEED": "0"}
+    try:
+        done = subprocess.run([*same_addresses(), sys.executable, "-m", "anisotropy_fea.made_runs", *arguments], capture_output=True, text=True, timeout=limit_s,
                               env={**os.environ, **threads})
     except subprocess.TimeoutExpired:
         return {"why_not": f"not finished in {limit_s:g} s"}
@@ -596,6 +610,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=float, default=300.0, help="seconds a run may take")
     parser.add_argument("--one", type=int, help="make this number alone and print its record")
     parser.add_argument("--second", type=int, help="solve this many of the file's solved runs, chosen by the seed, again with CalculiX")
+    parser.add_argument("--again", type=int, help="make this many of the file's solved runs, chosen by the seed, once more")
     parser.add_argument("--second-of", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.second_of is not None:
@@ -610,6 +625,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.out is None:
         parser.error("--out names the file of records")
     held = [json.loads(line) for line in args.out.read_text(encoding="utf-8").splitlines()] if args.out.exists() else []
+    if args.again is not None:
+        numbers = random.Random(f"{args.seed}:again").sample(sorted(r["number"] for r in held if r["state"] == "solved"), args.again)
+        with ThreadPoolExecutor(args.at_once) as pool, args.out.with_suffix(".again.jsonl").open("w", encoding="utf-8") as out:
+            for row in pool.map(lambda number: apart(["--seed", str(args.seed), "--one", str(number)], args.limit), numbers):
+                out.write(json.dumps(row) + "\n")
+        return 0
     if args.second is not None:
         chosen = random.Random(f"{args.seed}:second").sample(sorted((r for r in held if r["state"] == "solved"), key=lambda r: r["number"]), args.second)
         with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(args.at_once) as pool:
