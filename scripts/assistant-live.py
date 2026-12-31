@@ -135,7 +135,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     for stage in listed.stages:
         mine = part_clicks.carried(body.get("picks"), part_map, orchestrator.sentence_of(stage["words"]), read.sentence)
 
-        def plan_it() -> Any:
+        def plan_it(stage: dict[str, Any] = stage, mine: Any = mine, setup: Any = setup) -> Any:
             with planner.given_back(stage.pop("given_back", None)):
                 return part_planner.make_part_plan(assistant, mine.sentence, part_planner.with_clicks(part_planner.read_offer(part_map, setup, damaged), mine.clicks),
                                                    checker, [], stage["agents"], past)
