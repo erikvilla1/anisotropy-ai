@@ -1151,7 +1151,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated", "fracture_energy", "no_strengths"]
     settled_by: Literal["factor"] | float | None = None  # for no_factor: this very factor of safety stated later, or any one; None, only the whole joint stated anew
     needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
     factor: FactorStated | None = None  # with `factor_stated` alone: what it comes to and where it is counted
@@ -1375,7 +1375,8 @@ class AssistantInfo(Contract):
     `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
     stages are worked and the deployment's switch is on. `start_on_model`: whether a statement that names no section starts on the one
     model with no pick of a section (ADR-0206 amendment 33), on the same two conditions. `readings`: whether a stated plate problem is
-    read into fields the engineer confirms before it is set up (ADR-0233): a model reads and readings are kept."""
+    read into fields the engineer confirms before it is set up (ADR-0233): a model reads and readings are kept. `repair_readings`: the
+    same of a whole repair written in one message (ADR-0254), where the deployment's switch is on too."""
 
     proposes: bool
     provider: str | None
@@ -1385,6 +1386,7 @@ class AssistantInfo(Contract):
     plates_on_model: bool = False
     start_on_model: bool = False
     readings: bool = False
+    repair_readings: bool = False
 
 
 class CouponSummary(Contract):
@@ -2493,7 +2495,8 @@ class PlanStep(Contract):
                   "compare",  # a bonded joint worked at several values of one input (ADR-0184 amendment 32)
                   "derive",  # a bonded joint's formula in letters (ADR-0184 amendment 38)
                   "improve",  # every input of a joint tried, and ranked by what it helps (ADR-0236 amendment 1)
-                  "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
+                  "read_statement",  # a stated problem as read, which the engineer confirms (ADR-0233)
+                  "read_repair"]  # a whole repair message as read, which the engineer confirms (ADR-0254)
     line: str
     quote: str | None
     regions: list[str]
@@ -2569,7 +2572,7 @@ class ReadingRequest(Contract):
 class ReadingChoices(Contract):
     """What the engineer picked among a reading's own choices, by the choice's key: "zero": "x"."""
 
-    choices: Annotated[dict[Annotated[str, Field(max_length=20)], Annotated[str, Field(max_length=120)]], Field(max_length=20)] = {}
+    choices: Annotated[dict[Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=120)]], Field(max_length=20)] = {}
 
 
 class ReadingOutput(Contract):
@@ -2595,6 +2598,19 @@ class ReadingConfirmed(Contract):
     project: str
     plan: str
     base: str
+    run_id: str | None = None
+
+
+class RepairReadingConfirmed(Contract):
+    """A confirmed repair (ADR-0254): the `page` that holds it, its `kind`, its `table` as that page keeps it (null where only its size could be
+    worked), an answer to every question of the message in the order asked, each a value or the sentence that says why there is none, and the
+    `limits` of what was worked."""
+
+    page: Literal["repair", "scarf"]
+    kind: Literal["external", "flush", "scarf"]
+    table: dict[str, Any] | None
+    answers: list[dict[str, Any]]
+    limits: list[str]
     run_id: str | None = None
 
 

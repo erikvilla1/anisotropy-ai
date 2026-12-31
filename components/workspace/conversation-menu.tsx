@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { History, Plus, Trash2 } from "lucide-react";
+import { BACKUP_NOTE } from "@/lib/backup-note";
 import { Slot } from "./canvas-slots";
 import { useConversation } from "./conversation";
 
@@ -60,7 +61,7 @@ export function ConversationHead({ title, what }: { title: string; what: string 
                 <li key={c.id} data-current={c.id === id}>
                   {asking === c.id ? (
                     <div className="conv-ask" role="alertdialog" aria-label="Delete this conversation?">
-                      <span>Delete it and its {what} for good?</span>
+                      <span>Delete it and its {what} for good? {BACKUP_NOTE}</span>
                       <button type="button" className="studio-text-button" data-testid="conversation-delete-yes"
                         onClick={() => { void remove(c.id).then((done) => { setAsking(null); setProblem(done ? "" : "It could not be deleted right now. Try again."); }); }}>Delete</button>
                       <button type="button" className="studio-text-button" onClick={() => setAsking(null)}>Keep</button>

@@ -329,9 +329,9 @@ class Scripted:
         return Reading(self.readings.pop(0), "claude", "a-model")
 
 
-def test_the_reader_is_an_agent_with_a_call_of_its_own_and_no_tool():
+def test_the_reader_is_an_agent_with_a_call_for_each_form_and_no_tool():
     spec = specialists.agent("reader")
-    assert spec.tools == () and list(spec.words) == ["statement"] == list(specialists.AGENT_CALLS["reader"])
+    assert spec.tools == () and list(spec.words) == ["statement", "repair"] == list(specialists.AGENT_CALLS["reader"])
     assert statement_reader.WORDS.record()["agents"] == {"reader": spec.version}
     assert_within_limits(statement_reader.schema())
 

@@ -1,0 +1,1 @@
+Added: every night a locked copy of the database and of customers' files is made, brought back and compared, and deleted within 30 days; where something is deleted for good, the page says a locked copy is kept for up to 30 days (ADR-0253).

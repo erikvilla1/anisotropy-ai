@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import orchestrator_bank  # noqa: E402
 import part_start_bank  # noqa: E402
 import plate_reading_bank  # noqa: E402
+import repair_reading_bank  # noqa: E402
 import report_bank  # noqa: E402
 import size_study_bank  # noqa: E402
 import verification_bank  # noqa: E402
@@ -507,10 +508,15 @@ def keep_spend() -> None:
         _write(folder / "spend.json", calls)
 
 
-def ask_plate_readings(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Each statement of a plate problem through the reader's own call and checks (ADR-0232), as its route makes them; the reading as
-    code judged it. On a dry run, the first round's requests still to pay for."""
-    from anisotropy_api import statement_reader
+def reading_bank(question: dict[str, Any]) -> Any:
+    """The bank a statement to read is of: a plate problem's, or a whole repair message's (ADR-0254)."""
+    return repair_reading_bank if question["feature"] == repair_reading_bank.FEATURE else plate_reading_bank
+
+
+def ask_readings(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each statement of a plate problem or a repair through the reader's own call and checks (ADR-0232, ADR-0254), as its route makes them; the
+    reading as code judged it. On a dry run, the first round's requests still to pay for."""
+    from anisotropy_api import repair_reader, statement_reader
 
     assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
@@ -518,7 +524,7 @@ def ask_plate_readings(questions: list[dict[str, Any]], store: Store, spend: Spe
         wanted: dict[str, dict[str, Any]] = {}
         for q in questions:
             try:
-                answers[q["id"]] = plate_reading_bank.as_got(statement_reader.make_reading(assistant, q["ask"], []))
+                answers[q["id"]] = reading_bank(q).as_got((repair_reader if reading_bank(q) is repair_reading_bank else statement_reader).make_reading(assistant, q["ask"], []))
             except Capture as capture:
                 wanted[capture.key] = capture.params
         if dry:
@@ -576,7 +582,7 @@ def run() -> int:
     parser.add_argument("--no-mcp", action="store_true", help="leave out the questions an MCP client answers")
     parser.add_argument("--agents-plan", action="store_true", help="work each part question as stages, each planned by its agents alone (ADR-0206 amendment 11), as ANISOTROPY_AGENTS_PLAN=on does")
     parser.add_argument("--readings", type=Path, default=plate_reading_bank.BANK, help="the plate-reading bank's file, or another of its shape")
-    parser.add_argument("--only", default="", help="of the plate-reading bank, the questions by number, comma separated; every one when empty")
+    parser.add_argument("--only", default="", help="of the plate-reading and repair-reading banks, the questions by number, comma separated; every one when empty")
     parser.add_argument("--dry-run", action="store_true", help="count the requests still to pay for and send nothing")
     args = parser.parse_args()
 
@@ -590,8 +596,9 @@ def run() -> int:
     starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
     verified = verification_bank.questions() if not wanted or verification_bank.FEATURE in wanted else []
     studied = size_study_bank.questions() if not wanted or size_study_bank.FEATURE in wanted else []
-    only = {f"{plate_reading_bank.FEATURE}#{n.strip()}" for n in args.only.split(",") if n.strip()}
-    read = [q for q in plate_reading_bank.questions(args.readings) if not only or q["id"] in only] if not wanted or plate_reading_bank.FEATURE in wanted else []
+    only = {n.strip() for n in args.only.split(",") if n.strip()}
+    read = [q for bank, path in ((plate_reading_bank, args.readings), (repair_reading_bank, repair_reading_bank.BANK)) if not wanted or bank.FEATURE in wanted
+            for q in bank.questions(path) if not only or q["id"].partition("#")[2] in only]
     unknown = wanted - {q["feature"] for q in [*questions, *staged, *reported, *starts, *verified, *studied, *read]}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
@@ -630,14 +637,14 @@ def run() -> int:
         stated, still_started = ask_starts(starts, store, spend, client, batch=not args.now, dry=args.dry_run) if starts else ({}, {})
         held, still_verified = ask_verifications(verified, store, spend, client, batch=not args.now, dry=args.dry_run) if verified else ({}, {})
         found, still_studied = ask_studies(studied, store, spend, client, batch=not args.now, dry=args.dry_run) if studied else ({}, {})
-        plates, still_read = ask_plate_readings(read, store, spend, client, batch=not args.now, dry=args.dry_run) if read else ({}, {})
+        plates, still_read = ask_readings(read, store, spend, client, batch=not args.now, dry=args.dry_run) if read else ({}, {})
         still = {**still, **still_staged, **still_reported, **still_started, **still_verified, **still_studied, **still_read}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
             client_turns = ask_mcp(mcp, args.store, spend, dry=True) if mcp else {"waiting": 0, "dollars": 0.0}
             print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent, "
                   f"{len(starts)} for the start of a part from words, {len(verified)} for the Verification agent, "
-                  f"{len(studied)} for the Optimization agent's study, {len(read)} plate problems to read and "
+                  f"{len(studied)} for the Optimization agent's study, {len(read)} plate problems and repairs to read and "
                   f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   f"proposals request. {client_turns['waiting']} of the MCP questions are not answered from the store, about "
@@ -705,12 +712,13 @@ def run() -> int:
                           size_study_bank.faults(q["live"]["study"], got), None, (got or {}).get("reason") or ""))
         for q in read:  # graded by code alone, field by field; one with nothing wanted yet is printed for a person to grade
             got = plates[q["id"]]
-            wants = (q.get("live") or {}).get("reading")
-            print(f"Reading of {q['id']}:\n{plate_reading_bank.shown(got)}\n")
-            items.append((q, got, "plate-reading", f"{q['page']} page, read", plate_reading_bank.shown(got)[:300].replace("\n", " "),
-                          [] if wants is None else plate_reading_bank.faults(wants, got), None, (got or {}).get("reason") or ""))
-        if read:
-            print(plate_reading_bank.score([(q, plates[q["id"]]) for q in read if (q.get("live") or {}).get("reading") is not None]))
+            bank, wants = reading_bank(q), (q.get("live") or {}).get("repair" if reading_bank(q) is repair_reading_bank else "reading")
+            print(f"Reading of {q['id']}:\n{bank.shown(got)}\n")
+            items.append((q, got, bank.FEATURE, f"{q['page']} page, read", bank.shown(got)[:300].replace("\n", " "),
+                          [] if wants is None else bank.faults(wants, got), None, (got or {}).get("reason") or ""))
+        for bank, key in ((plate_reading_bank, "reading"), (repair_reading_bank, "repair")):
+            if rows := [(q, plates[q["id"]]) for q in read if reading_bank(q) is bank and (q.get("live") or {}).get(key) is not None]:
+                print(bank.score(rows))
         for q in reported:
             got = written[q["id"]]
             line = report_bank.shown(got)

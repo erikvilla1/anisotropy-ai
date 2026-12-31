@@ -95,6 +95,26 @@ test("a value left out is asked for, the length a load needs is found, and slope
   await expect(cards(page).first()).toHaveAttribute("data-state", "old");
 });
 
+test("a fracture energy is no load: the answer keeps the repair's load and names it, a message that is only one changes nothing, and a figure that may be either is asked of", async ({ page }) => {
+  const sent = await play(page, ["factor-held", "energy", "energy-only", "energy-or-load", "energy"]);
+  await open(page);
+  await say(page, fixture("factor-held").proposed.ask); await agree(page);
+  await say(page, fixture("energy").proposed.ask);
+  await expect(cards(page)).toHaveCount(2);
+  await expect(cards(page).last()).toContainText('Not used: "GIc = 0.3 N/mm". This calculation takes no fracture energy or toughness.');
+  await expect(cards(page).last()).toContainText("600");
+  await expect(cards(page).last().getByTestId("scarf-card-lead")).not.toHaveText(/^Yes|What is checked/);
+  await say(page, fixture("energy-only").proposed.ask);
+  await expect(page.getByText("Nothing changed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/changes nothing\. The load is still 600\sN\/mm\./)).toBeVisible();
+  await expect(cards(page)).toHaveCount(2);
+  await say(page, fixture("energy-or-load").proposed.ask);
+  await expect(page.getByTestId("plan-question")).toHaveText(/^Is 0\.4\sN\/mm the load, or a fracture energy\?$/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/scarf-energy.png`, fullPage: true });
+  await say(page, "a fracture energy");
+  await expect.poll(() => sent.plans.at(-1)!.ask).toBe("0.4 N/mm opening. 0.4 N/mm is a fracture energy.");
+});
+
 test("the conversation is there again after a reload, and in the list of earlier ones", async ({ page }) => {
   const server = new Conversations();
   await play(page, ["slope"], true, server);

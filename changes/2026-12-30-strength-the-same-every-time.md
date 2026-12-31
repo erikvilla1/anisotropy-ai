@@ -1,0 +1,3 @@
+Fixed: a part whose plies are followed to failure answers one breaking load however busy the machine is: a long solve is stopped by the work it has taken and never by the clock, and one that still runs out of its job's time says so and gives no load (ADR-0205 amendment 14).
+Fixed: a part followed to failure on elements in rings round its holes has the same mesh at every run, where its nodes moved by a few millionths of a metre and its breaking load by up to 3 % (ADR-0205 amendment 14).
+Changed: a break is followed in about 60 % of the time it took, with the same loads: every ply is read in one pass and the matrix arithmetic is held to one processor (ADR-0205 amendment 14).

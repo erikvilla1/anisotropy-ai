@@ -87,7 +87,7 @@ export const FACTOR = "No factor of safety is counted here. If your message has 
  * answer, and what went with the scarf before this one, said once. */
 export type FactorNote = { factors?: FactorSaid[]; left?: LeftOut[]; unworked?: Unworked[]; ended?: FactorSaid[] };
 /** A part of a message with a number no value uses (amendment 6), in the engineer's words, and what the scarf's values have to be, by path, for it to be used. */
-export type LeftOut = { quote: string; needs?: Record<string, number[]> };
+export type LeftOut = { quote: string; needs?: Record<string, number[]>; /** a fracture energy's figure, which no value of a scarf takes (amendment 11) */ energy?: true };
 /** A value of the scarf by its path: the patch's own, or the laminate's where it has none of its own. A push is kept below zero, so its size is read. */
 export function valueAt(table: ScarfTable, path: string): number | null {
   const [of, key] = path.split("."), value = row(table, of)[key] ?? (of === "patch" ? row(table, "laminate")[key] : undefined);
@@ -101,14 +101,14 @@ const met = (needs: LeftOut["needs"], table: ScarfTable): boolean => !!needs && 
  * stated anew ends what was said of the one before. A factor of safety stated later ends nothing: the lowered strength it is counted over is still not lowered. */
 export function leftOpen(unread: readonly { quote: string; reason: string; needs?: Record<string, number[]> }[], steps: readonly { tool: string; change?: unknown }[], before: readonly LeftOut[], table: ScarfTable): LeftOut[] {
   const anew = steps.some((s) => s.tool === "describe" && (s.change as { whole?: unknown } | null | undefined)?.whole === true);
-  const now = unread.filter((p) => p.reason !== "factor_stated").filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs }): LeftOut => (needs ? { quote, needs } : { quote }));
+  const now = unread.filter((p) => p.reason !== "factor_stated").filter((p) => p.reason === "not_used" || p.reason === "held_already" || p.reason !== "no_factor" && /\d/.test(p.quote)).map(({ quote, needs, reason }): LeftOut => (reason === "fracture_energy" ? { quote, energy: true } : needs ? { quote, needs } : { quote }));
   const kept = anew ? [] : before.filter((b) => !now.some((p) => p.quote === b.quote));
   return [...kept, ...now.filter((p, k) => now.findIndex((q) => q.quote === p.quote) === k)].filter((p) => !met(p.needs, table));
 }
 /** What a conversation was kept with, read back. */
 export function keptLeft(values: unknown): LeftOut[] {
   const left = values && typeof values === "object" ? (values as { left?: unknown }).left : null;
-  return !Array.isArray(left) ? [] : left.filter((p): p is LeftOut => !!p && typeof p === "object" && typeof (p as LeftOut).quote === "string").map(({ quote, needs }) => (needs && typeof needs === "object" && Object.keys(needs).length && Object.values(needs).every(Array.isArray) ? { quote, needs } : { quote }));
+  return !Array.isArray(left) ? [] : left.filter((p): p is LeftOut => !!p && typeof p === "object" && typeof (p as LeftOut).quote === "string").map(({ quote, needs, energy }) => (energy === true ? { quote, energy } : needs && typeof needs === "object" && Object.keys(needs).length && Object.values(needs).every(Array.isArray) ? { quote, needs } : { quote }));
 }
 export const numbersOf = (text: string): number[] => (text.match(/\d+(?:\.\d+)?|\.\d+/g) ?? []).map(Number);
 const LEAVE_WORD = "(?:please\\s+|ok(?:ay)?,?\\s+|yes,?\\s+|just\\s+)*", LEAVE_IT = "(?:it|(?:that|this)(?:\\s+one)?|them|those|these|both|all\\s+of\\s+(?:it|them))", LEAVE_NUMBER = "(?:the\\s+|that\\s+)?(?:(?:safety\\s+factor|factor(?:\\s+of\\s+safety)?)\\s+(?:of\\s+)?)?\\d*\\.?\\d+\\s*(?:%|per\\s?cent)?(?:\\s+(?!and\\b|but\\b|then\\b|out\\b)[a-z-]+){0,3}?";
@@ -118,8 +118,10 @@ export const LEAVES_OUT = new RegExp(`^\\s*${LEAVE_WORD}(?:(?:leave|keep)\\s+(?:
 export const allOf = (said: readonly number[], among: readonly number[]): boolean => said.every((n) => among.includes(n));
 export const quoted = (left: readonly { quote: string }[]): string => left.map((p) => `"${shortened(p.quote)}"`).join("; ");
 /** First under the words of every answer while a number is left out. */
-function openWords({ left = [] }: FactorNote): string[] {
-  return left.length ? [`Not in these values: ${quoted(left)}. If it lowers a strength, the load can read too high, and a length too short. ${left.every((p) => p.needs) ? "State the value with it counted" : "State the scarf again with it counted"}, or say "leave it out".`] : [];
+function openWords({ left: all = [] }: FactorNote): string[] {
+  const left = all.filter((p) => !p.energy), energies = all.filter((p) => p.energy);
+  return [...(left.length ? [`Not in these values: ${quoted(left)}. If it lowers a strength, the load can read too high, and a length too short. ${left.every((p) => p.needs) ? "State the value with it counted" : "State the scarf again with it counted"}, or say "leave it out".`] : []),
+    ...(energies.length ? [`Not used: ${quoted(energies)}. This calculation takes no fracture energy or toughness. If ${energies.length > 1 ? "one of these" : "that"} is your load, say "the load is" and the figure, or say "leave it out".`] : [])];
 }
 /** No yes and no margin while a number or a factor of safety is left out, or a message that may have one was not worked. */
 const unsure = (note: FactorNote): boolean => !!note.left?.length || !!note.factors?.some(isOut) || !!note.unworked?.some(mayCount);
@@ -519,9 +521,20 @@ export const asksWhy = (message: string): boolean => !/\d/.test(message) && /^\s
 
 // only spaces and marks that end a sentence may stand about it: "yes?" and "yes ✗" are no yes
 const YES = /^\s*(?:yes|yep|yeah|yup|right|correct|exactly|ok(?:ay)?|sure|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so))(?:[\s,]+(?:please|thanks|thank you|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so)|(?:that|this)\s+is|it\s+is))?[\s.,!]*$/i;
+const A_LOAD = "(?:(?:the|a|my|our|an)\\s+)?(?:applied\\s+|running\\s+|line\\s+)?loads?", AN_ENERGY = "(?:(?:the|a|its|an)\\s+)?(?:fracture\\s+energ(?:y|ies)|energ(?:y|ies)|(?:fracture\\s+)?toughness(?:es)?|G_?I{1,3}c?|energy\\s+release\\s+rates?)";
+const EITHER = new RegExp(`^\\s*(?:(?:it|that|this)(?:['’]s|\\s+is|\\s+was)\\s+|(?:they|those|these)(?:['’]re|\\s+are)\\s+|i\\s+mean(?:t)?\\s+)?(?:(${A_LOAD})|${AN_ENERGY})(?=\\s*(?:[.,;!]|$|please\\b|thanks\\b))[\\s.,;!]*`, "i");
+/** The answer to "Is 0.4 N/mm the load, or a fracture energy?" said of its figure, since the planner reads the answer after the message and not the question (amendment 11); null for any other question or answer. */
+function loadOrEnergy(question: string, message: string): string | null {
+  const asked = /^(?:Is|Are) (\S.*?) the loads?, or (?:a fracture energy|fracture energies)\?$/.exec(question.trim()), said = asked && EITHER.exec(message);
+  if (!asked || !said) return null;
+  const many = question.startsWith("Are"), rest = message.slice(said[0].length).trim();
+  return `${asked[1]} ${many ? "are" : "is"} ${said[1] ? (many ? "loads" : "the load") : many ? "fracture energies" : "a fracture energy"}.${rest ? ` ${rest}` : ""}`;
+}
 /** A "yes" to "Is this right: ...?" as the values it says yes to, and an answer that only counts, "the second", as the one of the two things the question offered that it means: the planner reads the message with the answer after it and not the question
  * (ADR-0243 amendment 7). Any other answer is as written. */
 export function picked(question: string, message: string): string {
+  const either = loadOrEnergy(question, message);
+  if (either) return either;
   const asked = /^Is this right: (.+)\? If not, please say which is which\.$/.exec(question.trim());
   if (asked) return YES.test(message) ? `${cap(asked[1])}.` : message;
   const two = /^(?:Is|Are) .+? ((?:the|for)\b.+), or (.+)\?$/.exec(question.trim()), which = /^\W*(?:(?:it['’]?s|it is|i mean|use|take)\s+)?(?:the\s+)?(?:(first|former|1st|1)|(second|latter|last|2nd|2))(?:\s+(?:one|option|of (?:them|the two)))?\W*$/i.exec(message);

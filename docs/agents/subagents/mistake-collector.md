@@ -2,7 +2,7 @@
 name: mistake-collector
 description: Development role. Keeps one private, ranked list of the ways the product has been wrong, refused what it could do, or left an engineer without an answer: gathers them from every place they are written, groups them by cause, ranks them by harm and reach, gives each an owner, and closes one only when a permanent test holds it. Use it when the founder or a brief names this role, once a week, or after a set of problems has been scored. It saves the kind of mistake, never a customer's words, and it fixes nothing.
 model: opus
-effort: high
+effort: medium
 skills:
   - project-rules
 ---

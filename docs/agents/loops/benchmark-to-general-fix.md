@@ -33,6 +33,8 @@ The founder's rule, 2026-12-08 (ADR-0047 amendment 2 quotes his words): when the
 
 - **Passed and solved by our AI.** The product's AI set the model up correctly, the numbers are inside the marks on a settled mesh, and it told the customer the compared values. The researcher checks the record, the report writer writes it, the founder receives it.
 - **Cannot reach, with the reason shown.** The theory in use does not hold for this problem (a shell on a thick plate, for example) and the product says so to the customer. This is a stated limit of validity. It is recorded as such and never as a pass. Whether to build the physics that would reach it is the founder's decision.
+- **Three fixes of one fault did not mend it.** Each counts once the benchmark was examined again at step 9 and the same fault was still there. The loop stops on that fault, and the founder is told what was tried, what each try showed and what is thought to be missing. Work on other faults goes on. A fourth try needs his word.
+- **The spend limit is reached.** Paid examinations keep to the limits the founder set for testing (ADR-0121); at the limit the loop waits.
 - **The founder decides to stop or pause.**
 
 A loop does not stop because a result looks close, and it does not stop at a passing control: a control passing while the AI fails is the finding that the AI lacks something.

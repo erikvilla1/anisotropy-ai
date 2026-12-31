@@ -1,0 +1,93 @@
+{
+ "page": "repair",
+ "kind": "external",
+ "table": {
+  "units": "mm-MPa",
+  "kind": "external",
+  "parent": {
+   "E1": 138000.0,
+   "E2": 9500.0,
+   "G12": 5200.0,
+   "nu12": 0.29,
+   "ply_thickness": 0.19,
+   "name": "The laminate ply as described",
+   "layup": [
+    0.0,
+    45.0,
+    -45.0,
+    90.0,
+    90.0,
+    -45.0,
+    45.0,
+    0.0
+   ]
+  },
+  "patch": {
+   "layup": [
+    0.0,
+    45.0,
+    -45.0,
+    0.0
+   ],
+   "overlap": 20.0
+  },
+  "steps": {
+   "count": 4,
+   "plies": 1,
+   "length": 8.0
+  },
+  "damage": {
+   "diameter": 30.0
+  },
+  "applied": {
+   "load": 180.0
+  },
+  "adhesive": {
+   "shear_modulus": 700.0,
+   "thickness": 0.15,
+   "shear_strength": 38.0
+  }
+ },
+ "answers": [
+  {
+   "n": 1,
+   "what": "margin",
+   "quote": "What is the margin",
+   "words": "The margin is +0.05 on the glue's first yield: the glue starts to yield in shear at 189.6 N/mm, against the 180 N/mm asked.",
+   "name": "margin",
+   "value": 0.05328283868067207,
+   "unit": ""
+  },
+  {
+   "n": 2,
+   "what": "bond_shear",
+   "quote": "the highest shear in the glue",
+   "words": "The largest shear stress in the glue is 36.08 MPa, in the whole patch.",
+   "name": "largest shear stress",
+   "value": 36.07767885746462,
+   "unit": "MPa"
+  },
+  {
+   "n": 3,
+   "what": "share_of_undamaged",
+   "quote": "How much of the undamaged strength do we get back",
+   "words": "The hand calculation of a stepped patch works the glue alone, so the undamaged laminate's strength is not worked and there is no share of it to give.",
+   "name": "",
+   "value": null,
+   "unit": ""
+  },
+  {
+   "n": 4,
+   "what": "margin",
+   "quote": "What if the steps were 12 mm",
+   "words": "With 12 mm steps: the margin is +0.05 on the glue's first yield: the glue starts to yield in shear at 189.6 N/mm, against the 180 N/mm asked. That is the same as without the change.",
+   "name": "margin",
+   "value": 0.05328457953059096,
+   "unit": ""
+  }
+ ],
+ "limits": [
+  "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress."
+ ],
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
+}
