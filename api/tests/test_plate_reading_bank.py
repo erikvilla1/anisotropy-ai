@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import plate_reading_bank as bank  # noqa: E402
 
 EVERY = bank.questions()
-SHOWS = (ROOT / "api" / "src" / "anisotropy_api" / "statement_reader.py").read_text(encoding="utf-8")
+SHOWS = "".join((ROOT / "api" / "src" / "anisotropy_api" / name).read_text(encoding="utf-8") for name in ("statement_reader.py", "reading_core.py"))
 
 
 def got(raw: dict, statement: str) -> dict:
@@ -38,7 +38,7 @@ def test_the_bank_asks_of_every_field_in_enough_ways_and_the_agents_file_names_i
     assert all(set(q["live"]["reading"]) <= set(statement_reader.ABOUT) and len(q["live"]["judge"]) > 20 and q["source"] for q in EVERY)
     assert any(not q["live"]["reading"] for q in EVERY), "a statement that is no plate"
     chosen = json.loads((ROOT / "api" / "specialists" / "reader" / "bank.json").read_text(encoding="utf-8"))
-    assert chosen["agent"] == statement_reader.AGENT and chosen["banks"] == ["plate-reading.json"] and chosen["count"] == len(EVERY)
+    assert chosen["agent"] == statement_reader.AGENT and chosen["banks"][0] == "plate-reading.json" and chosen["count"] >= len(EVERY)
 
 
 @pytest.mark.parametrize("question", EVERY, ids=[q["id"] for q in EVERY])

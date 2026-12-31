@@ -46,7 +46,7 @@ def test_a_pull_request_is_asked_a_question_once_and_a_later_run_only_what_did_n
     def ask(questions, *_, **__):
         asked.append([q["id"] for q in questions])
         raise live.OverBudget("the test asks nothing")
-    monkeypatch.setattr(live, "ask_plate_readings", ask)
+    monkeypatch.setattr(live, "ask_readings", ask)
     assert ran(live, monkeypatch, tmp_path, "--features", bank, "--pull", "12") == 3 and asked == [[q["id"] for q in every]]
     assert not (tmp_path / "pulls.json").exists()  # stopped before its report: the pull request has not had its check
 
@@ -79,7 +79,7 @@ def test_a_run_that_reached_its_report_keeps_what_the_pull_request_was_asked(liv
     bank = live.plate_reading_bank
     questions = [{"id": f"{bank.FEATURE}#{n}", "feature": bank.FEATURE, "ask": "a plate", "page": "part"} for n in (1, 2)]
     monkeypatch.setattr(bank, "questions", lambda *_: list(questions))
-    monkeypatch.setattr(live, "ask_plate_readings", lambda asked, *_, **__: ({q["id"]: {} for q in asked}, {}))
+    monkeypatch.setattr(live, "ask_readings", lambda asked, *_, **__: ({q["id"]: {} for q in asked}, {}))
     monkeypatch.setattr(bank, "shown", lambda got: "read")
     monkeypatch.setattr(bank, "faults", lambda *_: ["misread"])
     (tmp_path / "pulls.json").write_text(json.dumps({"11": {"bond#1:chat": "2026-12-24"}, "12": {"bond#1:chat": "2026-12-25"}}), encoding="utf-8")

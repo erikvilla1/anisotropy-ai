@@ -12,28 +12,23 @@ Nothing unsure is settled by a guess (ADR-0003), and nothing here computes a res
 
 from __future__ import annotations
 
-import hashlib
-import json
-import re
-from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import setup_tools, specialists
+from . import reading_core, specialists
 from .layup_code import NotACode, Stack, expanded, same_code
-from .planner import Checked, Planned, plan_with
+from .planner import Checked, Planned
 from .planner_kinds import _step
-from .statement_words import Unit, number, ply_named, says, unit, writes
+from .reading_core import (APART, TAPE, WHY, WHY_WORDS, WOVEN, Quantity, Reading, Shown, _angle, _many, _mm, _of, _one, _plain, _row_ply,
+                           _stack_words, library_named)
+from .statement_words import number, ply_named, unit, writes
 
-_LETTERS = re.compile(r"[^a-z0-9]")
 SCHEMA = "anisotropy.statement-reading.v1"
 AGENT, CALL = "reader", "statement"
 FIELDS = ("size", "layup", "zero", "supports", "loads", "units", "places", "asks")
 SHOWN = {"size": "Size", "layup": "Plies", "zero": "0° direction", "supports": "Supports", "loads": "Loads", "units": "Units",
          "places": "Places", "asks": "Asked", "material": "Material"}
 ABOUT = (*FIELDS, "material")
-STATES = ("read", "assumed", "check", "missing")
-APART = Decimal("0.03")  # two printings of one quantity further apart than this are shown as two
 THIN = 100  # a side this many times the thickness: an edge free to slide along itself then moves the deflection by about 0.2 % (ADR-0232)
 PLY = (Decimal("0.00002"), Decimal("0.0015"))  # m: what one ply's thickness is, a thin tape to a heavy fabric
 MODULUS = {"E1": (Decimal("1e9"), Decimal("1e12")), "E2": (Decimal("1e8"), Decimal("5e11")), "G12": (Decimal("1e8"), Decimal("2e11")),
@@ -60,34 +55,14 @@ CRITERIA = ("not_said", "max_stress", "tsai_hill", "tsai_wu", "other")  # the fa
 LOADED_EDGES = ("not_said", "x_low", "x_high", "y_low", "y_high", "free_edge", "opposite_edge")
 SIDES = {"x_low": "The edge where x starts", "x_high": "The edge where x ends", "y_low": "The edge where y starts", "y_high": "The edge where y ends"}
 FACING = {"x_low": "x_high", "x_high": "x_low", "y_low": "y_high", "y_high": "y_low"}
-# how a material's name says that its plies are woven, or that they are not
-WOVEN = re.compile(r"\b(?:\d*k[- ]?)?(?:plain[- ]weave|pw|(?:[458]|four|five|eight)[- ]?(?:hs|h|harness)(?:[- ]satin)?|satin(?:[- ]weave)?|twill(?:[- ]weave)?|woven|weave|"
-                   r"(?<!crimp )(?:fabric|cloth))(?:\s+\d+k)?\b", re.I)
-TAPE = re.compile(r"\b(?:(?:slit[- ]|uni)?tape|unidirectional|uni|ud)\b", re.I)
 GRAVITY = Decimal("9.80665")  # m/s^2, standard
 HOWS = ("value", "plot", "compare", "find_load", "yes_no")
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
 SYMBOLS = {"F12": "f12*", "nu12": "ν12", "alpha1": "α1", "alpha2": "α2"}
 ROLES = ("E1", "E2", "G12", "G13", "G23", "nu12", "alpha1", "alpha2", "Xt", "Xc", "Yt", "Yc", "S", "F12", "density", "other")
-WHY = ("lost_sign", "lost_exponent", "lost_symbol", "unit_slip", "two_values", "unclear")
-WHY_WORDS = {"lost_sign": "a sign may have been lost in copying", "lost_exponent": "a power of ten may have been lost in copying",
-             "lost_symbol": "a symbol may have been lost in copying", "unit_slip": "the unit looks wrong for the value",
-             "two_values": "the statement gives two values that disagree", "unclear": "the words can be read more than one way"}
 
 
 # ----------------------------------------------------------------------------------------------- what the model answers
-
-def _of(**properties: Any) -> dict[str, Any]:
-    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
-
-
-def _many(item: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "array", "items": item}
-
-
-def _one(names: tuple[str, ...]) -> dict[str, Any]:
-    return {"type": "string", "enum": list(names)}
-
 
 def schema() -> dict[str, Any]:
     """The reading as the model gives it (structured outputs): no optional parameter and no union, an empty string for what is not said."""
@@ -120,146 +95,15 @@ def schema() -> dict[str, Any]:
 
 # ----------------------------------------------------------------------------------------------- the reading an engineer is shown
 
-@dataclass
-class Shown:
-    """One field as the card shows it: its state, a line for each thing read with its words, and what is unsure."""
-
-    state: str = "read"
-    lines: list[dict[str, str]] = field(default_factory=list)
-    flags: list[dict[str, Any]] = field(default_factory=list)
-
-    def line(self, text: str, quote: str = "") -> None:
-        if {"text": text, "quote": quote} not in self.lines:
-            self.lines.append({"text": text, "quote": quote})
-
-    def flag(self, code: str, words: str, state: str = "check", **choice: Any) -> None:
-        """What is unsure, in words; with `key` and `options` ([value, words] pairs), the choice that settles it."""
-        entry: dict[str, Any] = {"code": code, "words": words, "state": state}
-        if choice:
-            entry["choice"] = {"key": choice["key"], "options": [{"value": v, "words": w} for v, w in choice["options"]]}
-        if entry not in self.flags:
-            self.flags.append(entry)
-        if STATES.index(state) > STATES.index(self.state):
-            self.state = state
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"state": self.state, "lines": self.lines, "flags": self.flags}
-
-
-@dataclass(frozen=True)
-class Quantity:
-    """A value as printed and in SI, and the end of its range when it has one."""
-
-    text: str
-    value: Decimal
-    unit: str
-    known: Unit | None
-    to: Decimal | None = None
-
-    @property
-    def si(self) -> Decimal | None:
-        return None if self.known is None else self.value * self.known.si
-
-
-def _plain(value: Decimal) -> str:
-    text = format(value.normalize(), "f")
-    return text if len(text) <= 12 else f"{float(value):.4g}"
-
-
-def _angle(value: float) -> str:
-    return f"{value:g}"
-
-
-def _stack_words(plies: tuple[float, ...]) -> str:
-    return "/".join(_angle(a) for a in plies)
-
-
-def _mm(si: Decimal) -> str:
-    return f"{float(si * 1000):.4g} mm"
-
-
 _ALL_EDGES = {"where": "all_edges", "deflection": "held", "normal": "not_said", "along": "not_said", "through": "not_said", "word": "", "fixture": False, "quote": ""}
 
 
-class _Judge:
-    """One pass over a reading: every field filled, checked and flagged. `reasons` are what the model must put right: a quote or a
-    number the statement does not write, a field that contradicts itself."""
+class _Judge(Reading):
+    """One pass over a plate's reading: every field filled, checked and flagged."""
 
     def __init__(self, raw: dict[str, Any], statement: str, choices: dict[str, str] | None = None):
-        self.raw, self.statement, self.choices = raw, statement, dict(choices or {})
-        self.reasons: list[tuple[str, str]] = []  # the field each is about, and why
-        self.about = "size"
-        self.shown = {name: Shown() for name in ABOUT}
-        self.setup: dict[str, Any] = {"kind": raw["kind"]}
-        self.systems: set[str] = set()
-        self.unitless: list[str] = []
-
-    def refuse(self, why: str) -> None:
-        self.reasons.append((self.about, why))
-
-    # ---- what the statement writes
-
-    def quoted(self, quote: str, what: str, needed: bool = True) -> None:
-        if not quote.strip():
-            if needed:
-                self.refuse(f"{what} has no quote")
-        elif not says(self.statement, quote):
-            self.refuse(f"{what}: the statement does not write {quote!r}; copy one run of its words")
-
-    def quantity(self, entry: dict[str, Any], what: str, about: str, expects: str | None = None, needed: bool | None = None) -> Quantity | None:
-        """The value of an entry with its unit, checked against the statement and against its second printing; None with no value. A unit
-        not known is asked about where the value goes into the setup: with `needed`, or when `expects` says what it measures."""
-        text = entry["value"].strip()
-        if not text:
-            return None
-        value = number(text)
-        if value is None:
-            self.refuse(f"{what}: {text!r} is not a number as printed; give the digits alone and the unit apart")
-            return None
-        if not writes(self.statement, text):
-            self.refuse(f"{what}: the statement does not write the number {text}")
-        to = None
-        if entry.get("to", "").strip():
-            to = number(entry["to"])
-            if to is None or not writes(self.statement, entry["to"]):
-                self.refuse(f"{what}: the statement does not write the number {entry['to']!r}")
-        name = entry["unit"].strip()
-        known = unit(name) if name else None
-        if name and not says(self.statement, name):
-            self.refuse(f"{what}: the statement does not write the unit {name!r}")
-        if name and known is None and (expects is not None if needed is None else needed):
-            self.shown["units"].flag("unit_not_known", f"The unit {name} of the {what} is not one I know. What is it?", "missing")
-        if known is not None:
-            if known.system != "both" and known.measures != "temperature":
-                self.systems.add(known.system)
-            self.shown["units"].line(f"{what}: {text} {name}", entry.get("quote", ""))
-            if expects and known.measures != expects:
-                self._misfit(what, text, name, known, expects, about)
-        self._second(entry, what, value, known, about)
-        return Quantity(f"{text} {name}".strip(), value, name, known, to)
-
-    def _misfit(self, what: str, text: str, name: str, known: Unit, expects: str, about: str) -> None:
-        if expects == "moment_per_length" and known.measures in ("force", "force_per_length", "moment"):
-            words = f"The {what} is a moment on each unit of width, and the statement prints it in {name}. I read it as a moment per width."
-        else:
-            words = f"The {what} is printed as {text} {name}, which measures {known.measures.replace('_', ' ')}, not {expects.replace('_', ' ')}."
-        self.shown["units"].flag("unit_does_not_fit", words)
-        self.shown[about].flag("unit_does_not_fit", words)
-
-    def _second(self, entry: dict[str, Any], what: str, value: Decimal, known: Unit | None, about: str) -> None:
-        text, name = entry.get("also_value", "").strip(), entry.get("also_unit", "").strip()
-        other, held = (number(text), unit(name)) if text and name else (None, None)
-        if other is None or held is None or known is None or known.measures != held.measures or known.measures == "temperature":
-            return
-        if not writes(self.statement, text):
-            self.refuse(f"{what}: the statement does not write the number {text}")
-            return
-        first, second = value * known.si, other * held.si
-        if second and abs(first / second - 1) > APART:
-            words = (f"The {what} is printed as {entry['value']} {entry['unit']} and as {text} {name}, which are "
-                     f"{abs(float(first / second) - 1) * 100:.0f} % apart. I use the first.")
-            self.shown["units"].flag("two_printings_apart", words)
-            self.shown[about].flag("two_printings_apart", words)
+        super().__init__(raw, statement, ABOUT, choices)
+        self.setup["kind"] = raw["kind"]
 
     # ---- the fields
 
@@ -568,26 +412,6 @@ class _Judge:
         if of:
             shown.line(f"Each ply's material as the statement names it: {'/'.join(name or 'not named' for name in stack.of)}")
         return {"name": name, "plies": [_angle(a) for a in plies], "of": of, "symmetric": stack.symmetric, "first": first, "case": entry["case"]}
-
-    def _list(self, entry: dict[str, Any], what: str) -> Stack | None:
-        angles: list[float] = []
-        for k, ply in enumerate(entry["plies"], start=1):
-            text = ply["angle"].strip()
-            value = {"x": Decimal(0), "y": Decimal(90)}.get(text.lower()) if text.lower() in ("x", "y") else number(text.replace("°", ""))
-            if value is None or abs(value) > 90:
-                self.refuse(f"{what}: ply {k}'s angle {text!r} is not an angle from -90 to 90, or x or y")
-                return None
-            if text.lower() not in ("x", "y") and not writes(self.statement, text.replace("°", "").lstrip("+")) \
-                    and not writes(self.statement, text.lstrip("+-−")):
-                self.refuse(f"{what}: the statement does not write ply {k}'s angle {text}")
-            angles.append(float(value) or 0.0)
-        if not angles:
-            self.refuse(f"{what} is a list with no ply in it")
-            return None
-        of = tuple(ply["material"].strip() for ply in entry["plies"])
-        for name in dict.fromkeys(filter(None, of)):
-            self.quoted(name, f"the material of a ply of {what}")
-        return Stack(tuple(angles), False, (), of if any(of) else ())
 
     def _stack_flags(self, entry: dict[str, Any], stack: Stack, count: Decimal | None, shown: Shown, name: str) -> None:
         if count is not None and int(count) != len(stack.plies):
@@ -1227,29 +1051,6 @@ class _Judge:
             self.shown[entry["field"]].flag("doubt", f"{entry['quote']}: {WHY_WORDS[entry['why']]}.{other}")
 
 
-def _row_ply(row: dict[str, Any]) -> Decimal:
-    return Decimal(str(row["Ply thickness (mm)"])).quantize(Decimal("0.00001")).normalize()
-
-
-def _bare_name(name: str) -> str:
-    """A material's letters and digits with the words of its weave or its tape left out, so that two of one fibre and resin are alike."""
-    return _LETTERS.sub("", TAPE.sub(" ", WOVEN.sub(" ", name)).lower())
-
-
-def library_named(name: str, woven: bool | None = None, both: bool = False) -> list[dict[str, Any]]:
-    """The library's materials whose name or id holds the letters and digits of `name`, or the other way round; the exact ones alone when
-    there are some. With `woven`, those that are woven, or those that are not; with `both`, near names too, since one of another weave may be
-    meant. A row is woven when its E2 is near its E1."""
-    asked = _bare_name(name)
-    if len(asked) < 4:
-        return []
-    rows = [(row, [_bare_name(str(row[key])) for key in ("Id", "Name")]) for row in setup_tools.form_definition()["library"]
-            if woven is None or (row["E2 (MPa)"] > row["E1 (MPa)"] / 2) == woven]
-    exact = [row for row, held in rows if asked in held]
-    near = [row for row, held in rows if any(h in asked or asked in h for h in held)]
-    return near if both else exact or near
-
-
 def judge(raw: dict[str, Any], statement: str, choices: dict[str, str] | None = None, last: bool = False) -> tuple[dict[str, Any], list[str]]:
     """The reading an engineer is shown, from the model's fields and the statement, with the engineer's choices taken: each field's
     state, lines and flags, and the setup in one shape for the page; and the reasons it cannot stand, empty when it does. With `last`,
@@ -1257,8 +1058,7 @@ def judge(raw: dict[str, Any], statement: str, choices: dict[str, str] | None = 
     pass_ = _Judge(raw, statement, choices)
     pass_.run()
     if last:
-        for about, why in pass_.reasons:
-            pass_.shown[about].flag("not_found", f"I could not hold this to the statement's words ({why}). Please check it.")
+        pass_.not_held()
     fields = {name: {"shown_as": SHOWN[name], **pass_.shown[name].as_dict()} for name in ABOUT}
     needed = [name for name in ABOUT if pass_.shown[name].state in ("missing", "check")]
     return {"schema": SCHEMA, "kind": raw["kind"], "part": raw["part"], "fields": fields,
@@ -1269,14 +1069,6 @@ def judge(raw: dict[str, Any], statement: str, choices: dict[str, str] | None = 
 
 SYSTEM = specialists.agent(AGENT).words[CALL]
 NOT_A_PLATE = "The statement is not about a flat plate or a laminate, so there is no plate to read."
-
-
-def reading_view(statement: str, refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown: the statement; with `refused`, the reading it gave and why it was refused."""
-    view: dict[str, Any] = {"statement": statement}
-    if refused is not None:
-        view["refused"] = {"reading": refused["plan"], "reasons": list(refused["reasons"])}
-    return view
 
 
 def check(raw: dict[str, Any], statement: str, last: bool = False) -> Checked:
@@ -1291,34 +1083,16 @@ def check(raw: dict[str, Any], statement: str, last: bool = False) -> Checked:
     return Checked(steps=[_step(1, AGENT, "read_statement", line, quote=raw["part"], change={"raw": raw, "reading": shown})])
 
 
-ADDED = "The engineer adds:"
-
-
-def with_added(statement: str, added: list[str]) -> str:
-    """A statement with what the engineer said after seeing a reading of it, each on a line of its own, so it is quoted like the rest."""
-    return "\n\n".join([statement.strip(), *(f"{ADDED} {words.strip()}" for words in added if words.strip())])
-
-
 def make_reading(assistant: Any, statement: str, calls: list) -> Planned:
-    """The reading of a statement: one call to the model, and one more with the reasons when code refuses what it gave. The second is
-    shown whatever code finds in it, with what does not hold marked: an engineer puts one field right faster than they start over."""
-    tries = iter((False, True))
-    return plan_with(assistant, calls, view=lambda refused: reading_view(statement, refused), schema=schema(),
-                     check=lambda raw: check(raw, statement, last=next(tries)), system=SYSTEM, reads=True)
+    """The reading of a statement (`reading_core.made`)."""
+    return reading_core.made(assistant, statement, calls, schema=schema(), check=check, system=SYSTEM)
 
 
-class ReaderWords:
-    """What a reading's row keeps of the words its model was given (ADR-0185 amendment 4): the agent's own call stands where a planner
-    would, with the agent's version for both."""
-
-    def record(self) -> dict[str, Any]:
-        version = specialists.agent(AGENT).version
-        return {"planner": AGENT, "planner_version": version, "agents": {AGENT: version}}
-
-
+with_added = reading_core.with_added
+ReaderWords = reading_core.ReaderWords
 WORDS = ReaderWords()
 
 
 def digest() -> str:
     """What a kept reading was made with: the schema and the reader's words."""
-    return hashlib.sha256(json.dumps([schema(), SYSTEM], sort_keys=True).encode("utf-8")).hexdigest()
+    return reading_core.digest(schema(), SYSTEM)

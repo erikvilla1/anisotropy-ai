@@ -2,6 +2,7 @@
  * Two warnings that stand on a page until the faults behind them are gone (ADR-0144 amendment 42):
  * - a material changed in words while a strength given for the one before stays (`keptAfter`, `stillKept`, `keptWarning`): the bolted joint's,
  *   the bonded joint's and the repair's pages;
+ * - the values a repair's change took out because they were measured on the material before (`goneAfter`, `goneWarning`; ADR-0136 amendment 19);
  * - the same in a comparison of several materials, each worked with a strength the joint already had (`comparedWarning`);
  * - a coupon's row set in the conversation that the page's run does not send (`notSent`, `notSentWarning`): none is set so any more
  *   (amendments 43 and 44), so it stands only for a conversation from before them.
@@ -95,6 +96,56 @@ export const stillKept = (kept: KeptValue[], table: unknown): KeptValue[] => {
   const held = places(table);
   return kept.filter((k) => { const row = held.get(k.place); return row?.[k.key] === k.value && (k.also ? together(held, groupOf(k.place)) : identity(k.place, row)) === k.now; });
 };
+
+/** A value a repair's change took out, given for a material a place no longer has: its place, its key, the number and its unit as they stood. */
+export type GoneValue = { place: string; key: string; value: number; units: string; now: string };
+const ENERGIES: Record<string, string> = {
+  fibre_tension_energy: "fibre tension energy", fibre_compression_energy: "fibre compression energy", matrix_tension_energy: "matrix tension energy", matrix_shear_energy: "matrix shear energy",
+  weft_tension_energy: "weft tension energy", weft_compression_energy: "weft compression energy",
+};
+const BETWEEN: Record<string, string> = { peel_strength: "peel strength", shear_strength: "shear strength", peel_energy: "fracture energy in peel", shear_energy: "fracture energy in shear" };
+const GONE: Record<string, string> = { F1t: "F1t", F1c: "F1c", F2t: "F2t", F2c: "F2c", F6: "F6", ...ENERGIES, nu23: "ν23", shear_yield: "shear yield", shear_damage_onset: "start of shear damage" };
+const REPAIR_STEPS: Record<string, string> = { parent: "Plies", patch: "Patch", cover: "Cover plies", delamination: "Patch" };
+/** A place of a repair and which material it holds; the plies' parting law is of the patch's ply, which may be the laminate's. */
+const plyOf = (table: Row, place: string): string => JSON.stringify((place === "delamination" ? [table.patch, table.parent] : [table[place]]).map((row) => (isRow(row) ? [...NAMES, "E2", "G12", "nu12"].map((key) => row[key] ?? null) : null)));
+const tableAt = (table: Row, place: string): Row | null => { const row = table[place]; return isRow(row) ? row : null; };
+
+/** The strengths, fracture energies and the like that a repair's description took out, with those of an earlier one (`earlier`) still not stated anew. */
+export function goneAfter(before: unknown, after: unknown, earlier: GoneValue[] = []): GoneValue[] {
+  if (!isRow(before) || !isRow(after)) return [];
+  const out: GoneValue[] = [];
+  for (const place of Object.keys(REPAIR_STEPS)) {
+    const old = tableAt(before, place), row = tableAt(after, place);
+    if (!old || !row && place !== "delamination") continue;
+    for (const key of Object.keys(place === "delamination" ? BETWEEN : GONE)) {
+      const value = old[key];
+      if (typeof value === "number" && row?.[key] === undefined) out.push({ place, key, value, units: String(before.units), now: plyOf(after, place) });
+    }
+  }
+  const still = stillGone(earlier, before).filter((g) => !out.some((o) => o.place === g.place && o.key === g.key)).map((g) => ({ ...g, now: plyOf(after, g.place) }));
+  return [...stillGone(still, after), ...out]; // a later change of the same ply, or of the units, states none of them
+}
+
+/** Those taken out that the repair the page holds still lacks, beside the same material: a strength is also there where the library holds it. */
+export const stillGone = (gone: GoneValue[], table: unknown): GoneValue[] => (!isRow(table) ? [] : gone.filter((g) => {
+  const row = tableAt(table, g.place);
+  return (row || g.place === "delamination") && row?.[g.key] === undefined && !(row?.library !== undefined && /^F\d/.test(g.key)) && plyOf(table, g.place) === g.now;
+}));
+
+export const lastGone = (flows: { stage: string; gone?: GoneValue[] }[]): GoneValue[] => flows.findLast((f) => f.stage === "approved" && f.gone)?.gone ?? [];
+
+/** One line for each ply whose material changed: what was taken out, with its numbers, and where the new one is stated. */
+export function goneWarning(gone: GoneValue[], table: unknown): string[] {
+  const left = stillGone(gone, table), energy: Record<string, string> = { SI: "N/m", US: "lb/in", psi: "lb/in" };
+  return Object.keys(REPAIR_STEPS).flatMap((place) => {
+    const here = left.filter((g) => g.place === place);
+    if (!here.length) return [];
+    const unit = (g: GoneValue) => (g.key === "nu23" ? "" : ` ${g.key.endsWith("_energy") ? energy[g.units] ?? "N/mm" : STRESS[g.units] ?? ""}`.trimEnd());
+    const values = listed(here.map((g) => `${(place === "delamination" ? BETWEEN : GONE)[g.key]} (${g.value}${unit(g)})`));
+    return [place === "delamination" ? `The patch's plies have another material, so the ${values} between them, given for the one before, ${here.length > 1 ? "were" : "was"} taken out. Until you state how they may part under ${REPAIR_STEPS[place]}, they are taken as one solid that cannot part.`
+      : `The material of ${PLACES[place]} changed, so the ${values}, given for the one before, ${here.length > 1 ? "were" : "was"} taken out. State the new material's under ${REPAIR_STEPS[place]}: no load to failure is worked without its strengths and fracture energies.`];
+  });
+}
 
 /** The kept values as the last description left them, of a conversation's plans in the order they were made. */
 export const lastKept = (flows: { stage: string; kept?: KeptValue[] }[]): KeptValue[] => flows.findLast((f) => f.stage === "approved" && f.kept)?.kept ?? [];

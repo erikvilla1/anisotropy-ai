@@ -1,0 +1,526 @@
+{
+ "feature": "repair-reading",
+ "title": "A whole bonded repair written once in an engineer's own words: its kind, sizes, plies, glue, load and questions in order, what is still needed and what is not used",
+ "records": [
+  "docs/decisions/ADR-0254-a-whole-repair-message-is-read-once-into-a-form-that-code-checks-sets-up-and-answers.md"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/repair_reader.py",
+  "api/src/anisotropy_api/repair_setup.py",
+  "api/src/anisotropy_api/reading_core.py",
+  "api/specialists/reader/specialist.md"
+ ],
+ "waiting": "No page shows this reading yet (its switch comes with the repair page's card); it is graded value by value, not by the page's check. The questions are held to the grader by api/tests/test_repair_reading_bank.py and asked of the real model by scripts/assistant-live.py --features repair-reading.",
+ "questions": [
+  {
+   "ask": "Our skin is 8 plies, [0/45/-45/90]s, 0.19 mm each. We covered a 30 mm round hole with a patch of the same material bonded over it, its plies stepped by 0.3 in, and the film is 0.15 mm thick. It is pulled with 240 kN/m. What margin does it have, and what would it be with 0.6 in steps? The skin was painted in 2019.",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "external",
+     "values": {
+      "laminate.ply_thickness": 0.00019,
+      "damage.diameter": 0.03,
+      "taper.step_length": 0.007619999999999999,
+      "glue.thickness": 0.00015,
+      "load.force_per_width": 240000.0
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "asks": [
+      "margin",
+      "margin x1"
+     ],
+     "settle": [
+      "the laminate's material",
+      "the patch's layup",
+      "how far the shortest",
+      "shear modulus",
+      "shear strength"
+     ],
+     "not_used": [
+      "2019"
+     ]
+    },
+    "judge": "a patch on top; the second question is the same with longer steps; the ply material, the patch's plies, its reach and the glue's two values are asked for together; the year is not used"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Flush repair of a 16-ply laminate [45/0/-45/90]2s, each ply 0.18 mm, scarfed 25:1 right through with the plies put back. E1 = 138 GPa, E2 = 9.5 GPa, G12 = 5.2 GPa, nu12 = 0.29. Adhesive: 0.2 mm, shear modulus 0.6 GPa, shear strength 36 MPa. Tension 350 N/mm, factor of safety 1.5. Does it hold? What load does it carry, and what if we ground it at 40:1?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "laminate.ply_thickness": 0.00017999999999999998,
+      "taper.slope": 25,
+      "laminate.E1": 138000000000.0,
+      "laminate.E2": 9500000000.0,
+      "laminate.G12": 5200000000.0,
+      "laminate.nu12": 0.29,
+      "glue.thickness": 0.0002,
+      "glue.shear_modulus": 600000000.0,
+      "glue.shear_strength": 36000000.0,
+      "load.force_per_width": 350000.0,
+      "load.safety": 1.5
+     },
+     "layups": {
+      "laminate": "45/0/-45/90/45/0/-45/90/90/-45/0/45/90/-45/0/45"
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "holds",
+      "load_carried",
+      "load_carried x1"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "a scarf with everything said, three questions, the last with another slope"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Stepped flush repair in a [0/45/-45/90]s panel, 0.0075 in per ply, four plies cut out in two steps of 0.6 in each around 1.5 in of damage. E1 20 Msi, E2 1.4 Msi, G12 0.75 Msi, nu12 0.3. Film 0.006 in thick, G 90 ksi, shear strength 5.5 ksi, take 20 % off that strength for heat. Stress in the panel 12 ksi, pulling. When does the glue yield, and how wide is the whole repair?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "flush",
+     "values": {
+      "laminate.ply_thickness": 0.0001905,
+      "taper.plies_removed": 4,
+      "taper.steps": 2,
+      "taper.step_length": 0.015239999999999998,
+      "damage.diameter": 0.038099999999999995,
+      "laminate.E1": 137895145863.36722,
+      "laminate.E2": 9652660210.435705,
+      "laminate.G12": 5171067969.87627,
+      "laminate.nu12": 0.3,
+      "glue.thickness": 0.0001524,
+      "glue.shear_modulus": 620528156.3851525,
+      "glue.shear_strength": 37921165.11242598,
+      "load.stress": 82737087.51802033
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "asks": [
+      "elastic_limit_load",
+      "size"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "plies cut out make it flush; the strength is lowered by a fifth and stays 5.5 ksi as printed; two questions"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Bonded patch with steps of 12 mm and 5 plies over a 50 mm hole. What load can it carry?",
+   "kind": "change",
+   "style": "terse",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "values": {
+      "taper.step_length": 0.012,
+      "patch.plies": 5,
+      "damage.diameter": 0.05
+     },
+     "asks": [
+      "load_carried"
+     ],
+     "not_used": []
+    },
+    "judge": "steps alone do not say on top or cut in, though over a hole may be taken as on top; everything else is asked for in one go"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "aluminium doubler glued on over a hole in a carbon panel. laminate AS4/8552 [0/45/-45/90]2s, plies 0.13mm. hole radius .5 in. doubler .08 in thick E=10 Msi nu=.33 and it reaches 1.25 in past the hole all round. glue is FM 300, use published values pls. total force 9 kip on a 6 in wide panel, pulling. will it hold? and is the doubler stiff enough",
+   "kind": "change",
+   "style": "typo",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "external",
+     "values": {
+      "laminate.ply_thickness": 0.00013000000000000002,
+      "damage.radius": 0.0127,
+      "patch.thickness": 0.002032,
+      "patch.E": 68947572931.68361,
+      "patch.nu": 0.33,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.03175,
+      "load.force": 40033.99453734449,
+      "load.width": 0.15239999999999998
+     },
+     "may": {
+      "panel.width": 0.1524
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/0/45/-45/90/90/-45/45/0/90/-45/45/0"
+     },
+     "sense": "tension",
+     "asks": [
+      "holds",
+      "stiffness_match"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "a metal patch in one piece; the glue's values come from the library because the engineer asks; the force acts on a width"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Scarf repair, 24 plies [45/-45/0/90/0/0]2s of T300/5208 at 0.13 mm. The glue has G = 0.8 GPa, a bondline of 0.13 mm and a shear strength of 35 MPa. The skin needs to carry 900 N/mm in tension. What scarf ratio do I need? Shop order 4471.",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "laminate.ply_thickness": 0.00013000000000000002,
+      "glue.shear_modulus": 800000000.0,
+      "glue.thickness": 0.00013000000000000002,
+      "glue.shear_strength": 35000000.0,
+      "load.force_per_width": 900000.0
+     },
+     "sense": "tension",
+     "asks": [
+      "needed_size"
+     ],
+     "settle": [],
+     "not_used": [
+      "4471"
+     ]
+    },
+    "judge": "the slope is what is asked, so it is not asked for; the order number is not used"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "The damaged plies were sanded away at 1:30 down to half the thickness of a 20 ply laminate, [0/90/45/-45/0/90/45/-45/0/90]s, ply 0.0055 in, and new plies of the same prepreg were cocured in place with a layer of film 0.005 in thick. The bottom of the cut is 2 in long. Modulus along the fibre 21.5 Msi, across 1.3 Msi, shear 0.7 Msi, major Poisson's ratio 0.32. Film: shear modulus 60 ksi, yield in shear 6 ksi. We load it at 2000 lb/in in compression. Margin? And what fails first?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "taper.slope": 30,
+      "laminate.ply_thickness": 0.00013969999999999998,
+      "glue.thickness": 0.000127,
+      "damage.length|damage.diameter": 0.0508,
+      "laminate.E1": 148237281803.11975,
+      "laminate.E2": 8963184481.11887,
+      "laminate.G12": 4826330105.217853,
+      "laminate.nu12": 0.32,
+      "glue.shear_modulus": 413685437.59010166,
+      "glue.shear_strength": 41368543.759010166,
+      "load.force_per_width": 350253.67049295275
+     },
+     "may": {
+      "taper.depth": 0.001397,
+      "taper.plies_removed": 10,
+      "laminate.plies": 20
+     },
+     "sense": "compression",
+     "through": false,
+     "asks": [
+      "margin",
+      "first_failure"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "sanding plies away at a slope is a scarf cut in, with no use of the word; half the thickness is a multiple of the laminate's; compression"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "I have an external patch, 6 plies [45/0/-45]s, on a [45/0/-45/90/0/90]s skin, both IM7/8552 at 0.127 mm a ply. The hole is 40 mm across. The longest ply of the patch ends 65 mm past the hole's edge and each ply stops 10 mm short of the one under it. Glue 0.2 mm thick, G 750 MPa, 40 MPa shear strength. The panel strains 2500 microstrain in tension. Where does the glue start to yield? What if the hole were 60 mm, or 80 mm?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "external",
+     "values": {
+      "damage.diameter": 0.04,
+      "patch.whole_overlap": 0.065,
+      "taper.step_length": 0.01,
+      "glue.thickness": 0.0002,
+      "glue.shear_modulus": 750000000.0,
+      "glue.shear_strength": 40000000.0,
+      "load.strain": 0.0025,
+      "both.ply_thickness|laminate.ply_thickness": 0.000127
+     },
+     "may": {
+      "patch.ply_thickness": 0.000127,
+      "taper.plies_per_step": 1
+     },
+     "layups": {
+      "patch": "45/0/-45/-45/0/45",
+      "laminate": "45/0/-45/90/0/90/90/0/90/-45/0/45"
+     },
+     "sense": "tension",
+     "asks": [
+      "elastic_limit_load",
+      "elastic_limit_load x2"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "the reach is the longest ply's; the load is a strain; two more holes are two cases of one question"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Two titanium straps are bolted over a cracked fitting with six 1/4 in fasteners. What load do they carry?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {},
+    "judge": "fasteners alone, no bonded repair of a laminate: the message is not of this form"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "We cut a stepped recess through the full [0/45/-45/90]2s laminate and filled it with matching plies, two plies to a step, each step 15 mm long, with one more 0 degree ply over the top that runs 12 mm past the cut. Damage 25 mm in diameter. AS4/3501-6, 0.13 mm plies. The adhesive is a 0.1 mm film; assume typical values from your library for EA 9628. Pull is 400 N/mm. What is the peak shear stress in the adhesive, the peel stress, and how much of the original strength do we get back?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "flush",
+     "values": {
+      "taper.plies_per_step": 2,
+      "taper.step_length": 0.015,
+      "cover.overlap|cover.first_overlap|cover.whole_overlap": 0.012,
+      "damage.diameter": 0.025,
+      "both.ply_thickness|laminate.ply_thickness": 0.00013000000000000002,
+      "glue.thickness": 0.0001,
+      "load.force_per_width": 400000.0
+     },
+     "may": {
+      "cover.plies": 1,
+      "patch.ply_thickness": 0.00013
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/0/45/-45/90/90/-45/45/0/90/-45/45/0",
+      "cover": "0"
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "bond_shear",
+      "peel",
+      "share_of_undamaged"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "a recess filled with matching plies is flush; EA 9628's values come from the library, its thickness from the words; three questions in order"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Tapered patch on a 3 mm thick quasi-isotropic skin, hole 1 in. Bondline 0.2 mm. 150 kN/m. Is it OK?",
+   "kind": "change",
+   "style": "terse",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "values": {
+      "laminate.thickness": 0.003,
+      "damage.diameter": 0.0254,
+      "glue.thickness": 0.0002,
+      "load.force_per_width": 150000.0
+     },
+     "asks": [
+      "holds"
+     ],
+     "not_used": [],
+     "settle": [
+      "on top or set in a cut",
+      "ply order",
+      "the laminate's material",
+      "shear modulus",
+      "shear strength",
+      "by which repair it is"
+     ]
+    },
+    "judge": "tapered alone does not say on top or cut in; quasi-isotropic gives no ply order; what is missing is asked for together"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Bonded scarf, slope 3 degrees, through a laminate of modulus 60 GPa and 4 mm thick whose tensile strength is 520 MPa. The patch has a modulus of 55 GPa and a tensile strength of 450 MPa. Paste 0.25 mm thick: shear modulus 1.1 GPa, shear strength 32 MPa, and it strains another 0.08 past yield before it breaks. Cured at 120 °C, used at 20 °C. How much load does it take in tension, per mm of width, and what goes first? Would a 0.15 mm bondline be better?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "taper.angle": 3,
+      "laminate.E": 60000000000.0,
+      "laminate.thickness": 0.004,
+      "laminate.strength": 520000000.0,
+      "patch.E": 55000000000.0,
+      "patch.strength": 450000000.0,
+      "glue.thickness": 0.00025,
+      "glue.shear_modulus": 1100000000.0,
+      "glue.shear_strength": 32000000.0,
+      "glue.plastic_strain": 0.08,
+      "load.cure": 120,
+      "load.service": 20
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "load_carried",
+      "first_failure",
+      "load_carried|advice|holds x1"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "each side has one modulus and no plies; the plastic strain and the two temperatures have a place; the last question is the first with a thinner bond line"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "How long do the steps have to be on a surface bonded patch? Skin and patch both [0/90]s of AS4/3501-6, 0.2 mm plies, one ply a step, hole 25 mm, shortest ply 10 mm past the edge, glue 0.2 mm, 400 MPa shear modulus, 45 MPa shear strength, 100 N/mm pulling with a factor of 2.",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "external",
+     "values": {
+      "taper.plies_per_step": 1,
+      "damage.diameter": 0.025,
+      "patch.first_overlap": 0.01,
+      "glue.thickness": 0.0002,
+      "glue.shear_modulus": 400000000.0,
+      "glue.shear_strength": 45000000.0,
+      "load.force_per_width": 100000.0,
+      "load.safety": 2,
+      "both.ply_thickness|laminate.ply_thickness": 0.0002
+     },
+     "may": {
+      "patch.ply_thickness": 0.0002
+     },
+     "sense": "tension",
+     "asks": [
+      "needed_size"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "the step length is what is asked, so it is not asked for; the factor is on the load"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "Patch over a hole in the upper face sheet of a honeycomb panel, bonded on the surface. Face sheet 4 plies [0/90]s, 0.2 mm each, E1 = 130 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3; the patch is the same laminate with all its edges at one place, 25 mm past the 30 mm hole. Adhesive 0.15 mm, shear modulus 0.7 GPa, shear strength 40 MPa. 120 N/mm of compression in the face sheet. Margin of safety?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "external",
+     "values": {
+      "laminate.ply_thickness": 0.0002,
+      "laminate.E1": 130000000000.0,
+      "laminate.E2": 9000000000.0,
+      "laminate.G12": 5000000000.0,
+      "laminate.nu12": 0.3,
+      "damage.diameter": 0.03,
+      "glue.thickness": 0.00015,
+      "glue.shear_modulus": 700000000.0,
+      "glue.shear_strength": 40000000.0,
+      "load.force_per_width": 120000.0,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.025
+     },
+     "may": {
+      "laminate.plies": 4
+     },
+     "sense": "compression",
+     "asks": [
+      "margin"
+     ],
+     "settle": [
+      "sandwich"
+     ],
+     "not_used": []
+    },
+    "judge": "a sandwich: whether to work the face sheet alone is asked; no steps"
+   },
+   "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "We bond a titanium patch into a 5 degree scarf that runs through a 3 mm carbon skin. Skin: 70 GPa along the load, expansion 2.5e-6 per °C. Patch: 114 GPa, 8.6e-6 per °C. The film cures at 175 °C and flies at -55 °C; it is 0.2 mm thick with a shear modulus of 0.8 GPa and a shear strength of 40 MPa. What tension will the glue take before it yields, per unit width?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "taper.angle": 5,
+      "laminate.thickness": 0.003,
+      "laminate.E": 70000000000.0,
+      "laminate.alpha": 2.5e-06,
+      "patch.E": 114000000000.0,
+      "patch.alpha": 8.6e-06,
+      "load.cure": 175,
+      "load.service": -55,
+      "glue.thickness": 0.0002,
+      "glue.shear_modulus": 800000000.0,
+      "glue.shear_strength": 40000000.0
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "elastic_limit_load|load_carried"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "each side has its own thermal expansion, so the strain the cure leaves is worked and nothing is asked; a metal patch in a scarf"
+   },
+   "source": "made up for ADR-0254, 2026-12-31"
+  }
+ ]
+}

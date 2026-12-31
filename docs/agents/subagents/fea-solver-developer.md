@@ -2,7 +2,7 @@
 name: fea-solver-developer
 description: Development role. Builds and corrects what computes a result: the laminate engine, our own shell and plate kernels, the meshers, the decks written for CalculiX, the reading of results at a place, and the rules for when a result has settled. Use it when the founder or a brief names this role, or when a benchmark or a customer's part shows an ability the solvers lack. Every ability is general: nothing is written for one benchmark or tuned to match a reference.
 model: opus
-effort: high
+effort: medium
 skills:
   - project-rules
   - decision-records
