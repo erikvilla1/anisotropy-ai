@@ -101,7 +101,7 @@ jobs:
             [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
-          uv run --project api python scripts/assistant-live.py --store assistant-live --pull "$PULL" $([ "$MISSED" = "true" ] && echo --missed) --features "$FEATURES" --only "$ONLY" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now) $([ "$MCP" = "true" ] || echo --no-mcp)
+          uv run --project api python scripts/assistant-live.py --agents-plan --store assistant-live --pull "$PULL" $([ "$MISSED" = "true" ] && echo --missed) --features "$FEATURES" --only "$ONLY" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now) $([ "$MCP" = "true" ] || echo --no-mcp)
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()
         env:

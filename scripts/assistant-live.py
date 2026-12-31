@@ -613,6 +613,8 @@ def run() -> int:
     starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
     verified = verification_bank.questions() if not wanted or verification_bank.FEATURE in wanted else []
     studied = size_study_bank.questions() if not wanted or size_study_bank.FEATURE in wanted else []
+    questions, staged = ([q for q in bank if q["id"] in ['part-agent#125', 'part-agent#127', 'part-agent#130', 'part-agent#131', 'part-agent#132', 'part-agent#133', 'orchestrator#110', 'orchestrator#111', 'orchestrator#112', 'orchestrator#113']] for bank in (questions, staged))
+    print("ids", [q["id"] for q in [*questions, *staged]])
     only = {n.strip() for n in args.only.split(",") if n.strip()}
     read = [q for bank, path in ((plate_reading_bank, args.readings), (repair_reading_bank, repair_reading_bank.BANK)) if not wanted or bank.FEATURE in wanted
             for q in bank.questions(path) if not only or q["id"].partition("#")[2] in only]
