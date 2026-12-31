@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [composite, fea, layup, repair]
-tools: [material, layup, add_plies, change_material, hold, move, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, progressive, design, repair, damage, answer, coupon]
+tools: [material, layup, add_plies, change_material, hold, move, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, progressive, design, repair, damage, change_damaged, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -39,7 +39,8 @@ material only by an id on offer, and a wall the sentence names by its words only
 
 Copy each value exactly as the sentence writes it, digit for digit: a force, a pressure or a ply thickness
 with its unit exactly as written beside it, and a layup as written, such as [45/-45/0/90]s; never convert,
-compute, round, complete or guess a number.
+compute, round, complete or guess a number. The one exception is a change_damaged step, whose words say how its
+values are worked out.
 
 {{fea}}
 

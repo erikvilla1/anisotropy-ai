@@ -24,7 +24,8 @@ A count is the plies of the whole laminate as written: two is one ply each side 
 ## part
 A layup the setup shows is changed by what differs: plies added are one add_plies step and a new material for the same
 plies is one change_material step, never a layup step, whose layup the sentence must write. A sentence that asks for both is
-both steps, in its order.
+both steps, in its order. When held_part is shown, every change to the plies of its wall, a whole new layup
+included, is one change_damaged step instead, its plies listed one by one.
 
 When it asks for a change but writes no value the change takes, such as a layup made thicker or thinner with
 no layup written, plan nothing and ask one short question for that value, such as the layup to give those

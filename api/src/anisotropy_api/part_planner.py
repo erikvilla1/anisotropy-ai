@@ -136,9 +136,11 @@ TRUST_ASKED = re.compile("|".join((
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs`,
 # `/v1/part-repairs` or `/v1/part-damages`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms", "place")
+        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms", "place", "changes", "plies", "plies_words")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": [], "place": ""}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": [], "place": "",
+              "changes": [], "plies": [], "plies_words": ""}
+CHANGE_KEYS = ("what", "value", "unit", "working", "words", "from")  # one item of a change to the damaged part shown (`damage_form`, ADR-0237 amendment 10)
 PLY_PLACES = ("each_face", "side_a", "side_b", "middle")  # where plies are added to a layup (`part_stack`, ADR-0171 amendment 37)
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
@@ -877,7 +879,11 @@ def coupon_change(length: float, width: float, hole: float) -> dict[str, Any]:
 def tools_on_offer(offer: "Offer") -> list[str]:
     """The tools a plan on this part may name: every one, or those of the stage's agents when a stage is planned by them alone; the
     coupon step only on a part that is an open-hole coupon."""
-    return [tool for tool in TOOLS if (tool != "coupon" or offer.panel is not None) and (offer.stage_tools is None or tool in offer.stage_tools)]
+    on = [tool for tool in TOOLS if (tool != "coupon" or offer.panel is not None) and (offer.stage_tools is None or tool in offer.stage_tools)]
+    if offer.damaged is None or "change_damaged" not in on:
+        return [tool for tool in on if tool != "change_damaged"]
+    # a damaged part shown is changed by the one form that says what each thing is now, and by no step that copies words (ADR-0237 amendment 10)
+    return [tool for tool in on if tool not in (("damage",) if len(offer.walls) > 1 else ("damage", "layup", "add_plies", "change_material"))]
 
 
 def coupon_line(length: float, width: float, hole: float) -> str:
@@ -1510,7 +1516,7 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
     if offer.damaged is not None:
-        view["damaged"] = offer.damaged
+        view["held_part" if "change_damaged" in tools_on_offer(offer) else "damaged"] = damage_facts(offer)
     if offer.clicks:
         view["clicked"] = part_clicks.view(offer.clicks, offer.click_groups)
     shown = past_jobs_shown(past_jobs)
@@ -1521,12 +1527,27 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
     return view
 
 
+def damage_facts(offer: Offer) -> dict[str, Any]:
+    """The damaged part as the model is shown it: in the numbers a change of it is worked from, where one can be planned."""
+    from . import damage_form
+    return damage_form.facts(offer) if "change_damaged" in tools_on_offer(offer) else offer.damaged
+
+
 def part_schema(offer: Offer) -> dict[str, Any]:
     """The model's answer (structured outputs): the service, then steps of the part's tools with every argument (null where a tool takes
     none, or empty for `EMPTY_ARGS`), a question asked back and the words not read. The API compiles the schema into a grammar and takes
     at most `MOST_UNIONS` parameters whose type is a union (here, every nullable one) and at most 24 optional ones, summed over the
     schema; past either it refuses every request, so the design's arguments are never null: an empty string or list stands for none."""
     text = {"type": "string"}
+    form: dict[str, Any] = {}
+    if "change_damaged" in tools_on_offer(offer):  # only beside a damaged part shown: every other plan's answer is as it was
+        from . import damage_form
+        known = damage_form.facts(offer)
+        what = [w for w in damage_form.WHAT if w in damage_form.OF_PLIES or offer.stage_tools is None or "damage" in offer.stage_tools]
+        item = {**{key: text for key in CHANGE_KEYS}, "what": {"type": "string", "enum": what},
+                "from": {"type": "string", "enum": ["", *known.get("ends_and_edges", {}), *known.get("drawn_holes", {})]}}
+        form = {"changes": {"type": "array", "items": {"type": "object", "properties": item, "required": list(CHANGE_KEYS), "additionalProperties": False}},
+                "plies": {"type": "array", "items": text}, "plies_words": text}
     schema = _schema(tools_on_offer(offer), {
         "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
         "edges": _nullable({"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}) if offer.groups else {"type": "null"},
@@ -1547,7 +1568,7 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "at": {"type": "array", "items": text},
         "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]},
         "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}},  # never null: [] for none (ADR-0171 am. 19)
-        "place": {"type": "string", "enum": ["", *PLY_PLACES]}})
+        "place": {"type": "string", "enum": ["", *PLY_PLACES]}, **form})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -5551,7 +5572,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if sizes is not None:  # "use 2 steps" beside a damaged part is of its patch: planned, not asked back (ADR-0237)
             out.question = None
             out.reasons.append(f"the question back asks what the page shows: the sentence says only \"{sizes}\", a size of the step patch of the part "
-                               "shown as damaged. Plan the damage step alone with it, and ask nothing")
+                               "shown as damaged. Plan that change alone, and ask nothing")
             out.asking = f"Should the step patch of the damaged part have {sizes}?"
         return out
     if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
@@ -5571,6 +5592,13 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # a buckling load asked for with no size given is found on a reference load (amendment 16), as is a load at which the first ply
     # fails, asked of a static check (amendment 19)
     tools = {s.get("tool") for s in steps if isinstance(s, dict)}
+    # the form of a change to the damaged part shown is the plan's run too, unless another is planned or the stage works no damage (ADR-0237 amendment 10)
+    reworks = "change_damaged" in tools and not tools & set(RUNS) and (offer.stage_tools is None or "damage" in offer.stage_tools)
+    if "change_damaged" in tools:
+        steps = sorted(steps, key=lambda s: {"change_damaged": 1, "answer": 3}.get(s.get("tool"), 2 if s.get("tool") in RUNS else 0) if isinstance(s, dict) else 0)
+        quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
+        tools |= {"damage"} if reworks else set()
+    form_used: list[Decimal] = []
     finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
                   else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence))
                   else "carried" if "damage" in tools and damaged_part.CARRIES_ASKED.search(_plain(sentence)) else None)
@@ -5590,6 +5618,25 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse(quote_reason)
             continue
         quote = step["quote"].strip()
+        if tool == "change_damaged":
+            from . import damage_form
+            form = damage_form.read(args, sentence, offer, stated, reworks)
+            for reason in form.reasons:
+                refuse(reason)
+            if form.reasons:
+                out.asking = out.asking or form.asking
+                continue
+            if form.ask is not None:
+                bond_asked = bond_asked or form.ask
+                continue
+            form_used = form.used
+            planned += [(index, name, typed, quote, None) for name, typed in form.typed]
+            if reworks:
+                solved_at, run_tool, damage = index, "damage", form.damage
+                planned.append((index, "damage", None, quote, None))
+            elif not form.typed:
+                refuse("it changes no ply, and this plan works no damage")
+            continue
         if tool in RUNS:
             if solved_at is not None:
                 refuse(_second_run(run_tool, tool))
@@ -5750,7 +5797,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         except CheckRefused as exc:
             out.reasons.append(f"step {solved_at}: the setup with its buckling is not one the check reads: {exc}")
             return out
-    if cases is None or cases.kind != "thickness":
+    if (cases is None or cases.kind != "thickness") and ("change_damaged" not in tools or tools & {"layup", *part_stack.TOOLS}):  # the form's own is held to the message already
         out.reasons += _thickness_left_out(planned, setup, sentence, offer, design, runs=solved_at is not None)
         if out.reasons:
             return out
@@ -5868,14 +5915,14 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
             made = next(effect)
-            if tool in part_stack.TOOLS:
+            if tool in part_stack.TOOLS and not typed.line:
                 around = _around(offer.setup, changes, typed.change)
                 typed.line = (part_stack.line(typed, *around, sentence, offer)
                               + part_stack.damage_words(typed.change, around[0], offer.damaged, damage))
             kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made) + part_stack.gone_words(made), quote=quote, regions=typed.walls,
                               change={**typed.change, "effect": made}))
-    if asked_back is None and (damage is not None and run_tool == "damage" or tools & {"add_plies", "change_material"}):  # held to the whole message (ADR-0237 amendment 9)
-        asked_back = _whole_message(sentence, setup, offer, damage, planned, kept, out)
+    if asked_back is None and (damage is not None and run_tool == "damage" or tools & {"add_plies", "change_material", "change_damaged"}):  # held to the whole message (ADR-0237 amendment 9)
+        asked_back = _whole_message(sentence, setup, offer, damage, planned, kept, out, form_used)
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
@@ -5888,7 +5935,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     return out
 
 
-def _whole_message(sentence: str, setup: dict[str, Any], offer: Offer, damage: Any, planned: list, kept: list[dict[str, Any]], out: Checked) -> str | None:
+def _whole_message(sentence: str, setup: dict[str, Any], offer: Offer, damage: Any, planned: list, kept: list[dict[str, Any]], out: Checked,
+                   form_used: list[Decimal]) -> str | None:
     """What a plan that changes a damaged part or a wall's plies leaves of its message, asked: a value the words keep that the plan changes, and a length or a count no
     step uses. Any other number no step uses, such as a load a question names, is said on the run's card."""
     run = next((step for step in kept if step["tool"] == "damage"), None)
@@ -5902,7 +5950,7 @@ def _whole_message(sentence: str, setup: dict[str, Any], offer: Offer, damage: A
     plies = [part_stack.region_of(one, w) for w in walls for one in (offer.setup, setup)]
     sizes = [Decimal(repr(size)) for p in plies if p for size in (float(p[0].get("thickness_mm") or 0), round(sum(float(q.get("thickness_mm") or 0) for q in p), 6))]
     from . import part_damage_plan as damaged_part
-    ask, say = whole_message.unused(damaged_part.standing(sentence), quote, [str(u.get("quote") or "") for u in out.unread], kept, [offer.damaged, [len(p) for p in plies]], [] if damage is None else damage.used,
+    ask, say = whole_message.unused(damaged_part.standing(sentence), quote, [str(u.get("quote") or "") for u in out.unread], kept, [offer.damaged, [len(p) for p in plies]], form_used if damage is None else damage.used,
                                     account.part_lengths(offer.part_map), sizes)
     if ask:
         return f"The words give {_listed(ask)}, and nothing in the plan uses {'it' if len(ask) == 1 else 'them'}: what is {'it' if len(ask) == 1 else 'each'}?"
@@ -5921,7 +5969,8 @@ def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair:
         on = change.get("on") or []
         place = part_clicks.Placed(index, tool, quote)
         if tool == "damage" and damage is not None:
-            groups = next((s["args"].get("edges") or [] for s in steps if isinstance(s, dict) and s.get("tool") == "damage"), [])
+            groups = next((s["args"].get("edges") or [] for s in steps if isinstance(s, dict) and s.get("tool") == "damage"),
+                          [c.get("from") for s in steps if isinstance(s, dict) and s.get("tool") == "change_damaged" for c in s["args"].get("changes") or [] if isinstance(c, dict)])
             place.walls, place.point = frozenset({damage.wall} - {None}), tuple(damage.at) if damage.at else None
             place.measured = frozenset(seam[e.key] for g in groups if g in offer.groups for e in offer.groups[g].edges)
         elif tool == "repair" and repair is not None:
@@ -6017,7 +6066,10 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     sentence = mils_in_inches(decimal_points(sentence))
     specialist = stage_specialist(agents)
     if specialist is not SPECIALIST:
-        offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
+        own = specialist.tools_offered("part")
+        if offer.damaged is not None and "change_damaged" not in own and {"layup", "change_material"} & set(own):  # its plies' part of the Repair agent's form
+            own = tuple(tool for tool in TOOLS if tool in own or tool == "change_damaged")
+        offer = dataclasses.replace(offer, stage_tools=own)
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")

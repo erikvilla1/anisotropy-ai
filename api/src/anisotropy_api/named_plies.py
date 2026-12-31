@@ -10,7 +10,6 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", 
              "seventeenth", "eighteenth", "nineteenth", "twentieth")
 _ORD = r"(?:\d+(?:st|nd|rd|th)|" + "|".join(_ORDINALS) + ")"
 _PLY = r"(?:plies|ply|layers?)"
-_NUM = r"\d+"
 _WORDS = "one two three four five six seven eight nine ten eleven twelve".split()
 _CARD = r"(?:\d+|" + "|".join(_WORDS) + ")"
 _TO = r"\s*(?:to|through|thru|until|up\s+to|down\s+to|-|and\s+on\s+to)\s*"

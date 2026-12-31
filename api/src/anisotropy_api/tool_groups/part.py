@@ -304,6 +304,31 @@ STEPS: tuple[Tool, ...] = (
                               'plies_per_step, patch_width (how wide the whole patch is), adhesive_name, shear_modulus, adhesive_thickness '
                               "and shear_strength (the adhesive's), cover_layup and cover_overlap (cover plies over the patch); leave out "
                               'what it does not write, never a size of your own, and [] when it writes none'}),
+    Tool(group=GROUP, name='change_damaged', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='damage', service='repair',
+         words=('Change the damaged part shown (held_part): its damage, its patch, or the plies or the material of the wall it is in. The one step for every such change, all of them together '
+                'in one step; it also works the damaged part again, so plan no run beside it unless the sentence asks for a run of another kind. Work out what each thing is now yourself, '
+                'from what the sentence means and what held_part gives, and show the working: here, and here alone, you compute. The software does the working again and holds every number of it to the '
+                'sentence and to held_part, so use only their numbers, copied with their units and never converted: a length in the sentence\'s own unit adds to one in mm as it stands. '
+                'Every number the sentence writes about the change must be used by some item. A thing the sentence does not change is left out; one it says to keep is an item with the value it has. '
+                'Ask one short question, and plan nothing, only when the sentence truly has two meanings that give different parts, or leaves out a value that neither it nor held_part gives: a width that may be the '
+                'damage\'s or the patch\'s, plies added or taken out with nothing that says which or where, a number with no unit, a place measured from something held_part does not have. '
+                'Ask for the missing point alone. Never ask for what the sentence or held_part settles.'),
+         takes={'walls': 'the wall the damage is in, or null',
+                'changes': ('one item for each value that is new, each with: what (damage_width: how wide across; damage_x, damage_y, damage_z: where its middle is, one item for each axis it is moved or placed along, '
+                            'the others left out when they stay; damage_depth: "through", or how many plies deep, or a depth as a length; damage_side: side_a or side_b, only when it changes or is said; '
+                            'patch: none, suggested (its sizes left to the software again) or kept; patch_width: the whole patch, edge to edge; step_length; steps; plies_per_step; adhesive: its name; adhesive_shear_modulus; '
+                            'adhesive_shear_strength; adhesive_thickness; cover_layup; cover_overlap; material: the new material of every ply, by id from materials, or "stated"; ply_thickness: of every ply; '
+                            'added_material and added_thickness: of the plies put in alone, when the sentence gives them their own); value (what it is now, the result); unit (of the value: mm, in, plies, steps, or empty); '
+                            'working (how the value follows, as plain arithmetic with + - * / and brackets, each length with its unit: "30 mm" when the sentence says the value itself; "24 mm + 2 * 3 mm" for 3 mm more all round; '
+                            '"24 mm * (1 + 20 %)"; "2 * 9 mm" for a radius; "95 mm - 60 mm" for a width told by its two ends, its middle then "(60 mm + 95 mm) / 2"; "200 mm - 45 mm" for 45 mm in from an edge at 200; "16 - 5" plies deep '
+                            'when 5 of 16 are left sound; "7 - 3 + 1" for plies 3 to 7; "16 / 2" for down to the middle plane; "2.56 mm / 16" for a ply when the whole wall is given; empty for a name or a word); '
+                            'words (the words of the sentence the value comes from, copied character for character, with every number the working takes from them); '
+                            'from (for damage_x, damage_y or damage_z measured from an end, an edge or a drawn hole: its id from ends_and_edges or drawn_holes; else empty). '
+                            'A size told as a change starts from the size held_part gives. A distance is across the end or edge it is measured from. With x to the right and y up, left is low x and lower is low y. '
+                            'Plies are counted from side A unless the sentence counts from the other side; damage through the last plies alone is on side_b. "The hole", when nothing tells it from a drawn hole, is the damage only if the sentence cannot mean the drawn one'),
+                'plies': ('when plies are added, taken out, turned or laid up anew: every ply of the wall as it then is, from side A to side B, one entry each: "3" for ply 3 of plies_from_side_a as it was, "1-8" for a run of them, "4=45" for ply 4 turned to 45, '
+                          '"new 45" for one put in; a whole new layup, with all its plies written out, is all "new"; [] when no ply\'s angle or place changes, a new material or thickness alone included'),
+                'plies_words': 'the words of the sentence that change the plies, copied character for character, with every number they give; an empty string with plies []'}),
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
          words="Answer a question about the result of the solve, from the result's own values, after it.",
          takes={'question': "the engineer's question about the result, in one short sentence"}),

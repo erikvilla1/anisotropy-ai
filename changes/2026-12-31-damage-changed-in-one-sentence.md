@@ -12,3 +12,6 @@ Added: a part's layup told in words is read where the words have one meaning and
 Fixed: a damage said to be so much wider or so many plies deeper is worked out from the damage held, where the change was read as the size itself, and so is a change of the patch's size (ADR-0237 amendment 9).
 Fixed: a number, a "keep this" or a place in a message about a damaged part that the plan does not use is asked about or named on the card, where it could be left out in silence (ADR-0237 amendment 9).
 Added: a depth told by which plies are cut, and a layup changed by turning some of its plies, are read (ADR-0237 amendment 9).
+Changed: a change to a damaged part that was worked is stated by the model as each new value with its working and the words it comes from; the software works it again and holds every number to the message and the part (ADR-0237 amendment 10).
+Added: plies can be taken out of a damaged part's wall in words, and the plan's line says which came out and how thick the wall was and is (ADR-0237 amendment 10).
+Added: the plan's line for a changed damage or patch gives the new value, the one before and the working (ADR-0237 amendment 10).
