@@ -126,7 +126,8 @@ CHANGED_DEPTH = re.compile(rf"\b(?:deeper|shallower|{_TIMES}\s+(?:as|the|its)\s+
 HOLE = re.compile(r"\bholes?\b")
 MIDDLE = re.compile(r"\b(?:middle|cent(?:re|er|red|ered)|mid[\s-]*(?:span|point|panel|dle))\b")
 FROM = re.compile(rf"{_N}{_U}\s*(?:in\s+)?(?:(?:away|up|down|along|across|inboard|over)\s+)*(?:from|off|to)\b")
-OTHER_MOVED = re.compile(r"\b(?:move|shift|slide)\s+(?:the\s+)?(?:patch|repair|load|force|support|clamp)\w*[^.;]*")  # another thing moved
+OTHER_MOVED = re.compile(r"\b(?:move|shift|slide)\s+(?:the\s+)?(?:patch|repair|load|force|support|clamp)\w*[^.;]*"  # another thing moved
+                         r"|\b(?:closer|nearer|further)\s+(?:look|inspection|examination|check|exam|study|scan|review|reading)\w*|\blook\w*\s+(?:any\s+)?(?:closer|nearer|further)\b")  # or a look taken
 MOVED = re.compile(r"\b(?:mov(?:e|ed|ing)|shift(?:ed|ing)?|slid(?:e|ing)?|relocat\w*|nearer|closer|further|farther|towards?|off[\s-]?cent(?:re|er)|elsewhere)\b"
                    r"|\b(?:wrong|different|another|other)\s+(?:place|spot|position|location)\b|\bnot\s+where\b")
 NEW_PLACE = re.compile(r"\b(?:is|it's|sits|lies|found|located|now)\s+(?:(?!not\b)\w+\s+){0,2}?(?:next\s+to|beside|near|close\s+to|alongside|by|under|behind|above|below|between)\s+(?:the|a|an|two)\b"
@@ -165,6 +166,9 @@ TOLD_APART = re.compile(r"\b(?:damag\w*|dents?|cracks?|impact\w*|burn\w*|punctur
 ANSWERED = re.compile(r"\b(?:carr\w*|loads?|strengths?|strong\w*|hold\w*|take|withstand|bear|fail\w*|break\w*|safe\w*|margins?|patch\w*|repair\w*|steps?|plies|"
                       r"adhesive\w*|bond\w*|damag\w*|undamaged|holes?|lost|loses?|left|drop\w*|knock\w*|reduc\w*|compar\w*|before\s+and\s+after|elastic|yield\w*|"
                       r"size|big|wide|long|thick\w*|deep|depth)\b|\bhow\s+much\b")
+# The damaged part worked again, asked in words that say no more than that ("rerun it", "run it again please"): the change's own step does it.
+_IT = r"(?:it|that|this|them|everything|all|(?:the|its|our)\s+(?:\w+\s+){0,2}(?:panel|part|case|numbers?|analysis|model|damage|sums|results?|calculation))"
+AGAIN = re.compile(rf"^(?:re-?\s?(?:run|do|work|solve|calculate|compute|check|analy[sz]e)|(?:run|work|solve|do|try|check|calculate|compute|analy[sz]e))(?:\s+(?:{_IT}|again|over|once\s+more|now|please|pls|thanks|for\s+(?:me|us)|with\s+(?:that|this|it)))*[\s.!?]*$")
 # The load a damaged part still carries, asked with no size of the load: found on a reference load (`part_planner._reference`).
 CARRIES_ASKED = re.compile(r"\bhow\s+much\b[^.?!;]*\b(?:carr\w*|take|hold|withstand|bear|support|left|lost|loses?)\b|\bwhat\s+(?:\w+\s+){0,3}(?:load|force|pull|tension|compression|pressure)\b|"
                            r"\b(?:load|strength|capacity)\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+(?:can\s+)?(?:still\s+)?(?:carr\w*|has|take\w*|hold\w*)\b|\bstill\s+(?:carr\w*|take|hold)\b|"
@@ -439,9 +443,10 @@ def wrong_edge(phrase: str, group: Any, offer: pp.Offer) -> str | None:
     for said, key in ((r"clamp\w*|fixed|held|built[\s-]?in|gripped|support\w*", "supports"), (r"load\w*|pulled", "loads")):
         on = {(edge.get("wall"), edge.get("edge")) for one in offer.setup.get(key) or [] for edge in one.get("on") or [] if isinstance(edge, dict)}
         on = {pair for pair in on if pair[1]}
-        if on and re.search(rf"\b(?:{said})\b", phrase) and not re.search(r"\b(?:un|not)", phrase) and not on & {edge.key for edge in group.edges}:
+        if on and not re.search(r"\bboth\b", phrase) and re.search(rf"\b(?:{said})\b", phrase) and not re.search(r"\b(?:un|not)", phrase) and not on & {edge.key for edge in group.edges}:
             return f"{phrase}, and the edge planned for it is {group.words}"
-    at = re.search(r"\b([xyz])\s*=\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\b", phrase)
+    both = re.search(r"\bboth\b", phrase) is not None  # "25 mm from both the pulled end and the bottom edge": either is one of the two named
+    at = None if both else re.search(r"\b([xyz])\s*=\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\b", phrase)
     if at is not None and group.end is not None and ("xyz".index(at[1]) != group.end[0] or abs(float(at[2]) * float(pp.LENGTH_UNITS[at[3] or "mm"]) - group.end[2]) > 0.5):
         return f"{phrase}, and the edge planned for it is {group.words}"
     return None

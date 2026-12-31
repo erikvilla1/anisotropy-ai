@@ -5561,6 +5561,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # question may write, so a question back can carry nothing of a past job's setup.
     # (an edge's or a hole's own group, amendment 20, is not text a question may copy: its sizes stand in the view by their words)
     ends = " ".join(group.words for group in offer.groups.values() if not group.id.startswith(("edge-", "hole-")))
+    if "change_damaged" in tools_on_offer(offer) and isinstance(raw.get("question"), str):
+        from . import damage_form
+        ends += " " + damage_form.numbers_to_ask_with(raw["question"], offer)
     out, steps = _opened(raw, sentence, ends, shown_numbers(part_view(sentence, offer)))
     material_asked = material_question(sentence, offer)
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
@@ -5753,7 +5756,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # as a coupon's (ADR-0144 amendment 31): a repair's line answers its verdict and a study's line how far its values can be trusted
     left = asked_unplanned(sentence, quotes_of(steps), listed,
                            {"repair": (VERDICT_ASKED, ELASTIC_ASKED), "study": (TRUST_ASKED,),
-                            "damage": (damaged_part.ANSWERED,),
+                            "damage": (damaged_part.ANSWERED, *([damaged_part.AGAIN] if reworks else [])),
                             # how the end is moved is the move step's (ADR-0171 amendment 34)
                             "progressive": (HOW_LOADED,) if any(entry[1] == "move" for entry in planned) else ()}.get(run_tool or "", ()))
     if left:

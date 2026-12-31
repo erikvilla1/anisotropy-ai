@@ -15,6 +15,7 @@ from typing import Any, Iterable
 from . import account, size_changes
 from .planner import change_words
 from .proposals import _plain
+from .setup_tools import LAYUP_WRITTEN
 
 # ------------------------------------------------------------------------------------------------- what the words keep
 _WALL = r"(?:total|overall|laminate|wall|panel|skin|plate|sheet|part|whole)"
@@ -120,7 +121,9 @@ def _value(what: str, setup: dict[str, Any], wall: str, damaged: dict[str, Any] 
         return (None, "") if size is None else (round(float(size), 3), _mm(float(size)))
     if what == "damage's depth":
         depth = damage.get("depth")
-        return depth, "right through" if depth == "through" else f"{(depth or {}).get('plies')} plies"
+        # how deep, not from which side: damage found on the other face at the same depth keeps its depth
+        deep = depth if not isinstance(depth, dict) else {k: v for k, v in depth.items() if k != "from"}
+        return deep, "right through" if depth == "through" else f"{(depth or {}).get('plies')} plies"
     if what == "number of steps":
         return patch.get("steps"), str(patch.get("steps"))
     if what in ("patch", "adhesive"):
@@ -128,6 +131,14 @@ def _value(what: str, setup: dict[str, Any], wall: str, damaged: dict[str, Any] 
         return held or None, ""
     held = setup.get("loads" if what == "loads" else "supports")
     return ([{k: v for k, v in one.items() if k != "id"} for one in held] if held else None), ""
+
+
+def _written_or_repeated(sentence: str, old: list[float], new: list[float]) -> bool:
+    """Whether the new layup is the one the words write between brackets, or the old one repeated as they say ("the same sequence repeated, [45/-45/0/90]4s")."""
+    from . import part_planner
+    if any(part_planner.read_layup(m.group(0)) == new for m in LAYUP_WRITTEN.finditer(_plain(sentence))):
+        return True
+    return new in (old * 2, old + old[::-1]) and re.search(r"\b(?:repeat\w*|twice|doubl\w*|two\s+(?:sets|stacks))\b", _plain(sentence)) is not None
 
 
 def broken(sentence: str, wall: str, before: dict[str, Any], after: dict[str, Any], damaged: dict[str, Any] | None, request: dict[str, Any] | None) -> str | None:
@@ -141,6 +152,8 @@ def broken(sentence: str, wall: str, before: dict[str, Any], after: dict[str, An
         if what == "patch" and old is not None:  # the values it had, whatever else is stated beside them
             new = {k: (new or {}).get(k) for k in old}
         if old is None or old == new or new is None:
+            continue
+        if what == "layup" and _written_or_repeated(sentence, old, new):
             continue
         if what in ("wall thickness", "layup") and isinstance(new, (int, float)) and abs(new - old) < 1e-3:
             continue

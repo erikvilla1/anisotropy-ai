@@ -23,8 +23,8 @@ from typing import Any
 from . import named_plies, part_stack, size_changes, whole_message
 from . import part_damage_plan as dp
 from . import part_planner as pp
-from .planner import decimal_points, shown
-from .proposals import _plain, _squash, _written
+from .planner import decimal_points, named_numbers, shown
+from .proposals import _plain, _squash, _written, unit_named
 from .setup_tools import LAYUP_WRITTEN
 
 PLACE = ("damage_x", "damage_y", "damage_z")
@@ -42,10 +42,12 @@ NAMES = {"damage_width": "the damage's width", "damage_x": "where the damage is 
          "cover_overlap": "how far the cover plies reach", "material": "the plies' material", "ply_thickness": "the ply thickness",
          "added_material": "the added plies' material", "added_thickness": "the added plies' thickness"}
 _N = r"(?:\d+(?:\.\d+)?|\.\d+)"
-_LENGTH = r"(?:millimet(?:re|er)s?|centimet(?:re|er)s?|inch(?:es)?|mm|cm|in|m)(?![a-z])"
+_LENGTH = r"(?:(?:millimet(?:re|er)s?|centimet(?:re|er)s?|inch(?:es)?|mm|cm|in(?!\s+(?:between\b|(?:the|its)\s+(?:middle|mid|cent|stack|lay|core|skin|wall|panel)))|m)(?![a-z])|[\"”″]|'')"
 _FRACTION = re.compile(rf"(?<![\w./])(?:(?P<w>\d+)[\s-]+)?(?P<a>\d+)\s*/\s*(?P<b>2|4|8|16|32|64)(?=[\s-]*{_LENGTH})")
 _WRITTEN = re.compile(rf"(?<![\w.])(?P<n>{_N})\s*-?\s*(?P<u>{_LENGTH}|%)?")
 _JOINED = re.compile(r"\s*(?:to|and|or|by|x|×|-|–|,|/|not)\s*(?:the\s+)?")
+_FOUND = re.compile(r"\b(?:measur\w+|scan(?:s|ned|ning)?|c-scan|inspect\w*|inspector|nd[tie]|ultrasonic\w*|tap\s+test\w*)\b")  # what is found and measured is the damage: a patch is chosen
+_TOLERANCE = re.compile(r"\s*(?:\+\s*/?\s*-|±|plus\s+or\s+minus|plus\s*/\s*minus|give\s+or\s+take)\s*")
 _FACTORS = {Decimal(v) for v in ("0.25", "0.5", "0.75", "1.5", "1", "2", "3", "4", "100")}  # halves, both sides, a third of: what words say with no digit
 _COUNTS = {word: Decimal(n) for word, n in size_changes._WORDS.items()} | {"a dozen": Decimal(12)}
 # Words that say where in the stack plies go in, come out or are turned; with none, and more than one way to do it, the place is asked.
@@ -91,7 +93,7 @@ def _fractions(text: str) -> str:
 
 
 def _unit(words: str) -> str:
-    unit = pp.unit_named(words.strip().rstrip("."))
+    unit = "in" if words.strip() in ("\"", "”", "″", "''") else pp.unit_named(words.strip().rstrip("."))
     return unit if unit in pp.LENGTH_UNITS else ""
 
 
@@ -199,7 +201,10 @@ def facts(offer: pp.Offer) -> dict[str, Any]:
     for ident, group in offer.groups.items():
         across = dp._across(ident, offer, wall)
         if across is not None:
-            ends[ident] = {"is": group.words, "xyz"[across[0]]: round(across[2], 4)}
+            on = {edge.key for edge in group.edges}
+            bears = [*(str(one.get("holds") or "held") for one in offer.setup.get("supports") or [] if on & _edges_of(one)),
+                     *(_pulls(one, across) for one in offer.setup.get("loads") or [] if on & _edges_of(one))]
+            ends[ident] = {"is": group.words, "xyz"[across[0]]: round(across[2], 4), **({"setup": " and ".join(dict.fromkeys(bears))} if bears else {})}
     normal = pp._unit(wall.normal)
     sides = {}
     if normal is not None and abs(normal[2]) > 0.5:
@@ -218,6 +223,26 @@ def facts(offer: pp.Offer) -> dict[str, Any]:
             "drawn_holes": {f"hole-{wall.id}-{h.id}": {"across_mm": round(h.length_mm / math.pi, 4), **dict(zip("xyz", (round(v, 4) for v in h.centre_mm)))}
                             for h in wall.holes if h.centre_mm is not None},
             "patch": {k: v for k, v in patch.items() if k != "cut_from"} if offer.damaged["repaired"] else "none"}
+
+
+def _edges_of(one: dict[str, Any]) -> set[tuple[Any, Any]]:
+    """The edges a support or a load of the setup is on, as the part's groups key them."""
+    return {(edge.get("wall"), edge.get("hole") or edge.get("edge")) for edge in one.get("on") or [] if isinstance(edge, dict)}
+
+
+def _pulls(load: dict[str, Any], across: tuple[int, int, float]) -> str:
+    """How the load on an end acts there: pulled out of the part, pushed into it, or only loaded."""
+    along = float((load.get("force_N") or [0, 0, 0])[across[0]] or 0) * -across[1]  # across[1] is the way into the part
+    return "pulled" if along > 0 else "pushed" if along < 0 else "loaded"
+
+
+def numbers_to_ask_with(question: str, offer: pp.Offer) -> str:
+    """The numbers of a question back that are the held part's own, named as a length, a place or a ply: which hole, by where it is, or which
+    ply, by its number. One named by another unit ("16 kN") is none of them."""
+    known = facts(offer)
+    held = {abs(n) for n in _held_lengths(offer, known)} | {Decimal(n) for n in range(1, known.get("ply_count", 0) + 1)}
+    held |= {abs(Decimal(repr(float(a)))) for a in known.get("plies_from_side_a", {}).values() if a is not None}
+    return " ".join(str(n) for n, word in named_numbers(question) if n in held and (word in (None, "mm") or unit_named(word) is None))
 
 
 def _held_lengths(offer: pp.Offer, known: dict[str, Any]) -> list[Decimal]:
@@ -241,18 +266,26 @@ class Message:
 
 
 def read_message(sentence: str) -> Message:
-    out = Message(_fractions(size_changes.in_digits(_plain(decimal_points(sentence)))))
+    plain = _plain(decimal_points(sentence))
+    out = Message(_fractions(size_changes.in_digits(plain)))
     found = list(_WRITTEN.finditer(out.text))
-    carried = ""
+    carried, given = "", {}
+    for n in range(1, len(found)):  # "0.9 in plus or minus 0.05": the unit before is the tolerance's
+        if found[n - 1]["u"] not in (None, "%") and not found[n]["u"] and _TOLERANCE.fullmatch(out.text[found[n - 1].end():found[n].start()]):
+            given[n] = _unit(found[n - 1]["u"])
     for n in range(len(found) - 1, -1, -1):  # "28 by 30 mm": the unit after the last of numbers joined is each one's
         m = found[n]
         after = out.text[m.end("n"):found[n + 1].start()] if n + 1 < len(found) else None
         unit = "%" if m["u"] == "%" else _unit(m["u"] or "")
         if not unit and after is not None and carried and _JOINED.fullmatch(after):
             unit = carried
-        carried = unit
+        unit = unit or given.get(n, "")
+        carried = unit if n not in given else ""
         if unit:
-            out.measured.append(Literal(Decimal(m["n"]), unit))
+            number = Decimal(m["n"])
+            out.measured.append(Literal(number, unit))
+            if number % 1 and number > 1 and m["n"] not in plain:  # "an inch and a quarter", "1 1/8 in": the whole and the part, as a working may add them
+                out.measured += [Literal(number // 1, unit), Literal(number % 1, unit)]
         out.bare.append(Decimal(m["n"])) if not unit or not m["u"] else None
     words = re.findall(r"[a-z]+(?:-[a-z]+)?", out.text)
     out.bare += [_COUNTS[w] for w in words if w in _COUNTS]
@@ -356,6 +389,8 @@ def _measured(item: Item, message: Message, lengths: list[Decimal], counts: list
     if abs(stated.value - value) > max(Decimal("0.02"), abs(value) * Decimal("0.005")):
         out.reasons.append(f"the working of {name} gives {_written(round(value, 4))}{' mm' if length else ''}, not the {_written(round(stated.value, 4))} given")
         return None
+    if length:  # worked from its parts ("1 in + 1/4 in"), it uses the number the message writes for the whole
+        out.used += [m.number for m in message.measured if m.unit != "%" and abs(m.mm - value) <= Decimal("1e-6") * max(1, abs(value))]
     return value
 
 
@@ -584,7 +619,12 @@ def _patch(items: dict[str, Item], message: Message, lengths: list[Decimal], cou
         elif "cover_layup" in given or "cover_overlap" in given:
             found = pp.RepairRead()
             held = before.get("cover") or {}
-            angles, words = pp._repair_layup("cover_layup", given, [m.group(0) for m in LAYUP_WRITTEN.finditer(text)], found) if "cover_layup" in given else (held.get("angles_degrees"), "as before")
+            written = [m.group(0) for m in LAYUP_WRITTEN.finditer(text)]
+            one = pp.read_layup(items["cover_layup"].value) if "cover_layup" in items else None
+            if one is not None and len(set(one)) == 1 and re.search(rf"(?<![\d.]){abs(one[0]):g}(?![\d.])", _plain(items["cover_layup"].words)) and (len(one) == 1 or Decimal(len(one)) in message.bare):
+                given["cover_layup"] = items["cover_layup"].value
+                written.append(given["cover_layup"])  # "one more cover ply at 45": the angle said, with no brackets
+            angles, words = pp._repair_layup("cover_layup", given, written, found) if "cover_layup" in given else (held.get("angles_degrees"), "as before")
             overlap, overlap_words = dp._value("cover_overlap", given, text, read) if "cover_overlap" in given else (held.get("overlap_mm"), f"{held.get('overlap_mm')} mm")
             read.reasons += found.reasons
             if angles is None or overlap is None:
@@ -608,6 +648,7 @@ _ENTRY = re.compile(rf"(?P<a>\d+)\s*-\s*(?P<b>\d+)|(?P<n>\d+)(?:\s*=\s*(?P<to>[-
 class Ply:
     was: int | None  # its number before, from side A; None for a new one
     angle: float
+    moved: int | None = None  # the ply whose angle it now has, where plies of the wall have changed places
 
 
 def listed(raw: Any, held: list[float]) -> list[Ply] | str | None:
@@ -634,7 +675,10 @@ def listed(raw: Any, held: list[float]) -> list[Ply] | str | None:
     if len(found) > pp.MOST_PLIES:
         return f"a layup has 1 to {pp.MOST_PLIES} plies"
     if old != sorted(old):
-        return "the plies kept stand in the order they had: one moved is taken out and put in as new"
+        if len(old) != len(held) or len(found) != len(held) or any(p.angle != held[p.was - 1] for p in found if p.was is not None):
+            return "plies that change places stand in a list of the same plies and no other change: else one moved is taken out and put in as new"
+        # the plies of one wall are alike, so two that change places are the angles at those places changed
+        found = [Ply(n, p.angle, p.was if p.was != n else None) for n, p in enumerate(found, start=1)]
     return found
 
 
@@ -669,11 +713,18 @@ def _plies(args: dict[str, Any], items: dict[str, Item], message: Message, lengt
     turned = [p for p in after if p.was is not None and p.angle != held[p.was - 1]]
     again = len(new) == len(after)  # a whole layup in place of the one it had
     changed = bool(gone or new or turned)
+    moved = [p for p in after if p.moved is not None]
+    if moved and not changed:
+        out.ask = f"The plies that change places have the same angle, so the layup stays as it was. {_WHICH_PLIES}"
+        return count
     if changed:
         if not words or _squash(words) not in _squash(sentence):
             out.reasons.append("the words given for the plies are not in the message: copy them character for character")
             return count
-        _ply_words(words, after, held, gone, new, turned, again, sentence, message, out)
+        if moved:
+            _reordered(words, moved, count, out)
+        else:
+            _ply_words(words, after, held, gone, new, turned, again, sentence, message, out)
         if out.reasons or out.ask:
             return len(after)
     elif args.get("plies"):
@@ -790,6 +841,27 @@ def _at_one_place(after: list[Ply], new: list[int], gone: list[int], turned: lis
     return "middle", [after[n - 1].angle for n in inside]
 
 
+_REORDER = re.compile(r"\b(?:swap\w*|exchang\w*|interchang\w*|switch\w*|trad(?:e|ed|es|ing)|revers\w*|flip\w*|mirror\w*|invert\w*|upside|reorder\w*|re-?arrang\w*|order|places?|positions?|mov(?:e|ed|es|ing)|turned\s+(?:over|around|round))\b")
+
+
+def _reordered(words: str, moved: list[Ply], count: int, out: Form) -> None:
+    """Plies of the wall in another order: the message says so, and each number of its words is a ply that moves or how many do."""
+    text = size_changes.in_digits(_plain(decimal_points(words)))
+    if not _REORDER.search(text):
+        out.reasons.append("the list puts plies in another order, and the words given for them say no such thing: list the plies in the order they had, those turned with their new angle")
+        return
+    places = [p.was for p in moved]
+    run = max(places) - min(places) + 1
+    known = {*places, len(moved), count, count // 2, run, 1, 2, *(n for n in range(1, count + 1) if places == [*range(1, n + 1), *range(count - n + 1, count + 1)])}
+    numbers = [Decimal(m["n"]) for m in _WRITTEN.finditer(text)] + [_COUNTS[w] for w in re.findall(r"[a-z]+", text) if w in _COUNTS]
+    left = [n for n in numbers if n not in known and float(n) not in {abs(p.angle) for p in moved}]
+    if left:
+        out.reasons.append(f"the message gives {_written(left[0])} for the plies, and nothing in the list answers for it ({len(moved)} changed places): list the plies again")
+        out.asking = _WHICH_PLIES
+        return
+    out.used += numbers
+
+
 def _ply_words(words: str, after: list[Ply], held: list[float], gone: list[int], new: list[int], turned: list[Ply], again: bool, sentence: str, message: Message, out: Form) -> None:
     """The numbers of the plies' words, each answered for by the list: an angle, a count or a place in the stack. A layup between brackets is
     read by code too, and must be the list's."""
@@ -862,6 +934,8 @@ def _left_out(items: dict[str, Item], plies: bool, sentence: str, out: Form) -> 
     """What the message says has changed and the form does not hold: told to the model once, then asked. The words are looked for only to
     doubt the form, never to read a value."""
     text = dp.OTHER_MOVED.sub(" ", _plain(sentence))
+    if {"damage_depth", "damage_width"} & set(items):  # "one ply further down", "3 mm further out": how deep or how wide, which the form has; an amount it leaves out is asked
+        text = re.sub(r"\b(?:further|farther)\s+(?:down|in|into|out|through)\b", " ", text)
     for what, words, given in (("damage_x", _ELSEWHERE, any(w in items for w in PLACE)),
                                ("damage_width", dp.CHANGED_WIDTH, plies or any(w in items for w in ("damage_width", "patch_width", "patch", *PLACE))),
                                ("damage_depth", dp.CHANGED_DEPTH, plies or "damage_depth" in items)):
@@ -939,8 +1013,11 @@ def _whose(items: dict[str, Item], sentence: str, offer: pp.Offer, read: dp.Dama
     alone = not own.search(text)
     was = offer.damaged["damage"]["diameter_mm"] if what == "damage_width" else offer.damaged["patch"].get("across_mm")
     named = was is not None and _from_the_old(items[what], Decimal(repr(was)))
+    if what == "damage_width" and _FOUND.search(text):
+        return
     if alone and not named and not ({"damage_depth", "damage_side", *PLACE} & set(items) if what == "damage_width" else {"steps", "step_length", "adhesive"} & set(items)):
-        written = [float(m.mm) for m in read_message(sentence).measured if m.unit != "%"]
+        message = read_message(sentence)
+        written = [float(m.mm) for m in message.measured if m.unit != "%"] + [float(n) for n in message.bare if not re.search(rf"(?<![\d.]){n}[\s-]*(?:pl(?:y|ies)|layers?|steps?)\b", message.text)]
         if was is not None and any(abs(size - float(was)) <= 0.005 * float(was) for size in written):
             return
         read.whose = (f"{items[what].value} {items[what].unit}".strip(), *dp._widths(offer.damaged))
