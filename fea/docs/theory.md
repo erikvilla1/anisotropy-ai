@@ -1784,7 +1784,7 @@ A ply discount drops a ply's stiffness at once over its whole element, so a fail
 \delta_{ft} = L\langle\sigma_1\rangle / E_1,\ \sigma_{ft} = \langle\sigma_1\rangle, \qquad \delta_{mt} = L\sqrt{\langle\varepsilon_2\rangle^2 + \gamma_{12}^2},\ \sigma_{mt} = \frac{L\,(\langle\sigma_2\rangle\langle\varepsilon_2\rangle + \tau_{12}\gamma_{12})}{\delta_{mt}},
 ```
 
-and the compression modes the same with $`-\sigma_1`$, $`-\varepsilon_2`$, $`-\sigma_2`$. A fibre mode's displacement takes the effective stress over $`E_1`$, which is $`\varepsilon_1 + \nu_{12}\sigma_2/E_1`$, so that a ply pulled sideways too softens from its strength and not from $`\nu_{12}\sigma_2`$ under it (ADR-0205 amendment 12). This is computed by `ply_strains` and `equivalent`. At onset, index $`f`$, $`\delta_0 = \delta/\sqrt f`$ and $`\sigma_0 = \sigma/\sqrt f`$; the mode is gone at $`\delta_f = 2G/\sigma_0`$, on the straight softening line whose damage at $`\delta`$ is
+and the compression modes the same with $`-\sigma_1`$, $`-\varepsilon_2`$, $`-\sigma_2`$. A fibre mode's displacement takes the effective stress over $`E_1`$, which is $`\varepsilon_1 + \nu_{12}\sigma_2/E_1`$, so that a ply pulled sideways too softens from its strength and not from $`\nu_{12}\sigma_2`$ under it (ADR-0205 amendment 12). This is computed by `ply_strains` and `equivalent`; the strains and stresses of all points of one ply together are computed by `read_plies`. At onset, index $`f`$, $`\delta_0 = \delta/\sqrt f`$ and $`\sigma_0 = \sigma/\sqrt f`$; the mode is gone at $`\delta_f = 2G/\sigma_0`$, on the straight softening line whose damage at $`\delta`$ is
 
 ```math
 d = \frac{\delta_f\,(\delta - \delta_0)}{\delta\,(\delta_f - \delta_0)}, \qquad \frac{\delta}{\delta_0} = x(d) = \frac{\rho}{\rho - d\,(\rho - 1)}, \quad \rho = \frac{\delta_f}{\delta_0}, \qquad W(d) = \int_0^d x^2\,\mathrm d d' = \frac{\rho}{\rho - 1}\,\bigl(x(d) - 1\bigr),
@@ -1836,7 +1836,7 @@ $`n_s`$ the substitutions, $`n_c`$ the columns of $`\mathbf G`$ and $`n_f`$ the 
 
 The rings' mesh is the same at every run as well. Gmsh smooths a mesh in an order of its nodes that changes from process to process, which leaves them up to 3 millionths of a metre apart; the cracks then come in another order, and the load moved by up to 3 % on a plate 36 mm wide with a hole of 6 mm. So a part whose plies are followed is meshed without that smoothing, its nodes numbered by where they lie, moved in that order by Gmsh's relocation and rounded to a nanometre. This is computed by `_smoothed_in_order`.
 
-<!-- code: SteppedShell, TooMuchWork, one_processor, _smoothed_in_order -->
+<!-- code: SteppedShell, _smoothed_in_order -->
 
 Fracture energies may instead be stated for Hashin's four modes, as a file's damage evolution states them (`Energies.by_mode`, ADR-0205 amendment 5): matrix tension then takes its own energy whatever share of its work the shear does, in place of the mix of the opening and sliding energies, and matrix compression takes the fourth.
 

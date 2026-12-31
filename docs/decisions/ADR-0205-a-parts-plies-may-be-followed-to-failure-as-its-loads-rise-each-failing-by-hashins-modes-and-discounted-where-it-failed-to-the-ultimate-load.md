@@ -417,7 +417,7 @@ Six of the made-up plates were used to find the causes; the other six, and the f
 | Plate, IM7/8552 | Work, units | Load |
 |---|---|---|
 | 200 by 100 mm, [0/90/0/90]s, two holes of 8 mm, pulled | 284 | 210.8 MPa |
-| 200 by 50 mm, [0]8, hole of 10 mm, pulled | 236 | 304.5 MPa |
+| 200 by 50 mm, [0]8, hole of 10 mm, pulled | 234 | 304.5 MPa |
 | 150 by 36 mm, [0/90/0/90]s, hole of 6 mm, pulled | 200 | 222.7 MPa |
 | the same, pulled by a support that moves | 171 | 8.48 kN |
 | 120 by 60 mm, [0/90/0/90]s, hole of 12 mm, pulled by a support that moves | 126 | 21.6 kN |

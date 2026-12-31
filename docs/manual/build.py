@@ -287,7 +287,7 @@ def find(name: str, package: str = "anisotropy_engine"):
 def listing(name: str, package: str = "anisotropy_engine") -> str:
     target = find(name, package)
     lines, start = inspect.getsourcelines(target)
-    path = Path(inspect.getsourcefile(target)).resolve().relative_to(ROOT).as_posix()
+    path = Path(inspect.getsourcefile(inspect.unwrap(target))).resolve().relative_to(ROOT).as_posix()
     end = start + len(lines) - 1
     source = textwrap.dedent("".join(lines)).rstrip()
     return (rf"\codefrom{{{escape(name)}}}{{{code(path)}}}{{{start}--{end}}}" + "\n"
