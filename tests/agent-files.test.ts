@@ -99,7 +99,7 @@ test("the map lists every role and every loop, and lists none that is not there"
 });
 
 test("a role, a loop or a rule file that names another file of the repository names one that exists", () => {
-  const docs = [...markdown(ROLES).map((f) => join(ROLES, f)), ...markdown(LOOPS).map((f) => join(LOOPS, f)), join(AGENTS, "README.md"), "AGENTS.md"];
+  const docs = [...markdown(ROLES).map((f) => join(ROLES, f)), ...markdown(LOOPS).map((f) => join(LOOPS, f)), join(AGENTS, "README.md"), join(AGENTS, "threads.md"), "AGENTS.md"];
   for (const path of docs) {
     const text = read(path);
     for (const [, named] of text.matchAll(/`((?:docs|tests|scripts|engine|fea|api|lib|components|mcp-server)\/[\w./-]+\.(?:md|ts|tsx|py|sh|ps1|json))`/g)) {
@@ -118,7 +118,7 @@ test("a role, a loop or a rule file that names another file of the repository na
 });
 
 test("the agents' documents are public: they name no benchmark, no session and no private value", () => {
-  const docs = [...files(ROLES, (n) => n.endsWith(".md")), ...files(LOOPS, (n) => n.endsWith(".md")), join(AGENTS, "README.md")];
+  const docs = [...files(ROLES, (n) => n.endsWith(".md")), ...files(LOOPS, (n) => n.endsWith(".md")), join(AGENTS, "README.md"), join(AGENTS, "threads.md")];
   for (const path of docs) {
     const text = read(path);
     assert.doesNotMatch(text, BENCHMARK_ID, `${path} names a benchmark by its id; the benchmarks' files are private`);

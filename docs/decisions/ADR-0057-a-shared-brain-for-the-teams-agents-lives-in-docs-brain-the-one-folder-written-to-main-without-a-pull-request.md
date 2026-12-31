@@ -1,6 +1,6 @@
 # ADR-0057: A shared brain for the team's agents lives in `docs/brain/`, the one folder an agent may write to `main` without a pull request
 
-- Status: Accepted with amendment 1: a brain change reaches `main` through a pull request that needs no approval, and every other change needs the founder's; a person is named only once they agree
+- Status: Accepted with amendment 1: a brain change reaches `main` through a pull request that needs no approval, and every other change goes through the merge desk by the rule in `AGENTS.md`, since [ADR-0047](ADR-0047-a-read-only-peer-review-subagent-for-generated-documents.md) amendment 7; a person is named only once they agree
 - Date: 2026-11-04
 - Decided by: Proposed by growth engineering, 2026-11-04 ("docs/brain": a shared second brain for Anisotropy that growth engineering and the founder can use together, kept apart from any personal memory); Founder, 2026-11-04 ("Accept with changes", "Approval except brain", "Seat only for now": the founder's choices in a Claude Code review of this record); roles in place of names, Founder, 2026-11-12 ("accept", the package audit's recommendation that documents and decision records give roles and platforms only) | Drafted by: Claude Code
 - Related: [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md) (`docs/` is the vault), [ADR-0028](ADR-0028-founder-tooling-outside-the-repository.md) (amendment 2), [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md), `AGENTS.md`, `docs/brain/README.md`, `docs/agents/skills/project-rules/SKILL.md`
