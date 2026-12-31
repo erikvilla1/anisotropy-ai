@@ -14,6 +14,7 @@
   "api/src/anisotropy_api/scarf_factor.py",
   "api/src/anisotropy_api/scarf_sides.py",
   "api/src/anisotropy_api/fracture_energy.py",
+  "api/src/anisotropy_api/energy_not_load.py",
   "api/specialists/planners/scarf/specialist.md"
  ],
  "questions": [

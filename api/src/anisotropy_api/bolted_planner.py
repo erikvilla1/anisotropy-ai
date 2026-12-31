@@ -27,9 +27,10 @@ from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, 
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import joint_words, material_words, specialists, tool_list, typical_values
+from . import energy_not_load, joint_words, material_words, specialists, tool_list, typical_values
 from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, another_width, both_stated, design_width, each_width, own_width, strip_of_a_part, superseded, whole_width
 from .bolted_words import NO_FACTOR, change_of_strength, factor_tried, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
+from .fracture_energy import without_energies
 from .joint_parts import asked_in
 from .joint_planner import _name_only, _spelled
 from .load_part import loads, worked_from_a_part
@@ -456,7 +457,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
                       tried: str | None = None) -> Checked:
     """`_check_bolted_plan`, with the questions the page has asked of this sentence, each with the text the engineer sent after it."""
     with joint_words.answers_to(asked):
-        return _check_bolted_plan(raw, sentence, table, tried)
+        applied = _held(table).get("applied") or {} if table else {}
+        return energy_not_load.held_to(raw, sentence, applied.get("load") or applied.get("force"), lambda plan: _check_bolted_plan(plan, sentence, table, tried))
 
 
 # What an answer needs of a material: a plan that asks for nothing else does not wait for the strengths of a new one.
@@ -1567,6 +1569,8 @@ def _settled(entries: list[dict[str, Any]], sentence: str, table: dict[str, Any]
     step's line says of those values, and the question where the engineer has to be asked first."""
     if whole or not table:
         return entries, describe_bolted(table or None, entries, whole), "", None
+    sentence = without_energies(sentence)  # "GIc = 0.3 N/mm" is of no other material: what is left of the message says whether there is one (amendment 22)
+    steps = [step | {"quote": without_energies(str(step["quote"]))} if isinstance(step, dict) and step.get("quote") else step for step in steps]
     by = _by_place(sentence, table) if not material_words._A_LOAD_AT.fullmatch(sentence) else ByPlace(sentence)
     used = _numbers_used(entries, steps)
     held = _held_for(entries, table) - used  # what stays as it is has no value before

@@ -22,9 +22,9 @@ from anisotropy_engine.scarf import Scarf, scarf_report
 from anisotropy_engine.scarf_description import ANGLE_UNITS, compare_scarf, describe_scarf, scarf_kind, scarf_left, scarf_path, scarf_words
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import specialists, tool_list, typical_values
-from .bolted_words import NOT_USED, Written, factored_values, said_left
-from .fracture_energy import Figure, energies_said, taken_for_a_load
+from . import energy_not_load, specialists, tool_list, typical_values
+from .bolted_words import factored_values
+from .fracture_energy import energies_said
 from .joint_parts import asked_in
 from .joint_planner import _BRITTLE, _NO_LOAD, _degree_unit, _name_only, _percent_left, _spelled, _written_word
 from .planner import (MAX_STEPS, VALUES_FIRST, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_a_value, asks_for,
@@ -287,48 +287,10 @@ def _typical(entries: Any, sentence: str) -> tuple[Any, list[dict[str, Any]], li
     return rest, filled, said, reasons
 
 
-_LOADS = ("applied.load", "applied.stress", "applied.force")
-FRACTURE_ENERGY = "fracture_energy"  # the server's own reason: a figure the message gives to a fracture energy, which nothing worked here takes (amendment 11)
-
-
-def _energy_as_load(entries: Any, sentence: str) -> tuple[list[str], str | None]:
-    """Why a load a plan states, or loads it compares, are not the sentence's: its words give the number to a fracture energy, whose unit may be a load's, or they do not
-    say which of the two it is, which is then the question for the engineer (amendment 11)."""
-    given = [(str(entry.get("value") or "").strip(), str(entry.get("unit") or "")) for entry in entries if isinstance(entry, dict) and entry.get("path") in _LOADS] if isinstance(entries, list) else []
-    if not given:
-        return [], None
-    energies, unsettled = taken_for_a_load([(written, is_working(written), unit) for written, unit in given], sentence)
-    if energies:
-        return [f"the sentence gives {_and(energies)} to a fracture energy, which is no load and is not used here: leave it out, state a load only where the sentence gives one, "
-                "plan the rest of the sentence, and list those words as not read"], None
-    if unsettled:
-        many = len(unsettled) > 1
-        return [f"the sentence does not say whether {_and(unsettled)} is a load or a fracture energy"], f"{'Are' if many else 'Is'} {_and(unsettled)} the load{'s' if many else ''}, or {'fracture energies' if many else 'a fracture energy'}?"
-    return [], None
-
-
-def _and(figures: list[Figure]) -> str:
-    said = [figure.said for figure in figures]
-    return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
-
-
-def _energies_left(sentence: str, energies: list[Figure]) -> list[dict[str, Any]]:
-    """The figures of fracture energies as the page lists them, in the engineer's own words, each words once."""
-    left = said_left(sentence, [(Written(f.start, f.stop, "", f.value, f.value), NOT_USED) for f in energies], [])
-    return [{"quote": part["quote"], "reason": FRACTURE_ENERGY} for part in left]
-
-
-def _with_energies(unread: list[dict[str, Any]], sentence: str, energies: list[Figure]) -> list[dict[str, Any]]:
-    left = _energies_left(sentence, energies)
-    return [part for part in unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in left)] + left
-
-
-def _energy_answer(sentence: str, energies: list[Figure], table: dict[str, Any]) -> str:
-    """What is said where a message comes to nothing else than its fracture energy."""
-    quotes = " and ".join(f"“{part['quote'].strip().rstrip('.')}”" for part in _energies_left(sentence, energies))
+def _load_held(table: dict[str, Any]) -> Any:
+    """The load the scarf has, as it is shown."""
     applied = _held(table).get("applied") or {}
-    load = applied.get("load") or applied.get("stress") or applied.get("force")
-    return f"No fracture energy or toughness is used in this calculation, so {quotes} changes nothing.{f' The load is still {load}.' if load else ''}"
+    return applied.get("load") or applied.get("stress") or applied.get("force")
 
 
 def _same_back(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -395,7 +357,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], 
     energies = energies_said(sentence)
     if steps is None:
         if energies and out.reasons and not out.said:
-            out.said, out.unread = _energy_answer(sentence, energies, table), _with_energies(out.unread, sentence, energies)
+            out.said, out.unread = energy_not_load.answer(sentence, energies, _load_held(table)), energy_not_load.with_energies(out.unread, sentence, energies)
         if out.question and not settling() and asks_a_value(out.question, sentence):
             out.question, out.reasons = None, [VALUES_FIRST]
         return out
@@ -431,10 +393,10 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], 
                                   change={"asks": args["asks"]}))
             continue
         if tool == "compare":
-            taken, unsettled = _energy_as_load(args.get("stated"), sentence)
+            taken, unsettled = energy_not_load.asked_of(args.get("stated"), sentence)
             if taken:
                 out.asking, out.ask_now = unsettled, unsettled is not None
-                out.said, out.unread = _energy_answer(sentence, energies, table) if energies else None, _with_energies(out.unread, sentence, energies)
+                out.said, out.unread = energy_not_load.answer(sentence, energies, _load_held(table)) if energies else None, energy_not_load.with_energies(out.unread, sentence, energies)
                 refuse(*taken)
                 continue
             entries, reasons = _stated(args.get("stated"), sentence, held)
@@ -462,10 +424,10 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], 
         if not first:
             refuse("the scarf is described once, in one step, before any answer or comparison")
             continue
-        taken, unsettled = _energy_as_load(args.get("stated"), sentence)
+        taken, unsettled = energy_not_load.asked_of(args.get("stated"), sentence)
         if taken:
             out.asking, out.ask_now = unsettled, unsettled is not None  # a second plan would only choose one of the two readings: the engineer says which
-            out.said, out.unread = _energy_answer(sentence, energies, table) if energies else None, _with_energies(out.unread, sentence, energies)
+            out.said, out.unread = energy_not_load.answer(sentence, energies, _load_held(table)) if energies else None, energy_not_load.with_energies(out.unread, sentence, energies)
             refuse(*taken)
             continue
         whole = args.get("whole") is True or not table
@@ -544,7 +506,7 @@ def check_scarf_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any], 
         stated = next((entry["value"] for entry in told["stated"] if entry["path"] == "safety.factor"), None)
         factors, places = factors_said(sentence, stated, compared, [entry for entry in told["stated"] if entry["path"].startswith("applied.")], worked_into, after)
         unsaid = numbers_unsaid(sentence, places, lambda these: [one for one in numbers_unused(sentence, values, _held(table), these) if not any(f.start < one[0].stop and one[0].start < f.stop for f in energies)], lambda left: unused_needs(sentence, values, _held(table), after, left))
-        said = [*(part for part in unsaid if part.get("needs") != {}), *_energies_left(sentence, energies), *factors]  # a value the scarf has, said again, is in the answer; every factor stated goes on the page's record, counted or not
+        said = [*(part for part in unsaid if part.get("needs") != {}), *energy_not_load.energies_left(sentence, energies), *factors]  # a value the scarf has, said again, is in the answer; every factor stated goes on the page's record, counted or not
         out.unread = [part for part in out.unread if not any(part["quote"] in one["quote"] or one["quote"] in part["quote"] for one in said)] + said
         out.steps = [step | {"n": n} for n, step in enumerate(kept, start=1)]
     return out

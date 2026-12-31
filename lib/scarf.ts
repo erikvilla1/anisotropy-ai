@@ -5,6 +5,7 @@ import { shortened } from "./proposals";
 import { besideCompared, counted, factorsNamed, isOut, mayCount, outSaid, unworkedSaid, type FactorSaid, type Unworked } from "./scarf-factors";
 import type { ValuesUsed } from "./load-taken";
 import { shown, unitText } from "./repair";
+import { loadOrEnergy } from "./load-or-energy";
 
 export type ScarfSide = "laminate" | "patch";
 export type ScarfTable = { units?: string } & Record<string, unknown>;
@@ -521,15 +522,6 @@ export const asksWhy = (message: string): boolean => !/\d/.test(message) && /^\s
 
 // only spaces and marks that end a sentence may stand about it: "yes?" and "yes ✗" are no yes
 const YES = /^\s*(?:yes|yep|yeah|yup|right|correct|exactly|ok(?:ay)?|sure|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so))(?:[\s,]+(?:please|thanks|thank you|(?:that|this|it)(?:['’]?s|\s+is)\s+(?:right|correct|it|so)|(?:that|this)\s+is|it\s+is))?[\s.,!]*$/i;
-const A_LOAD = "(?:(?:the|a|my|our|an)\\s+)?(?:applied\\s+|running\\s+|line\\s+)?loads?", AN_ENERGY = "(?:(?:the|a|its|an)\\s+)?(?:fracture\\s+energ(?:y|ies)|energ(?:y|ies)|(?:fracture\\s+)?toughness(?:es)?|G_?I{1,3}c?|energy\\s+release\\s+rates?)";
-const EITHER = new RegExp(`^\\s*(?:(?:it|that|this)(?:['’]s|\\s+is|\\s+was)\\s+|(?:they|those|these)(?:['’]re|\\s+are)\\s+|i\\s+mean(?:t)?\\s+)?(?:(${A_LOAD})|${AN_ENERGY})(?=\\s*(?:[.,;!]|$|please\\b|thanks\\b))[\\s.,;!]*`, "i");
-/** The answer to "Is 0.4 N/mm the load, or a fracture energy?" said of its figure, since the planner reads the answer after the message and not the question (amendment 11); null for any other question or answer. */
-function loadOrEnergy(question: string, message: string): string | null {
-  const asked = /^(?:Is|Are) (\S.*?) the loads?, or (?:a fracture energy|fracture energies)\?$/.exec(question.trim()), said = asked && EITHER.exec(message);
-  if (!asked || !said) return null;
-  const many = question.startsWith("Are"), rest = message.slice(said[0].length).trim();
-  return `${asked[1]} ${many ? "are" : "is"} ${said[1] ? (many ? "loads" : "the load") : many ? "fracture energies" : "a fracture energy"}.${rest ? ` ${rest}` : ""}`;
-}
 /** A "yes" to "Is this right: ...?" as the values it says yes to, and an answer that only counts, "the second", as the one of the two things the question offered that it means: the planner reads the message with the answer after it and not the question
  * (ADR-0243 amendment 7). Any other answer is as written. */
 export function picked(question: string, message: string): string {
