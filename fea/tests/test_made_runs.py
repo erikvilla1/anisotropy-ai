@@ -23,8 +23,9 @@ def flat(length=200.0, width=50.0, holes=(), meets=()):
     return {"walls": [wall], "bodies": [{"box_mm": [[0.0, 0.0, 0.0], [length, width, 0.0]]}]}
 
 
-def mesh(movement=1.0, ratio=4.0, known=True, even=False, why=None, untrusted=None, clamp=False):
-    return {"movement_mm": movement, "strength_ratio": ratio, "value_known": known, "even": even, "why": why, "mode": "fibre tension", "untrusted": untrusted, "at_a_clamp": clamp}
+def mesh(movement=1.0, ratio=4.0, even=True, untrusted=None, away=5.0, farther=5.0):
+    return {"movement_mm": movement, "strength_ratio": ratio, "even": even, "mode": "fibre tension", "untrusted": untrusted, "away_ratio": away,
+            "farther_ratio": farther, "away_mode": "in-plane shear"}
 
 
 def test_a_run_is_written_down_from_its_seed_and_number_alone():
@@ -82,54 +83,57 @@ def test_a_pulled_part_is_free_to_narrow_at_both_ends():
     assert loads[0]["on"] == [{"wall": "W1", "edge": "E2"}] and loads[0]["force_N"][0] > 0 and loads[0]["force_N"][1:] == [0.0, 0.0]
 
 
-def test_a_strength_is_kept_only_where_it_is_known_on_both_meshes_and_does_not_move():
-    kept = m.strength(mesh(ratio=4.0), mesh(ratio=4.05))
-    assert kept["strength_ratio"] == 4.05 and kept["strength_known_by"] == "solver" and kept["strength_why"] is None
-    moved = m.strength(mesh(ratio=4.0), mesh(ratio=3.8))
-    assert moved["strength_ratio"] is None and moved["strength_known_by"] is None and "between the two meshes" in moved["strength_why"]
-    unknown = m.strength(mesh(), mesh(known=False, why="it lies at an end of support S1's edges"))
-    assert unknown["strength_ratio"] is None and unknown["failure_mode"] is None and unknown["strength_why"].startswith("it lies at")
-    level = m.strength(mesh(known=False, even=True), mesh(known=False, even=True))
-    assert level["strength_ratio"] == 4.0 and level["strength_known_by"] == "even stress"
-    one_only = m.strength(mesh(known=False, even=True), mesh(known=False, even=False, why="a peak"))
-    assert one_only["strength_ratio"] is None and one_only["strength_why"] == "a peak"
-    assert m.strength(mesh(ratio=None, known=None), mesh(ratio=None, known=None))["strength_why"] == "the solver read no strength ratio"
+def test_the_parts_own_strength_is_kept_only_for_an_even_straight_pull():
+    kept = m.strength(mesh(ratio=4.0), mesh(ratio=4.05), True)
+    assert kept["strength_ratio"] == 4.05 and kept["strength_why"] is None
+    for meshes, straight, said in (((mesh(), mesh()), False, "held edge"), ((mesh(), mesh(even=False)), True, "not even"),
+                                   ((mesh(ratio=4.0), mesh(ratio=3.8)), True, "between the two meshes")):
+        none = m.strength(*meshes, straight)
+        assert none["strength_ratio"] is None and said in none["strength_why"]
+
+
+def test_the_ratio_away_from_every_peak_is_kept_only_where_neither_the_mesh_nor_the_distance_changes_it():
+    kept = m.strength(mesh(away=5.0), mesh(away=5.1, farther=5.14), False)
+    assert kept["strength_away_ratio"] == 5.1 and kept["strength_away_why"] is None and kept["failure_mode"] == "in-plane shear"
+    for meshes, said in (((mesh(farther=5.06), mesh()), "still changes with the distance"), ((mesh(), mesh(farther=5.06)), "still changes with the distance"),
+                         ((mesh(), mesh(farther=None)), "no ply is read"), ((mesh(away=5.0, farther=5.0), mesh(away=4.8, farther=4.8)), "between the two meshes")):
+        none = m.strength(*meshes, False)
+        assert none["strength_away_ratio"] is None and none["failure_mode"] is None and said in none["strength_away_why"]
 
 
 def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes_agree():
-    peak = {"name": "stress at holes", "passed": False, "walls": ["W1"], "says": "a peak this sharp is read low"}
-    said = m.untrusted({"checks": [{"name": "equilibrium", "passed": True}, {"name": "buckling", "passed": False, "walls": ["W1"], "says": "W1 is pushed"}, peak]})
-    assert said == "a peak this sharp is read low" and m.untrusted({"checks": [{**peak, "passed": True}]}) is None
-    for known, even in ((True, False), (False, True)):
-        kept = m.strength(mesh(), mesh(known=known, even=even, untrusted=said))
-        assert kept["strength_ratio"] is None and kept["strength_known_by"] is None and kept["strength_why"] == said
+    said = "the strength ratio of W1 can read high, on the unsafe side"
+    kept = m.strength(mesh(), mesh(untrusted=said), True)
+    assert kept["strength_ratio"] is None and kept["strength_away_ratio"] is None
+    assert kept["strength_why"] == kept["strength_away_why"] == said
 
 
-def test_a_strength_read_at_a_clamp_is_never_kept():
-    for meshes in ((mesh(clamp=True), mesh()), (mesh(), mesh(clamp=True))):
-        kept = m.strength(*meshes)
-        assert kept["strength_ratio"] is None and kept["strength_known_by"] is None and "clamped" in kept["strength_why"]
+def test_an_inward_corner_is_found_and_a_straight_edge_an_outward_corner_and_the_middle_are_not():
+    nodes = np.array([[x, y, 0.0] for y in range(3) for x in range(3)], float)
+    quads = np.array([[0, 1, 4, 3], [1, 2, 5, 4], [3, 4, 7, 6]])  # an L of three squares, its inward corner the middle node
+    assert m.inward_corners(nodes, quads, np.array(["W1"] * 3)).tolist() == [4]
+    assert m.inward_corners(nodes, np.vstack([quads, [4, 5, 8, 7]]), np.array(["W1"] * 4)).tolist() == []
 
 
 @needs_gmsh
-def test_the_lowest_ratio_is_at_a_clamp_where_the_wall_is_clamped_and_not_where_its_edge_is_only_held(tmp_path):
+def test_a_plate_clamped_all_round_and_pressed_reads_its_strength_away_from_the_clamp(tmp_path):
     from anisotropy_fea.part_solve import solve
 
-    planned = m.plan(1, 6)  # the flat plate of an L, all its edges clamped and pressed
+    planned = m.plan(1, 6)  # the flat plate of an L
     part_map = m.draw(planned, tmp_path / "part.step")
     _, setup = m.setup_of(planned, part_map)
     supports, loads, _ = m.WAYS["pressed"](part_map, random.Random(0), 1.0)
     pressed = {**setup, "supports": [{"id": "S1", **supports[0], "holds": "clamped"}], "loads": [{"id": "L1", **loads[0]}]}
-    assert m.at_a_clamp(solve(tmp_path / "part.step", part_map, pressed))
-    supports, loads, _ = m.WAYS["pulled"](part_map, random.Random(0), 1.0)
-    pulled = {**setup, "supports": [{"id": f"S{i}", **s} for i, s in enumerate(supports, start=1)], "loads": [{"id": "L1", **loads[0]}]}
-    assert not m.at_a_clamp(solve(tmp_path / "part.step", part_map, pulled))
+    solved = solve(tmp_path / "part.step", part_map, pressed)
+    read, (ratio, _) = m.read_away(solved, part_map), m.ratios_of(solved)
+    assert 1.05 * ratio.min() < read["away_ratio"] < read["farther_ratio"]
+    assert m.mode_at(solved, int(np.argmin(ratio))) == solved.answer["first_ply_failure"]["mode"]
 
 
 @needs_gmsh
 def test_a_plate_with_holes_keeps_the_strength_the_study_of_its_holes_settles():
     record = m.make(20261230, 7)
-    assert record["state"] == "solved" and record["strength_known_by"] == "solver"
+    assert record["state"] == "solved" and record["strength_ratio"] is None and record["strength_away_ratio"] > 0
     assert next(c["passed"] for c in record["checks"] if c["name"] == "stress at holes")
 
 
@@ -146,7 +150,7 @@ def test_a_run_keeps_the_same_id_and_another_request_has_another():
 @needs_gmsh
 def test_a_pulled_straight_part_answers_as_laminate_theory_does():
     record = m.make(1, 12)  # the library's Z stiffener
-    assert record["state"] == "solved" and record["straight_pull"] and record["settled"] and record["strength_known_by"] == "even stress"
+    assert record["state"] == "solved" and record["straight_pull"] and record["settled"]
     assert record["along_load_mm"] == pytest.approx(record["by_hand"]["along_load_mm"], rel=1e-3)
     assert record["strength_ratio"] == pytest.approx(record["by_hand"]["strength_ratio"], rel=1e-3)
     assert [p["is"] for p in record["loaded_at"]] == ["edge"] * 3 and all(len(p["centre_mm"]) == 3 for p in record["held_at"])
@@ -211,3 +215,15 @@ def test_a_part_refused_for_its_shear_keeps_the_share_and_no_result(monkeypatch)
     record = next(r for r in (m.make(1, number) for number in (6, 19, 32)) if r["way"] != "pulled")
     assert record["state"] == "refused" and "too thick for a shell" in record["why_not"] and record["shear_share"] > 0
     assert record["movement_mm"] is None and record["strength_ratio"] is None and record["meshes"] == []
+
+
+def test_a_movement_is_small_beside_the_length_and_where_the_part_is_held_apart_beside_its_thickness():
+    assert m.small(6.0, "bent by its end", 400.0, 1.12) and not m.small(8.1, "bent by its end", 400.0, 1.12)
+    assert m.small(0.56, "pressed", 400.0, 1.12) and not m.small(6.0, "pressed", 400.0, 1.12) and not m.small(0.57, "held at its holes", 400.0, 1.12)
+
+
+def test_a_part_that_moves_too_far_keeps_no_ratio():
+    for straight in (True, False):
+        none = m.strength(mesh(), mesh(), straight, small_movement=False)
+        assert none["strength_ratio"] is None and none["strength_away_ratio"] is None and none["failure_mode"] is None
+        assert "too far" in none["strength_why"] and "too far" in none["strength_away_why"]

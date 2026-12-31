@@ -586,7 +586,6 @@ class DesignResultRow(Base):
 
 PLACE_UNITS = {"wall": "mm2", "edge": "mm", "hole": "mm", "corner": "degrees"}  # what a place's one size is in, by its kind (ADR-0252)
 RUN_STATES = ("solved", "refused", "stopped")
-STRENGTH_KNOWN_BY = ("solver", "even stress")
 
 
 class PlaceRow(Base):
@@ -668,10 +667,12 @@ class SolverRunRow(Base):
     along_load_mm: Mapped[float | None] = mapped_column(Float)
     small_movement: Mapped[bool | None] = mapped_column(Boolean)
     shear_share: Mapped[float | None] = mapped_column(Float)  # the energy in shear through the thickness over that in bending
-    strength_ratio: Mapped[float | None] = mapped_column(Float)
-    strength_change: Mapped[float | None] = mapped_column(Float)
-    strength_known_by: Mapped[str | None] = mapped_column(String(20))
+    strength_ratio: Mapped[float | None] = mapped_column(Float)  # the whole part's, a straight pull's alone
     strength_why: Mapped[str | None] = mapped_column(Text)
+    strength_away_ratio: Mapped[float | None] = mapped_column(Float)  # away from held edges, joints and corners: never the part's strength
+    strength_away_change: Mapped[float | None] = mapped_column(Float)
+    strength_away_why: Mapped[str | None] = mapped_column(Text)
+    small_at_strength: Mapped[bool | None] = mapped_column(Boolean)  # whether a linear answer still holds at the load that ratio speaks of
     failure_mode: Mapped[str | None] = mapped_column(String(60))
     buckling_not_checked: Mapped[bool | None] = mapped_column(Boolean)  # a wall is pushed: the part may buckle before that load
     hand_along_load_mm: Mapped[float | None] = mapped_column(Float)

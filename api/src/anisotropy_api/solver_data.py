@@ -28,7 +28,7 @@ from .settings import DATABASE_VARIABLE, sqlalchemy_url
 
 RUN_SCHEMA = "anisotropy.made-run.v1"
 PLACE_KEYS = {"is", "wall", "id", "size", "centre_mm"}
-SAME = ("state", "movement_mm", "along_load_mm", "strength_ratio", "settled")  # what two makings of one run must agree on
+SAME = ("state", "movement_mm", "along_load_mm", "strength_ratio", "strength_away_ratio", "settled")  # what two makings of one run must agree on
 AT_ONCE = 100
 
 
@@ -84,7 +84,8 @@ def run_values(record: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
     force = load.get("force_N") or (None, None, None)
     kept = None if setup is None else {**setup, "regions": [{k: v for k, v in region.items() if k != "plies"} for region in setup["regions"]]}
     same = ("id", "made_by", "seed", "number", "sizes", "layup", "way", "state", "why_not", "settled", "movement_mm", "movement_change", "along_load_mm",
-            "small_movement", "shear_share", "strength_ratio", "strength_change", "strength_known_by", "strength_why", "failure_mode", "buckling_not_checked", "seconds")
+            "small_movement", "shear_share", "strength_ratio", "strength_why", "strength_away_ratio", "strength_away_change",
+            "strength_away_why", "small_at_strength", "failure_mode", "buckling_not_checked", "seconds")
     return {**{key: record.get(key) for key in same}, "design_id": record["design"], "part_kind": part.get("kind"), "walls": part.get("walls"),
             "holes": part.get("holes"), "longest_mm": part.get("longest_mm"), "area_mm2": part.get("area_mm2"), "sizes_changed": record["changed"],
             "material": materials.pop(), "plies": len(plies), "laminate_mm": round(sum(ply["thickness_mm"] for ply in plies), 6),
@@ -114,12 +115,13 @@ def write_runs(engine: Engine, records: list[dict], now: dt.datetime) -> int:
 
 
 def counts(engine: Engine) -> dict[str, int]:
-    """How many runs the table holds, and of them how many are solved, settled and with a known strength."""
+    """How many runs the table holds, and of them how many are solved, settled and with a strength of their own or one away from
+    every peak."""
     with Session(engine) as session:
-        total, solved, settled, strong = session.execute(select(
+        total, solved, settled, strong, away = session.execute(select(
             func.count(), func.count().filter(SolverRunRow.state == "solved"), func.count().filter(SolverRunRow.settled),
-            func.count(SolverRunRow.strength_ratio)).select_from(SolverRunRow)).one()
-    return {"runs": total, "solved": solved, "settled": settled, "strength_known": strong}
+            func.count(SolverRunRow.strength_ratio), func.count(SolverRunRow.strength_away_ratio)).select_from(SolverRunRow)).one()
+    return {"runs": total, "solved": solved, "settled": settled, "strength_known": strong, "strength_away_known": away}
 
 
 def _lines(path: Path) -> list[dict]:

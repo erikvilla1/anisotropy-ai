@@ -10,17 +10,21 @@ What a record may say:
 - A run is `solved` or `refused`; a refused one keeps the reason and no result. Neither is left out.
 - The finer mesh has elements `RATIO` times smaller, and as many times more round each hole and across each narrow wall. The movement
   is `settled` where the two differ by at most `SETTLED`; the finer mesh's value is the one kept.
-- The strength ratio is kept only where it is a value of the part and not of the mesh: no check of the finer answer leaves a wall's
-  ratio untrusted (`untrusted`), the two meshes agree within `SETTLED`, and either the solver says its lowest value is known, on both,
-  or the stress is even (`even`). Otherwise the ratio is None and `strength_why` says why. `strength_known_by` says which of the two it
-  was. The finer answer of a part with holes is the end of the solver's own study of the rings round them (`part_hole_study.settle`):
-  two meshes that agree do not show that a sharp peak at a hole has settled, and one read too early reads the strength high.
+- `strength_ratio` is the whole part's, and only a straight pull has one: its stress is even (`even`) on both meshes. Any other part's
+  lowest ratio may lie at a held edge, a joint or a corner, where a shell's stress has no settled value and two meshes that agree do not
+  show it. `strength_why` says why there is none.
+- `strength_away_ratio` is the lowest ratio away from all of those (`read_away`), and never the part's strength. It is kept where it does
+  not change with how far away is (`AWAY`, `FARTHER`), the two meshes agree within `SETTLED`, and no check of the finer answer leaves a
+  wall's ratio untrusted (`untrusted`); else `strength_away_why` says why. The finer answer of a part with holes is the end of the
+  solver's own study of the rings round them (`part_hole_study.settle`): one read too early reads the strength high.
 - A part too thick for a shell keeps no result and says so: one that bends too much by shear through its thickness (`SHEAR_MOST`), or a
   wall curved too tightly for its thickness (`RADIUS_OVER_THICKNESS`). `shear_share` is the first of these, where the part bends.
-- No ratio is kept where the lowest lies within `CLAMP_REACH` wall thicknesses of a clamped edge or hole, whatever the solver says of it.
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
   every place it calls singular (`part_solve.singular_places`), on both meshes. A straight part pulled with its ends free to narrow has
   no peak at its held edge, but the solver marks every value there as unknown by where it lies.
+- `small_movement` says whether a linear answer still holds (`small`); where it does not, the movement kept is the linear one, which can be
+  far too large, and no ratio is kept. A ratio scales a linear answer up to its own load: `small_at_strength` says whether the movement
+  would still be small there.
 - `buckling_not_checked` is true where a wall is pushed: the part may buckle before the load its strength ratio speaks of.
 - `by_hand` is laminate theory's answer for a straight part that is only pulled, for comparison; None for every other run.
 
@@ -73,13 +77,15 @@ HOLE_OVER_THICKNESS = 10.0
 # under this many times its thickness, a rule of thumb: at 3.2 the bricks CalculiX makes of its shells turned inside out (ADR-0252).
 SHEAR_MOST = 0.15
 RADIUS_OVER_THICKNESS = 5.0
-# No strength is kept where the lowest ratio lies within this many wall thicknesses of a clamped edge. A wall held there rigidly has no
-# finite stress at its faces: with every ply solid the ratio beside a straight clamped edge fell from 92 to 72 as the elements went from
-# 12 to 8 mm, where our shell held 114. A shell's value there is plate theory's, and how a real clamp holds decides the true one.
-CLAMP_REACH = 3.0
-AT_A_CLAMP = "the lowest strength ratio lies within three wall thicknesses of a clamped edge, where the stress depends on how the clamp holds"
+# Beside a held edge, a joint of walls or an inward corner a shell's stress has no finite value, or one that depends on how the hold is
+# modelled, and it reaches the lowest ratio one mesh late: a hat's read 78.1 and 77.9 on two meshes and 67.5 on a third, at its clamp. So
+# the lowest ratio is read farther than `AWAY` wall thicknesses from every such place, and kept where the lowest farther than `FARTHER`
+# agrees within `EVEN`: one that does not is still riding on the peak.
+AWAY, FARTHER = 3.0, 6.0
+INWARD_DEGREES = (210.0, 330.0)  # what a wall's elements turn through about a node of its edge where the outline has an inward corner
 EVEN = 0.01
 SMALL = 0.02  # a movement past this share of the part's longest size is outside the small-movement solve
+HELD_APART = ("pressed", "held at its holes")  # the ways that hold a part in two places or all round: it stiffens as it stretches between them
 COARSE_MOST = 3000  # about the most elements of the first mesh; the second's are about RATIO squared times as many
 NEAR_END = 1e-2  # an edge's centre within this share of the part's length of its end lies at the end
 LEAST_END = 0.2  # an end's edges are together at least this share of the part's width
@@ -363,25 +369,59 @@ def by_hand(planned: dict, part_map: dict, setup: dict) -> dict:
 
 def ratios_of(solved) -> tuple[np.ndarray, np.ndarray]:
     """Every strength ratio the answer reads and its place, m."""
-    read = [points for points in (solved.points, solved.edges) if points is not None and points.ratio.size]
-    ratio = np.concatenate([points.ratio for points in read])
-    where = np.concatenate([points.place for points in read])
-    finite = np.isfinite(ratio)
-    return ratio[finite], where[finite]
+    read = faces_of(solved)
+    return np.concatenate([points.ratio[rows] for points, rows in read]), np.concatenate([points.place[rows] for points, rows in read])
 
 
-def at_a_clamp(solved) -> bool:
-    """Whether the lowest ratio lies within `CLAMP_REACH` wall thicknesses of a clamped edge."""
-    from .part_solve import held_nodes
+def faces_of(solved) -> list[tuple]:
+    """The answer's ply faces, inside the elements and at their edges, each with the rows whose ratio is finite."""
+    return [(points, np.flatnonzero(np.isfinite(points.ratio))) for points in (solved.points, solved.edges) if points is not None]
 
-    clamped = {support.id for support in solved.setup.supports if support.holds == "clamped"}
-    nodes = [owned for support, owned in held_nodes(solved.model, solved.setup)[0].items() if support in clamped and len(owned)]
+
+def mode_at(solved, k: int) -> str:
+    """How the face of row `k` of `ratios_of` first fails."""
+    from anisotropy_engine.failure import scaled_strength_ratios
+
+    for points, rows in faces_of(solved):
+        if k < rows.size:
+            row, region = int(rows[k]), solved.setup.regions[int(solved.model.region_of[points.element[rows[k]]])]
+            lamina = region.plies[int(points.ply[row])].lamina
+            return scaled_strength_ratios(solved.setup.criterion, lamina, points.stress_12[row:row + 1], solved.setup.f12_star)[1][0]
+        k -= rows.size
+    raise IndexError(k)
+
+
+def inward_corners(nodes: np.ndarray, elements: np.ndarray, wall_of: np.ndarray) -> np.ndarray:
+    """The nodes of a wall's edge where its outline turns inward: the wall's elements turn through more than half a circle about them."""
+    found = []
+    for wall in np.unique(wall_of):
+        quads = elements[wall_of == wall, :4]
+        turned = np.zeros(nodes.shape[0])
+        for k in range(4):
+            a, b = (nodes[quads[:, (k + step) % 4]] - nodes[quads[:, k]] for step in (1, 3))
+            cosine = (a * b).sum(axis=1) / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1))
+            np.add.at(turned, quads[:, k], np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+        found.append(np.flatnonzero((turned > INWARD_DEGREES[0]) & (turned < INWARD_DEGREES[1])))
+    return np.unique(np.concatenate(found))
+
+
+def read_away(solved, part_map: dict) -> dict:
+    """The lowest ratio farther than `AWAY` wall thicknesses from every held edge, every place the solver calls singular and every inward
+    corner, how it fails, and the lowest farther than `FARTHER`; None where no ply is read that far away."""
+    from .part_solve import held_nodes, singular_places
+
+    mesh = solved.model.mesh
+    held = [np.asarray(nodes, dtype=int) for nodes in held_nodes(solved.model, solved.setup)[0].values()]
+    singular, _ = singular_places(solved.model, solved.setup, part_map)
+    places = np.concatenate([*(mesh.nodes[nodes] for nodes in held), np.reshape(singular, (-1, 3)),
+                             mesh.nodes[inward_corners(mesh.nodes, mesh.elements, solved.model.wall_of)]])
     ratio, where = ratios_of(solved)
-    if not nodes or not ratio.size:
-        return False
     thick = max(region.thickness_m for region in solved.setup.regions)
-    held = solved.model.mesh.nodes[np.concatenate(nodes)]
-    return bool(np.linalg.norm(held - where[int(np.argmin(ratio))], axis=1).min() <= CLAMP_REACH * thick)
+    distance = cKDTree(places).query(where)[0] if len(places) else np.full(ratio.size, np.inf)
+    away, farther = (np.flatnonzero(distance > times * thick) for times in (AWAY, FARTHER))
+    lowest = int(away[np.argmin(ratio[away])]) if away.size else None
+    return {"away_ratio": None if lowest is None else rounded(float(ratio[lowest])), "away_mode": None if lowest is None else mode_at(solved, lowest),
+            "farther_ratio": rounded(float(ratio[farther].min())) if farther.size else None}
 
 
 def lowest_ratios(solved, part_map: dict) -> tuple[float | None, float | None]:
@@ -448,7 +488,7 @@ def read(solved, part_map: dict) -> dict:
     return {"element_mm": answer["mesh"]["element_size_mm"], "elements": answer["mesh"]["elements"], "seconds": answer["seconds"],
             "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": rounded(along_load(solved)), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
             "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"),
-            "lowest_away": rounded(away), "even": even(lowest, away), "at_a_clamp": at_a_clamp(solved), "untrusted": untrusted(answer)}
+            "lowest_away": rounded(away), "even": even(lowest, away), **read_away(solved, part_map), "untrusted": untrusted(answer)}
 
 
 def untrusted(answer: dict) -> str | None:
@@ -461,23 +501,52 @@ def untrusted(answer: dict) -> str | None:
     return "; ".join(said) or None
 
 
-def strength(coarse: dict, fine: dict) -> dict:
-    """Whether the run has a strength ratio, how it is known, and why not where it has none."""
+def strength(coarse: dict, fine: dict, straight_pull: bool, small_movement: bool = True) -> dict:
+    """The part's strength ratio, which only the even stress of a straight pull gives, and the lowest ratio away from every peak; for
+    each, why there is none where there is none."""
+    whole = why = None
     moved = share(coarse["strength_ratio"], fine["strength_ratio"])
-    by = "solver" if coarse["value_known"] and fine["value_known"] else "even stress" if coarse["even"] and fine["even"] else None
-    why = None
-    if fine["strength_ratio"] is None:
-        by, why = None, "the solver read no strength ratio"
+    if not straight_pull:
+        why = "the part's lowest ratio may lie at a held edge, a joint or a corner, where its stress has no settled value"
     elif fine["untrusted"]:
-        by, why = None, fine["untrusted"]
-    elif coarse["at_a_clamp"] or fine["at_a_clamp"]:
-        by, why = None, AT_A_CLAMP
-    elif by is None:
-        why = fine["why"] or coarse["why"] or "the solver does not know the value on both meshes"
+        why = fine["untrusted"]
+    elif not (coarse["even"] and fine["even"]):
+        why = "the stress is not even on both meshes"
     elif moved is None or moved > SETTLED:
-        by, why = None, f"it moved {100 * (moved or 0):.3g} % between the two meshes, past the {100 * SETTLED:g} % taken as settled"
-    return {"strength_ratio": fine["strength_ratio"] if by else None, "strength_known_by": by, "strength_why": why, "strength_change": moved,
-            "failure_mode": fine["mode"] if by else None}
+        why = between(moved)
+    else:
+        whole = fine["strength_ratio"]
+    away = away_why = None
+    changed = share(coarse["away_ratio"], fine["away_ratio"])
+    if not small_movement:
+        whole, why = None, "the part moves too far for a linear answer, so its stresses are not known"
+    if not small_movement:
+        away_why = why
+    elif fine["untrusted"]:
+        away_why = fine["untrusted"]
+    elif coarse["farther_ratio"] is None or fine["farther_ratio"] is None:
+        away_why = f"no ply is read farther than {FARTHER:g} wall thicknesses from every held edge, joint and inward corner"
+    elif not all(even(mesh["away_ratio"], mesh["farther_ratio"]) for mesh in (coarse, fine)):
+        away_why = (f"the lowest ratio still changes with the distance from a held edge, a joint or an inward corner, between {AWAY:g} and "
+                    f"{FARTHER:g} wall thicknesses")
+    elif changed is None or changed > SETTLED:
+        away_why = between(changed)
+    else:
+        away = fine["away_ratio"]
+    return {"strength_ratio": whole, "strength_why": why, "strength_away_ratio": away, "strength_away_why": away_why, "strength_away_change": changed,
+            "failure_mode": fine["away_mode"] if away is not None else fine["mode"] if whole is not None else None}
+
+
+def small(movement_mm: float, way: str, longest_mm: float, thick_mm: float) -> bool:
+    """Whether a linear answer still holds at this movement: under `SMALL` of the part's length, and where it is held in more than one
+    place, under the share of its thickness past which the product warns too (`part_standing.LINEAR_SHARE`)."""
+    from .part_standing import LINEAR_SHARE
+
+    return movement_mm <= SMALL * longest_mm and (way not in HELD_APART or movement_mm <= LINEAR_SHARE * thick_mm)
+
+
+def between(moved: float | None) -> str:
+    return f"it moved {100 * (moved or 0):.3g} % between the two meshes, past the {100 * SETTLED:g} % taken as settled"
 
 
 def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
@@ -540,7 +609,7 @@ def make(seed: int, number: int) -> dict:
     record = {"schema": SCHEMA, "made_by": MADE_BY, "seed": seed, "number": number, **{k: planned[k] for k in ("design", "sizes", "changed", "layup", "plies")},
               "way": None, "setup": None, "held_at": [], "loaded_at": [], "part": None, "straight_pull": False, "by_hand": None,
               "solver": {"name": SOLVER, "version": __version__}, "commit": commit(), "state": "refused", "why_not": None, "settled": None, "movement_mm": None,
-              "along_load_mm": None, "movement_change": None, "small_movement": None, "strength_ratio": None, "strength_known_by": None, "strength_why": None, "strength_change": None,
+              "along_load_mm": None, "movement_change": None, "small_movement": None, "strength_ratio": None, "strength_why": None, "strength_away_ratio": None, "strength_away_why": None, "strength_away_change": None, "small_at_strength": None,
               "failure_mode": None, "buckling_not_checked": None, "shear_share": None, "meshes": [], "checks": []}
     try:
         with tempfile.TemporaryDirectory(prefix="made-") as folder:
@@ -560,10 +629,14 @@ def make(seed: int, number: int) -> dict:
                 raise NotOffered(refusal)
             coarse, fine = (read(one, part_map) for one in solved)
             moved = share(coarse["movement_mm"], fine["movement_mm"])
+            thick = sum(ply["thickness_mm"] for ply in planned["plies"])
+            is_small = small(fine["movement_mm"], way, record["part"]["longest_mm"], thick)
             record |= {"state": "solved", "meshes": [coarse, fine], "movement_mm": fine["movement_mm"], "along_load_mm": fine["along_load_mm"], "movement_change": moved,
-                       "settled": moved is not None and moved <= SETTLED, "small_movement": fine["movement_mm"] <= SMALL * record["part"]["longest_mm"],
+                       "settled": moved is not None and moved <= SETTLED, "small_movement": is_small,
                        "buckling_not_checked": any(c["name"] == "buckling" and not c.get("passed") for c in solved[1].answer["checks"]),
-                       "checks": [{"name": c["name"], "passed": c.get("passed")} for c in solved[1].answer["checks"]], **strength(coarse, fine)}
+                       "checks": [{"name": c["name"], "passed": c.get("passed")} for c in solved[1].answer["checks"]], **strength(coarse, fine, record["straight_pull"], is_small)}
+            if (kept := record["strength_ratio"] or record["strength_away_ratio"]) is not None:
+                record["small_at_strength"] = small(kept * fine["movement_mm"], way, record["part"]["longest_mm"], thick)
     except (ShapeError, PartSetupRefused, NotOffered) as refusal:
         record["why_not"] = str(refusal)
     record["seconds"] = round(time.perf_counter() - began, 1)

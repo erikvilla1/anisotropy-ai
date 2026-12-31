@@ -33,13 +33,13 @@ def made(**changes):
             "held_at": [EDGE], "loaded_at": [EDGE], "part": {"kind": "bent strip", "walls": 3, "holes": 0, "longest_mm": 400.0, "area_mm2": 48000.0},
             "by_hand": {"along_load_mm": 0.5, "strength_ratio": 4.0}, "solver": {"name": "our shell", "version": "0.1.0"}, "commit": "a" * 40,
             "state": "solved", "why_not": None, "settled": True, "movement_mm": 0.51, "along_load_mm": 0.5, "movement_change": 0.001, "small_movement": True, "shear_share": 0.02,
-            "strength_ratio": 4.0, "strength_known_by": "even stress", "strength_why": None, "strength_change": 0.0, "failure_mode": "transverse tension", "buckling_not_checked": False,
+            "strength_ratio": 4.0, "strength_why": None, "strength_away_ratio": None, "strength_away_why": "no ply is read that far away", "strength_away_change": None, "small_at_strength": True, "failure_mode": "transverse tension", "buckling_not_checked": False,
             "meshes": [mesh, {**mesh, "elements": 2250}], "checks": [{"name": "equilibrium", "passed": True}], "seconds": 9.0, **changes}
 
 
 REFUSED = {"state": "refused", "why_not": "The holes meet", "way": None, "setup": None, "part": None, "by_hand": None, "straight_pull": False, "settled": None,
-           "movement_mm": None, "along_load_mm": None, "movement_change": None, "small_movement": None, "shear_share": None, "strength_ratio": None, "strength_known_by": None,
-           "strength_change": None, "failure_mode": None, "buckling_not_checked": None, "meshes": [], "checks": []}
+           "movement_mm": None, "along_load_mm": None, "movement_change": None, "small_movement": None, "shear_share": None, "strength_ratio": None, "strength_why": None,
+           "strength_away_ratio": None, "strength_away_why": None, "strength_away_change": None, "small_at_strength": True, "failure_mode": None, "buckling_not_checked": None, "meshes": [], "checks": []}
 
 
 @pytest.fixture()
@@ -156,11 +156,11 @@ def test_the_table_itself_refuses_a_customers_request_with_no_yes(engine, projec
 
 @needs_test_database
 def test_runs_are_written_once_refused_ones_too(engine):
-    records = [made(), made(number=6, **REFUSED), made(number=7, settled=False, strength_ratio=None, strength_known_by=None, strength_why="it moved 9 %",
+    records = [made(), made(number=6, **REFUSED), made(number=7, settled=False, strength_ratio=None, strength_why="it moved 9 %",
                                                        failure_mode=None)]
     assert solver_data.write_runs(engine, records, NOW) == 3
     assert solver_data.write_runs(engine, records, NOW) == 0
-    assert solver_data.counts(engine) == {"runs": 3, "solved": 2, "settled": 1, "strength_known": 1}
+    assert solver_data.counts(engine) == {"runs": 3, "solved": 2, "settled": 1, "strength_known": 1, "strength_away_known": 0}
     with Session(engine) as session:
         refused = session.scalar(select(SolverRunRow).where(SolverRunRow.state == "refused"))
         assert refused.why_not == "The holes meet" and refused.setup is None and refused.movement_mm is None
@@ -177,8 +177,11 @@ def test_the_same_run_with_other_numbers_is_refused_whole(engine):
 
 @needs_test_database
 @pytest.mark.parametrize("wrong", [
-    {"strength_known_by": None},  # a strength with no word of how it is known
-    {"strength_ratio": None, "strength_known_by": None},  # none, and no reason
+    {"straight_pull": False},  # a strength of the whole part where the stress is not even
+    {"strength_ratio": None},  # none, and no reason
+    {"strength_away_why": None},
+    {"small_movement": False},  # a strength from a linear answer that no longer holds
+    {"strength_away_ratio": 5.0},  # one, and a reason for none
     {"why_not": "refused after all"},  # solved with a reason why not
     {"movement_mm": None},  # solved with no answer
     {"movement_mm": float("nan")},

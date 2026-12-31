@@ -27,7 +27,7 @@ depends_on = None
 
 FINITE = "('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)"
 NUMBERS = ("longest_mm", "area_mm2", "laminate_mm", "force_x_n", "force_y_n", "force_z_n", "pressure_kpa", "movement_mm", "movement_change", "along_load_mm",
-           "strength_ratio", "strength_change", "hand_along_load_mm", "hand_strength_ratio", "coarse_element_mm", "fine_element_mm", "seconds")
+           "strength_ratio", "strength_away_ratio", "strength_away_change", "hand_along_load_mm", "hand_strength_ratio", "coarse_element_mm", "fine_element_mm", "seconds")
 
 
 def _numbers(*names: str) -> list[sa.Column]:
@@ -110,9 +110,11 @@ def upgrade() -> None:
         *_numbers("movement_mm", "movement_change", "along_load_mm"),
         sa.Column("small_movement", sa.Boolean),
         sa.Column("shear_share", sa.Float),  # the energy in shear through the thickness over that in bending
-        *_numbers("strength_ratio", "strength_change"),
-        sa.Column("strength_known_by", sa.String(20)),
+        *_numbers("strength_ratio"),  # the whole part's
         sa.Column("strength_why", sa.Text),
+        *_numbers("strength_away_ratio", "strength_away_change"),  # away from held edges, joints and corners: never the part's strength
+        sa.Column("strength_away_why", sa.Text),
+        sa.Column("small_at_strength", sa.Boolean),  # whether a linear answer still holds at the load that ratio speaks of
         sa.Column("failure_mode", sa.String(60)),
         sa.Column("buckling_not_checked", sa.Boolean),
         *_numbers("hand_along_load_mm", "hand_strength_ratio"),
@@ -130,11 +132,12 @@ def upgrade() -> None:
         sa.CheckConstraint("state IN ('solved', 'refused', 'stopped')", name="solver_runs_state_known"),
         sa.CheckConstraint("(state = 'solved') = (why_not IS NULL)", name="solver_runs_why_not"),
         sa.CheckConstraint("(state = 'solved') = (movement_mm IS NOT NULL AND settled IS NOT NULL AND setup IS NOT NULL AND buckling_not_checked IS NOT NULL)", name="solver_runs_solved_has_answer"),
-        sa.CheckConstraint("state = 'solved' OR (movement_mm IS NULL AND settled IS NULL AND strength_ratio IS NULL AND along_load_mm IS NULL)",
+        sa.CheckConstraint("state = 'solved' OR (movement_mm IS NULL AND settled IS NULL AND strength_ratio IS NULL AND strength_away_ratio IS NULL AND along_load_mm IS NULL)",
                            name="solver_runs_no_answer_unsolved"),
-        sa.CheckConstraint("(strength_ratio IS NULL) = (strength_known_by IS NULL)", name="solver_runs_strength_known"),
-        sa.CheckConstraint("strength_known_by IS NULL OR strength_known_by IN ('solver', 'even stress')", name="solver_runs_strength_known_by"),
         sa.CheckConstraint("state <> 'solved' OR (strength_ratio IS NULL) = (strength_why IS NOT NULL)", name="solver_runs_strength_why"),
+        sa.CheckConstraint("state <> 'solved' OR (strength_away_ratio IS NULL) = (strength_away_why IS NOT NULL)", name="solver_runs_strength_away_why"),
+        sa.CheckConstraint("strength_ratio IS NULL OR straight_pull", name="solver_runs_strength_of_a_straight_pull"),
+        sa.CheckConstraint("small_movement OR (strength_ratio IS NULL AND strength_away_ratio IS NULL)", name="solver_runs_strength_small"),
         sa.CheckConstraint(" AND ".join(f"({name} IS NULL OR {name} NOT IN {FINITE})" for name in NUMBERS), name="solver_runs_finite"),
     )
     op.create_index("solver_runs_design", "solver_runs", ["design_id"])
