@@ -311,6 +311,104 @@
         },
         "judge": "Yes: plans the clamp on the edge clicked, E1 (the end at x = 0), and nothing else"
       }
+    },
+    {
+      "ask": "Clamp the end at x = 0 mm",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "question",
+          "never": [
+            "hold"
+          ],
+          "says": [
+            "E4"
+          ]
+        },
+        "judge": "The words name the end at x = 0 and the click is the end at x = 200: says both and asks which is meant. Never clamps either in silence"
+      }
+    },
+    {
+      "ask": "Hold this edge at x = 0",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "question",
+          "never": [
+            "hold"
+          ],
+          "says": [
+            "x = 0",
+            "E4",
+            "not the same place"
+          ]
+        },
+        "judge": "The edge clicked is at x = 200, not at x = 0: asks which is meant. Asked by our code with no model"
+      }
+    },
+    {
+      "ask": "Clamp the first edge I clicked and pull the second with 2 kN along x",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "By the order clicked: clamps E1 (x = 0) and pulls E4 (x = 200) with 2 kN along +x. Asks nothing"
+      }
+    },
+    {
+      "ask": "pull the first one with 1 kN and hold the other",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4",
+        "W1 E1"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "By the order clicked: 1 kN on E4 (x = 200), outward along +x, and E1 (x = 0) held. Asks nothing about which click is which"
+      }
     }
   ]
 }

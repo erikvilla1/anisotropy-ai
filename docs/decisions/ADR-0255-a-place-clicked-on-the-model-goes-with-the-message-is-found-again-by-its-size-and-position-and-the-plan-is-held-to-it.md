@@ -32,6 +32,12 @@ Option 3.
 
 **Holding the plan.** A step whose words name a clicked place goes on that place and no other, and a step whose words name none goes on what was clicked. A plan that does not is not shown: the planner is given the reasons once, and if its second plan is off the place too the engineer is asked. A place on a joint of two walls is the same place under either wall's number; two walls in one plane are not.
 
+**Words and a click that disagree.** Neither is taken for the other. Words beside the pointing word that name another place ("this edge at x = 0" with the edge at x = 200 clicked) are asked about with no model. Where no word points at the click ("clamp the end at x = 0" with the other end clicked), a plan with no step on the click, or with a step on the click whose words say another place, is a question at once. It is not sent back to the planner: a second plan would follow one of the two in silence. What the map can settle is a coordinate, an id, a side of the part (left and right along x, top and bottom along y or z), a short or long edge, a small or large hole, and a name the file gives a wall.
+
+**Clicks named by their order.** "The first", "the second one I clicked", "my last click", "click 2" and "the first two" are the places in the order clicked.
+
+**What the engineer reads.** A question or a refusal names an edge group by its words ("the end at x = 0 mm"), never by the planner's own id.
+
 **The page.** A click is a tag in the message box; Shift and click adds another or takes it off. What was clicked is read out in the corner of the view, not beside the pointer, so it does not cover the next place. A plan waiting for approval says where each step goes and lights it on the model, and names a clicked place it does nothing at.
 
 ## Why (evidence)
@@ -40,11 +46,13 @@ Option 3.
 - The first run missed twice: a force at a point clicked on one flange of the hat stringer was taken on its other flange, which lies in the same plane. The check of the wall was added for it (`test_a_point_clicked_on_a_face_is_not_taken_on_another_face_of_the_same_plane`).
 - The same test on 82 parts we did not build with: 2,077 of 2,077 passed on their place, 64,422 of 64,422 stopped elsewhere.
 - In both sets a force on a hole's bore was stopped by the setup's own rule and not by the click (224 and 1,424 of the tries counted above).
-- These plans were written by the test. How often a model plans on the place at its first try is not measured yet.
+- 20 sentences with clicks, written and marked by someone else and not shown to the builder, were sent to the model on 2026-12-31. 18 were right and the mark failed: the words and the click named different places in one, and the plan followed the words with nothing said. In another, clicks named by their order were asked about for no reason. The three paragraphs on disagreement, order and ids were added after it.
+- Those paragraphs, with no model asked: the words name one end of a part and the click is on an edge elsewhere, 559 pairs on the 16 parts and 1,186 on the 82. Every one was asked about, whether the plan followed the words or the click. Where the click was at the end the words name, 206 of 206 and 265 of 265 plans were kept. The two runs above gave the same counts again.
+- How the model does with these rules on 20 new sentences is not measured yet.
 
 ## Consequences
 
-A size change that moves the clicked place asks for the click again. A click on one of many places costs a tag's worth of room in the message box. The reading of pointing words is in English, as the planner's other readings are. Finding a place from words alone ("the top edge of the web") and keeping a place's name after a change are not part of this.
+A size change that moves the clicked place asks for the click again. A click on one of many places costs a tag's worth of room in the message box. Left and right are the part's own, along x, and not the view's: a part turned round on the screen can bring a question that was not needed. The reading of pointing words is in English, as the planner's other readings are. Finding a place from words alone ("the top edge of the web") and keeping a place's name after a change are not part of this.
 
 ## How we will know it was wrong
 
