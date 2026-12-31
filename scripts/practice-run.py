@@ -789,6 +789,10 @@ class Attempt:
             if plan["state"] != "refused" or not orchestrator.plan_again(stage, [], plan["reason"]):
                 break
             capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+            left = [] if capped else orchestrator.left_undone(plan)
+            if left:  # its agents have no tool for these words: they are picked again before its last try (ADR-0237 amendment 9)
+                orchestrator.agents_again(self.assistant, stage, left, "part", calls)
+                capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
             if capped:
                 stage.pop("given_back", None)
                 request["reason"] = capped

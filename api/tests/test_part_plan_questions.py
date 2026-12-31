@@ -601,6 +601,12 @@ ANSWERS: dict[str, dict | None] = {
     "could we try AS4/8552 instead?": plan(step("change_material", "could we try AS4/8552 instead?", walls=["W1"], material="as4-8552"), service=None),
     "put another pair of 45s on it": plan(step("add_plies", "put another pair of 45s on it", walls=["W1"], layup="45s",
                                                quantities=said(plies_added="another pair")), service=None),
+    "The hole is 30 mm across now, not 24 mm.":
+        plan(step("damage", "The hole is 30 mm across now, not 24 mm", walls=["W1"], quantities=said(damage="30 mm across")), service="repair"),
+    "Add two more 45 degree plies, one on each face. Work the damaged panel and its patch again.":
+        plan(step("add_plies", "Add two more 45 degree plies, one on each face", walls=["W1"], layup="45 degree", place="each_face",
+                  quantities=said(plies_added="two more", plies_each_face="one on each face")),
+             step("damage", "Work the damaged panel and its patch again", walls=["W1"]), service="repair"),
 }
 
 

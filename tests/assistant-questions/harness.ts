@@ -238,7 +238,7 @@ export type Question = {
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
   /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
-   * the last damaged part it worked and sends them with a sentence (ADR-0237). */
+   * the last damaged part it worked and sends them with a sentence (ADR-0237). On route "stages", the orchestrator is told that alone. */
   damaged?: true;
   /** On page "part": the places clicked for the sentence, in the order clicked (ADR-0255), each as the model names it: "W1 E2", "W1 H1", a
    * corner "W1 E1/E2", a face "W3", or a face where the pointer was, "W1 @ 100,40,3". They go with it as `lib/part-clicks.ts` sends them. */

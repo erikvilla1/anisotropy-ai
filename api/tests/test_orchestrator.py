@@ -1269,6 +1269,100 @@ def test_a_size_of_the_patch_said_alone_is_a_stage_the_server_knows_and_the_mode
     assert alone.json()["state"] == "question" and len(model.asked) == 2, alone.text
 
 
+def test_the_lister_is_told_that_the_part_has_a_worked_damage_and_nothing_else_of_it():
+    """ADR-0237 amendment 9: that there is one, and whether it has a patch; never its size, its place, its wall or a name of the file."""
+    from test_part_damage_plan import HELD
+    ask = "make the damage 30 mm across"
+    plain = orchestrator.stages_view(ask, "part")
+    for damaged, patched in ((HELD, True), ({**HELD, "repaired": False}, False), ({"damage": HELD["damage"]}, True)):
+        view = orchestrator.stages_view(ask, "part", damaged=damaged)
+        assert view == {**plain, "part_is_damaged": {"rule": orchestrator.DAMAGED_RULE, "with_a_patch": patched}}
+    assert not any(ch.isdigit() for ch in orchestrator.DAMAGED_RULE)
+    assert "part_is_damaged" not in plain and "part_is_damaged" not in orchestrator.stages_view(ask, "part", part_held=False, damaged=HELD)
+
+
+def test_a_stage_is_given_agents_again_only_for_words_its_own_have_no_tool_for():
+    """ADR-0237 amendment 9: the agents it had stay, those added are named to its planner, and any other new list leaves it as it was."""
+    ask = "The damage is 30 mm across now. Add two more 45 degree plies, one on each face."
+    adds = "Add two more 45 degree plies, one on each face."
+    refused = {"state": "refused", "unread": [{"quote": adds, "reason": "not_offered"}, {"quote": "now", "reason": "no_value"}]}
+    assert orchestrator.left_undone(refused) == [adds]
+    assert orchestrator.left_undone({**refused, "state": "proposed"}) == [] == orchestrator.left_undone({"state": "refused", "unread": []})
+
+    def again(answer, left=(adds,), **more) -> tuple[bool, dict, Scripted]:
+        model = Scripted(answer)
+        held = {**orchestrator.one_stage(["repair"], "Change the damage", ask, "part").stages[0], **more}
+        orchestrator.plan_again(held, [], "the plan would run the setup as it stands")
+        return orchestrator.agents_again(ClaudeAssistant("claude-opus-5-5", client=model), held, list(left), "part", [], damaged={"repaired": True}), held, model
+
+    done, held, model = again(listed(stage(["layup"], "Add the plies and work the damaged part", [ask])))
+    assert done and (held["agents"], held["agents_before"], held["shown"]) == (["layup", "repair"], ["repair"], ["Layup", "Repair"])
+    assert held["given_back"]["reasons"][-1].endswith("layup") and held["words"] == [ask]
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert adds in shown["refused"]["reasons"][0] and shown["part_is_damaged"]["with_a_patch"] is True
+    for answer in (listed(stage(["repair"], "Work the damaged part", [ask])), listed(question="Which plies?"), listed(stage(["nobody"], "Work it", [ask])),
+                   listed(stage(["layup"], "Add the plies", [adds]), stage(["repair"], "Work the damage", ["The damage is 30 mm across now."], True))):
+        done, held, model = again(answer)
+        assert not done and held["agents"] == ["repair"] and "agents_before" not in held and len(model.asked) == 1
+    for spent in (again(listed(), left=()), again(listed(), agents_before=["fea"])):
+        assert not spent[0] and spent[2].asked == [], "nothing left undone, or picked again once already: no call"
+
+
+@needs_test_database
+def test_a_stage_whose_agents_cannot_add_the_plies_is_given_the_layup_agent_and_planned_once_more(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0237 amendment 9: the plan of the damage's agent alone is refused, since it has no tool for the plies; the agents are picked again."""
+    from part_check import part_map
+    from test_part_damage_plan import HELD, PANEL, SETUP, said
+    from test_part_planner import plan as part_plan, step
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True, agents_plan=True))
+    adds, works = "Add two more 45 degree plies, one on each face.", "Work the damaged panel and its patch again."
+    ask = f"{adds} {works}"
+    damage = step("damage", works, walls=["W1"], quantities=[])
+    alone = part_plan(damage, service="repair", unread=[{"quote": adds, "reason": "not_offered"}])
+    both = part_plan(step("add_plies", adds, walls=["W1"], layup="45 degree", place="each_face",
+                          quantities=said(plies_added="two more", plies_each_face="one on each face")), damage, service="repair")
+    first = listed(stage(["repair"], "Work the damaged part again", [ask]))
+    held = {"part_map": part_map(PANEL), "setup": SETUP, "damaged": HELD}
+    client, at = parts_api.client, "/v1/part-requests"
+
+    model = scripted(monkeypatch, first, alone, alone, listed(stage(["layup", "repair"], "Add the plies and work the damaged part again", [ask])), both)
+    asked = client.post(at, json={"ask": ask, **held})
+    assert asked.status_code == 200 and asked.json()["stages"][0]["agents"] == ["repair"], asked.text
+    moved = client.post(f"{at}/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert one["plan"]["state"] == "proposed", one["plan"]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["add_plies", "check", "damage"] and one["agents"] == ["layup", "repair"]
+    assert moved.json()["calls"] == 5 and len(one["again"]) == 1
+    assert one["plan"]["steps"][-1]["damage"] == HELD, "the damage and its patch are kept"
+    # not picked otherwise: planned once more by its own agent, as before, and stopped with nothing changed
+    model = scripted(monkeypatch, first, alone, alone, first, alone, alone)
+    asked = client.post(at, json={"ask": ask, **held})
+    moved = client.post(f"{at}/{asked.json()['id']}/advance", json=held)
+    assert moved.json()["state"] == "stopped" and adds in moved.json()["reason"] and len(model.asked) == 6
+    # at the cost cap after the refused plan, the agents are not picked again
+    monkeypatch.setattr(orchestrator, "MAX_CALLS", 3)
+    model = scripted(monkeypatch, first, alone, alone)
+    asked = client.post(at, json={"ask": ask, **held})
+    moved = client.post(f"{at}/{asked.json()['id']}/advance", json=held)
+    assert moved.json()["state"] == "capped" and len(model.asked) == 3, moved.text
+
+
+@needs_test_database
+def test_which_hole_is_asked_once_with_no_model_and_the_answer_is_listed_with_the_sentence(parts_api, monkeypatch):  # noqa: F811
+    from part_check import part_map
+    from test_part_damage_plan import HELD, PANEL, SETUP
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    ask, answer = "the hole is 30 mm across now", "the one in between"
+    model = scripted(monkeypatch, listed(stage(["repair"], "Work the damage at its new size", [f"{ask}. {answer}"])))
+    client, at, held = parts_api.client, "/v1/part-requests", {"part_map": part_map(PANEL), "setup": SETUP, "damaged": HELD}
+    asked = client.post(at, json={"ask": ask, **held}).json()
+    assert asked["state"] == "question" and asked["question"].startswith("Which hole is it: the damage, 24 mm across") and asked["calls"] == 0 == len(model.asked)
+    answered = client.post(at, json={"ask": f"{ask}. {answer}", **held}).json()
+    assert answered["state"] == "staged" and answered["stages"][0]["agents"] == ["repair"], answered
+    assert json.loads(model.asked[0]["messages"][0]["content"])["part_is_damaged"]["with_a_patch"] is True
+
+
 @needs_test_database
 def test_a_parts_request_asked_on_a_kept_model_goes_with_it_and_is_deleted_with_it_its_plans_too(parts_api, monkeypatch, tmp_path):  # noqa: F811
     from anisotropy_api.storage import FolderStore

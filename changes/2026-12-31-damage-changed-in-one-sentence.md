@@ -1,0 +1,4 @@
+Fixed: a new size, depth or place for the damage of a part that was worked is taken in one sentence, where it was answered as something the agents do not do (ADR-0237 amendment 9).
+Fixed: a request whose first agents have no tool for one of its changes is given the agents that do and planned once more, where it stopped with nothing changed (ADR-0237 amendment 9).
+Fixed: a message about something else that ends by asking to work the damaged part again is no longer joined to an open question (ADR-0237 amendment 9).
+Added: "the hole" on a part with a worked damage and drawn holes is asked about, each hole named by its size, and never guessed (ADR-0237 amendment 9).

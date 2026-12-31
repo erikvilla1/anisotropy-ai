@@ -77,6 +77,7 @@ SHARES = {"half": Decimal("0.5"), "a third": Decimal(1) / 3, "a quarter": Decima
 NOT_THROUGH = re.compile(r"\b(?:not|n't|never|without)\s+(?:\w+\s+){0,3}through\b|\bpart(?:ly|ial(?:ly)?)?[\s-]+(?:of\s+the\s+way\s+)?(?:through|depth|thickness)\b|\bnon[\s-]?penetrat\w*")
 THROUGH = re.compile(r"\bthrough\b|\bfull[\s-]+(?:depth|thickness)\b|\ball\s+(?:the\s+|of\s+the\s+|its\s+)?(?:\d+\s+)?plies\b|\bpunctur\w*|\bpenetrat\w*|\bcut[\s-]?outs?\b")
 HOLE = re.compile(r"\bholes?\b")
+THE_HOLE = re.compile(r"\b(?:the|this|that|its)\s+(?:[\w.]+\s+){0,3}?hole\b")  # the damage held, said as a hole: as deep as it is
 MIDDLE = re.compile(r"\b(?:middle|cent(?:re|er|red|ered)|mid[\s-]*(?:span|point|panel|dle))\b")
 FROM = re.compile(rf"{_N}{_U}\s*(?:in\s+)?(?:(?:away|up|down|along|across|inboard|over)\s+)*(?:from|off|to)\b")
 TWO = {axis: re.compile(rf"(?<![a-z0-9]){axis}\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)){_U}") for axis in "xyz"}
@@ -92,6 +93,15 @@ NO_COVER = re.compile(r"\b(?:no|without(?:\s+(?:any|the))?|drop|remove|leave\s+(
 BESIDE = frozenset("a about again all also an and are at be but can change could cut do each every for from give go have how i if in instead is it its just let "
                    "like long make me now number of ok on only patch please rather repair s same set should step stepped steps switch take than that the then there "
                    "this to try us use want was we were what wide with work would yes you".split())
+# "The hole" of a sentence that gives it a size or a place anew, on a part with a worked damage and drawn holes: `which_hole`. Not "a hole",
+# which is a new one, and not a hole said by its number or by what else tells it from the others.
+_LENGTH = rf"{_N}{_U}"
+_NO_NUMBER = rf"(?!\s+(?:h\d|(?!{_LENGTH})\d))"  # not "hole H1" nor "hole 2"; "the hole 5 mm" goes on to a length
+HOLE_ANEW = (re.compile(rf"\b(?:the|this|that|its)\s+hole(?:'s)?\b{_NO_NUMBER}(?:(?!\d)[^.;?!]){{0,60}}?{_LENGTH}"),
+             re.compile(rf"\b(?:move|shift|enlarge|widen|open\s+up|shrink|resize)\s+(?:the|this|that)\s+hole\b{_NO_NUMBER}"),
+             re.compile(rf"\bthe\s+{_LENGTH}\s+(?:round\s+)?hole\b"))
+TOLD_APART = re.compile(r"\b(?:damag\w*|dents?|cracks?|impact\w*|burn\w*|punctur\w*|patched|repaired|drawn|drilled|bolt\w*|rivet\w*|fastener\w*|original|existing)\b|"
+                        r"\b(?:left|right|upper|lower|top|bottom|first|second|smaller|larger|bigger|other|middle|central?|centre)\s+(?:\w+\s+)?holes?\b")
 # What the run answers on its own card, so no answer step asks it: the loads side by side, what fails first, and the patch.
 ANSWERED = re.compile(r"\b(?:carr\w*|loads?|strengths?|strong\w*|hold\w*|take|withstand|bear|fail\w*|break\w*|safe\w*|margins?|patch\w*|repair\w*|steps?|plies|"
                       r"adhesive\w*|bond\w*|damag\w*|undamaged|holes?|lost|loses?|left|drop\w*|knock\w*|reduc\w*|compar\w*|before\s+and\s+after|elastic|yield\w*|"
@@ -434,7 +444,8 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
     if NOT_THROUGH.search(words):
         out.asks.append("depth")
         return
-    if THROUGH.search(words) if copied is not None else (THROUGH.search(text) or HOLE.search(text)):
+    named_again = before is not None and THE_HOLE.search(text) is not None  # "the hole is 30 mm now": the damage held, no deeper than it was
+    if THROUGH.search(words) if copied is not None else (THROUGH.search(text) or (HOLE.search(text) and not named_again)):
         out.depth, out.depth_words = "through", "right through the wall"
         return
     if copied is not None and HOLE.search(copied):
@@ -651,10 +662,44 @@ def patch_alone(sentence: str, offer: pp.Offer) -> str | None:
     return pp._listed([text[start:end].strip() for start, end in sizes])
 
 
-def stages_known(sentence: str, offer: pp.Offer) -> Any | None:
-    """The one stage of a sentence that says only a size of the patch held (`patch_alone`), for the repair service to plan: the model
-    that lists a request's stages is not shown what the page holds, and asked back what "2 steps" are of. None for any other sentence."""
+def which_hole(sentence: str, offer: pp.Offer) -> str | None:
+    """The question asked back where "the hole" given a new size or place may be the damage worked or a hole drawn in the part (ADR-0237
+    amendment 9), each named by its size: neither is guessed. None with no damage held or no other hole, and where the words tell them
+    apart: they say damage, name the hole by its number or its side, or write the damage's size as it is ("4 in now, not 3.5 in") and no
+    drawn hole has it."""
+    if offer.damaged is None:
+        return None
+    text = _plain(decimal_points(sentence))
+    if TOLD_APART.search(text) or not any(pattern.search(text) for pattern in HOLE_ANEW):
+        return None
+    damage = offer.damaged["damage"]
+    here = [float(v) for v in damage["at_mm"]]
+    drawn = [hole.length_mm / math.pi for wall in offer.walls.values() for hole in wall.holes
+             if not (hole.centre_mm is not None and math.dist(hole.centre_mm, here) <= 1e-3 * float(damage["diameter_mm"]))]
+    if not drawn:
+        return None
+    across = float(damage["diameter_mm"])
+    sizes = [float(Decimal(m.group(1)) * pp.LENGTH_UNITS[pp.unit_named(m.group(2))]) for m in re.finditer(_LENGTH, text)]
+
+    def written(size: float) -> bool:
+        return any(abs(value - size) <= 0.005 * size for value in sizes)
+
+    round_ones = sorted({round(size, 3) for size in drawn if size > 0})  # one that is not round is held with no size
+    if written(across) and not any(written(size) for size in round_ones):
+        return None
+    others = f" ({pp._listed([f'{pp._mm(size)} mm' for size in round_ones[:4]])} across)" if round_ones else ""
+    return f"Which hole is it: the damage, {pp._mm(across)} mm across, or a hole drawn in the part{others}?"
+
+
+def stages_known(sentence: str, offer: pp.Offer, answered: bool = False) -> Any | None:
+    """What code lists for a sentence on the damaged part the page holds, with no call to the model that lists a request's stages: the one
+    stage of a sentence that says only a size of the patch (`patch_alone`), for the repair service to plan; that model is told that the
+    part has a damage and a patch and not what they are, and asked back what "2 steps" are of. Or the question which hole is meant
+    (`which_hole`), unless the sentence already carries the answer to a question (`answered`). None for any other sentence."""
     from . import orchestrator
+    asked = None if answered else which_hole(sentence, offer)
+    if asked is not None:
+        return orchestrator.Staged("question", question=asked)
     if patch_alone(decimal_points(sentence), offer) is None:
         return None
     return orchestrator.one_stage(["repair"], "Change the step patch of the damaged part", sentence, "part")

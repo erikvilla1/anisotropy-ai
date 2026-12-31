@@ -283,3 +283,57 @@ def test_a_size_of_the_patch_said_alone_beside_a_damaged_part_is_planned_and_not
 def test_a_question_back_stands_where_the_words_say_more_than_a_size_of_the_patch(sentence):
     out = pp.check_part_plan(plan(service=None, question="What should it be changed to?"), sentence, pp.read_offer(part_map(PANEL), SETUP, HELD), checker)
     assert out.question == "What should it be changed to?" and not out.reasons
+
+
+# HELD is a damage 24 mm across at (100, 40) on a panel with drawn holes of 10 and 16 mm (ADR-0237 amendment 9)
+@pytest.mark.parametrize("sentence", [
+    "the hole is 30 mm across now", "make the hole 1.25 in", "Change the hole to 30 mm and add two more 45 degree plies, one on each face",
+    "move the hole 5 mm to the left", "the hole should be 30 mm wide, not 16 mm", "The hole's diameter is now 30 mm. Work the panel and its patch again.",
+])
+def test_the_hole_of_a_part_with_a_damage_and_drawn_holes_is_asked_which_never_guessed(sentence):
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    asked = "Which hole is it: the damage, 24 mm across, or a hole drawn in the part (10 mm and 16 mm across)?"
+    known = dp.stages_known(sentence, offer)
+    assert (known.state, known.question, known.stages) == ("question", asked, [])
+    assert dp.stages_known(f"{sentence.rstrip('.')}. the damage", offer) is None, "answered, the sentence is listed as any other"
+    assert dp.stages_known(sentence, offer, answered=True) is None, "never asked twice"
+    assert dp.which_hole(sentence, pp.read_offer(part_map(PANEL), SETUP)) is None, "no damage is held: the only holes are drawn ones"
+
+
+@pytest.mark.parametrize("sentence", [
+    "the hole is 30 mm across now, not 24 mm", "open the 24 mm hole up to 30 mm", "the damage is 30 mm across now", "make the damaged hole 30 mm",
+    "hole H1 is 12 mm", "the left hole is 12 mm across", "there is a 30 mm hole in the middle now", "how much load does it carry with the hole?",
+    "Make the patch 60 mm across", "add two more 45 degree plies, one on each face", "what is the stress at the edge of the hole?",
+])
+def test_words_that_tell_the_damage_from_a_drawn_hole_are_not_asked_about(sentence):
+    assert dp.which_hole(sentence, pp.read_offer(part_map(PANEL), SETUP, HELD)) is None
+
+
+def test_a_damage_that_is_the_parts_only_hole_is_the_hole():
+    at_h2 = {**HELD, "damage": {**HELD["damage"], "at_mm": [150, 40, 0], "diameter_mm": 16}}
+    offer = pp.read_offer(part_map(PANEL), SETUP, at_h2)
+    assert "a hole drawn in the part (10 mm across)" in dp.which_hole("the hole is 30 mm now", offer), "the hole that is the damage is not listed as another"
+    offer.walls["W1"].holes[:] = [hole for hole in offer.walls["W1"].holes if hole.id == "H2"]
+    assert dp.which_hole("the hole is 30 mm now", offer) is None
+
+
+@pytest.mark.parametrize(("sentence", "copied", "args", "damage"), [
+    ("the damage is 30 mm across now", {"damage": "30 mm across"}, {}, {"diameter_mm": 30}),
+    ("The hole is 1.25 in across now, not 24 mm.", {"damage": "1.25 in across"}, {}, {"diameter_mm": 31.75}),
+    ("it only went 4 plies deep after all", {"depth": "4 plies deep"}, {}, {"depth": {"plies": 4, "from": "side_a"}}),
+    ("the damage is at x = 110 mm, y = 40 mm, not where I said", {"at": "x = 110 mm, y = 40 mm"}, {}, {"at_mm": [110, 40, 0]}),
+])
+def test_a_new_size_depth_or_place_of_the_damage_keeps_the_rest_of_it_and_the_patch(sentence, copied, args, damage):
+    held = {**HELD, "patch": {"adhesive": {"name": "FM 73", "shear_modulus_MPa": 800.0, "shear_strength_MPa": 40.0}}}  # its steps are suggested anew where the depth changes
+    made = request(planned(sentence, copied, damaged=held, **args))
+    assert made == {**held, "damage": {**HELD["damage"], **damage}}
+    kept = request(planned("the damage is 30 mm across now", {"damage": "30 mm across"}, damaged=HELD))
+    assert kept["patch"] == HELD["patch"]
+
+
+def test_the_hole_the_page_holds_is_no_deeper_for_being_called_a_hole_and_a_new_hole_goes_right_through():
+    held = {**HELD, "damage": {**HELD["damage"], "depth": {"plies": 4, "from": "side_a"}}, "patch": {}}
+    same = request(planned("The hole is 30 mm across now, not 24 mm.", {"damage": "30 mm across"}, damaged=held))["damage"]
+    assert (same["diameter_mm"], same["depth"]) == (30, {"plies": 4, "from": "side_a"})
+    assert request(planned("the hole is 30 mm across and goes right through now", {"damage": "30 mm across"}, damaged=held))["damage"]["depth"] == "through"
+    assert request(planned("there is a 30 mm hole now", {"damage": "30 mm"}, damaged=held))["damage"]["depth"] == "through"
