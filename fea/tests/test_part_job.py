@@ -355,7 +355,7 @@ def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp
 @pytest.mark.parametrize("fault, said", [
     (CalculixError("CalculiX not found: set ANISOTROPY_CCX; looked in /srv/jobs/1234/model"), "CalculiX is not installed where this job ran"),
     (RuntimeError("could not open /srv/jobs/1234/input/part.step"), "the solve stopped on a fault of its own (RuntimeError)"),
-    (part_job.OutOfTime(), "ran out of time before the part had broken, so it has no breaking load. Run it again"),
+    (part_job.OutOfTime(), "ran out of time before the part had broken, so it has no breaking load. Run it again, or with larger elements if it ends so twice"),
 ])
 def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp_path, monkeypatch, fault, said):
     (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")

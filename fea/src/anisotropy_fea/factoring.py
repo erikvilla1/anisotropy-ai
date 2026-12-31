@@ -99,8 +99,9 @@ class CholeskyFactor:
 def one_processor() -> Iterator[None]:
     """The block's matrix arithmetic on one processor. A run of hundreds of solves substitutes with small dense blocks, and SciPy's and
     CHOLMOD's own copies of OpenBLAS, each with a thread for every processor, wait on one another there: a substitution for 43,785 freedoms took
-    110 ms on two processors and 15 ms on one. And the sums are then taken in one order whatever the machine's processors, so a run's
-    rounding, which decides ties between mirrored elements, does not move with them (ADR-0205 amendment 14)."""
+    110 ms on two processors and 15 ms on one. And the sums are then taken in one order however many processors there are, so a run's
+    rounding, which decides ties between mirrored elements, does not move with their number; another kind of
+    processor may still round another way (ADR-0205 amendment 14)."""
     cholmod_module()  # its library is held to one only once it is loaded
     with threadpool_limits(limits=1, user_api="blas"):
         yield

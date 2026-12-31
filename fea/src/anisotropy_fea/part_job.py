@@ -99,7 +99,8 @@ MOST_ELEMENTS = 30_000
 # then lost, and what comes after the solve needs its own time. A safety stop, for a machine far slower than the work limits were set on
 # (`part_solve.ALONG_WORK`, `part_settle.PULL_STOP_WORK`): it gives no load, never another one (ADR-0205 amendment 14)
 FOLLOWED_S = 640.0
-OUT_OF_TIME = "The solve ran out of time before the part had broken, so it has no breaking load. Run it again"
+OUT_OF_TIME = ("The solve ran out of time before the part had broken, so it has no breaking load. Run it again, or with larger elements if it "
+               "ends so twice")
 
 
 def read_request(path: Path) -> tuple[Path, dict, dict, object]:

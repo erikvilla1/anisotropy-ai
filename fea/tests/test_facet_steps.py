@@ -70,7 +70,7 @@ def test_many_small_steps_keep_the_factors_and_stay_the_direct_solve():
 
 
 def test_the_work_of_a_run_is_counted_and_never_timed(monkeypatch):
-    """The same steps take the same work on every machine: no clock moves it, it grows with every solve, and a run given less than
+    """The same steps take the same work every time: no clock moves it, it grows with every solve, and a run given less than
     it takes is stopped, at the same place each time (ADR-0205 amendment 14)."""
     shell, _, held, _ = pulled_strip(1e-3)
 

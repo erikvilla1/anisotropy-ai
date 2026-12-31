@@ -1691,10 +1691,11 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     for wall_id, rows in fibre_rows.items():
         laid_extra += part_along.lay(gmsh, pieces_of[wall_id], rows, near) - float(walls[wall_id]["area_mm2"]) / size_mm**2
         ringed = {**ringed, "walls": [{**w, "holes": []} if w["id"] == wall_id else w for w in ringed["walls"]]}
-    # a break followed on rows is a grid's, the same at every run by itself
-    steady = setup.analysis == "progressive" and not fibre_rows
+    # rows are a grid's, the same at every run by themselves; a wall beside them that is not laid in rows is not
+    steady = setup.analysis == "progressive" and any(wall_id not in fibre_rows for wall_id in walls)
+    grids = [piece for wall_id in fibre_rows for piece in pieces_of[wall_id]] if steady else []
     try:
-        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places, least_mm, steady)
+        layered = _generate(gmsh, size_mm, rings, ring_elements(ringed, size_mm, round_a_hole, finer) + laid_extra, places, least_mm, steady, grids)
     except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
         owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
         said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
@@ -2314,7 +2315,8 @@ class SurfacesNotMeshed(PartSolveRefused):
 
 
 def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0,
-              places: list[tuple[list[int], float, float]] | None = None, least_mm: float = math.inf, steady: bool = False) -> bool:
+              places: list[tuple[list[int], float, float]] | None = None, least_mm: float = math.inf, steady: bool = False,
+              grids: list[int] | None = None) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
@@ -2327,7 +2329,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     whether the rings were laid in layers. `places` are the curves a setup makes finer, each with its size and length (ADR-0188), each
     held to its size by a field of its own (`_ring_fields`) and counted as `refined_count` counts it. `least_mm`, the shortest elements a
     surface laid as a grid takes on its own curves, where they are shorter than all of these. `steady`, the same mesh to the last bit at
-    every run (`_smoothed_in_order`)."""
+    every run (`_smoothed_in_order`), the surfaces `grids` left as they are laid."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -2356,7 +2358,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 with _quiet():
                     mesh.generate(2)
                     if steady:
-                        _smoothed_in_order(mesh)
+                        _smoothed_in_order(mesh, grids or [])
             except Exception:  # noqa: S112  the kernel cannot mesh the surfaces this way: the next way is tried
                 continue
             finally:
@@ -2386,16 +2388,22 @@ def _in_order(points: np.ndarray) -> np.ndarray:
     return np.lexsort(np.round(points, 6).T[::-1])
 
 
-def _smoothed_in_order(mesh) -> None:
+def _smoothed_in_order(mesh, grids: list[int]) -> None:
     """The mesh's nodes numbered by where they lie, and then moved to better its elements' shapes. Gmsh numbers them in an order that changes
     from run to run and smooths them in that order, which left a third of a plate's nodes up to 3 millionths of a metre apart from one run to
     the next: nothing to a stress, but plies followed to failure crack in another order, and the load they gave way at moved by up to 3 %
-    (ADR-0205 amendment 14)."""
+    (ADR-0205 amendment 14). Gmsh moves the nodes of every surface, whichever it is given, so those inside the surfaces `grids` are put back
+    where they were laid."""
     tags, points, _ = mesh.getNodes()
     numbers = np.empty(len(tags), dtype=np.int64)
     numbers[_in_order(np.asarray(points, dtype=float).reshape(-1, 3))] = np.arange(1, len(tags) + 1)
     mesh.renumberNodes(tags, numbers)
+    laid = [mesh.getNodes(2, surface)[1:] for surface in grids]
     mesh.optimize("Relocate2D", niter=RELOCATED)
+    for surface, (points, places) in zip(grids, laid, strict=True):  # a surface's nodes keep their order there, and not their numbers
+        tags = mesh.getNodes(2, surface)[0]
+        for tag, point, place in zip(tags, np.reshape(points, (-1, 3)), np.reshape(places, (-1, 2)), strict=True):
+            mesh.setNode(tag, point, place)
 
 
 def _pieces_of(model, pieces: list[int], face_of: dict[int, str], near: float, by_corners: bool = False) -> dict[str, list[int]]:

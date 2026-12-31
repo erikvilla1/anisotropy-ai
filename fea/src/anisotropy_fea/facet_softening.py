@@ -606,7 +606,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     break and the cracks run at a held move; `across[s][k]`, ply k's transverse shear strength where its material states one
     (`facet_damage.hashin_ratios`); `splits`, where the elements lie in rows along the plies' fibres (`Splits`). Past `most_work`, where
     given, the run raises `facet_steps.TooMuchWork`: by what its solves took and not by the clock, so the same part stops, or does
-    not, on every machine (ADR-0205 amendment 14)."""
+    not, however busy the machine is (ADR-0205 amendment 14)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):

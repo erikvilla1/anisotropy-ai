@@ -160,17 +160,50 @@ def test_where_the_layup_has_no_one_direction_the_answer_says_so(tmp_path, angle
     assert "do not lie along the plies' fibres" in said and "may carry less" in said
 
 
-def test_a_break_followed_in_rings_has_the_same_mesh_to_the_last_bit_at_every_run(tmp_path):
-    """Gmsh numbers and smooths a mesh in an order that changes from process to process, and nodes a few millionths of a metre apart moved
-    the load a plate gave way at by up to 3 % (ADR-0205 amendment 14). Each process here has its own order: another memory, another hash seed."""
-    path, found, setup = plate(tmp_path, hole(5.0), (0, 45, -45, 90))
+def digests(tmp_path, path, found, setup) -> set:
+    """The mesh and the laid walls in three processes, each with an order of its own: another memory, another hash seed."""
     (tmp_path / "asked.json").write_text(json.dumps([found, setup]))
     code = ("import json, sys; from pathlib import Path; from anisotropy_fea import part_solve as p; "
             "found, setup = json.loads(Path(sys.argv[2]).read_text()); "
-            "model = p.build_model(Path(sys.argv[1]), found, p.read_setup(found, setup), 1.2); print(p.mesh_digest(model.mesh), model.along)")
-    digests = {subprocess.run([sys.executable, "-c", code, str(path), str(tmp_path / "asked.json")], capture_output=True, text=True, check=True,
-                              env={**os.environ, "PYTHONHASHSEED": str(seed), "PADDING": "x" * 997 * seed}).stdout.split()[0] for seed in (1, 2, 3)}
-    assert len(digests) == 1
+            "model = p.build_model(Path(sys.argv[1]), found, p.read_setup(found, setup), 1.2); print(p.mesh_digest(model.mesh), *model.along)")
+    return {subprocess.run([sys.executable, "-c", code, str(path), str(tmp_path / "asked.json")], capture_output=True, text=True, check=True,
+                           env={**os.environ, "PYTHONHASHSEED": str(seed), "PADDING": "x" * 997 * seed}).stdout.strip() for seed in (1, 2, 3)}
+
+
+def test_a_break_followed_in_rings_has_the_same_mesh_to_the_last_bit_at_every_run(tmp_path):
+    """Gmsh numbers and smooths a mesh in an order that changes from process to process, and nodes a few millionths of a metre apart moved
+    the load a plate gave way at by up to 3 % (ADR-0205 amendment 14)."""
+    (found,) = digests(tmp_path, *plate(tmp_path, hole(5.0), (0, 45, -45, 90)))
+    assert len(found.split()) == 1  # no wall in rows
+
+
+def test_a_wall_in_rings_beside_one_in_rows_has_the_same_mesh_at_every_run_and_the_rows_stay_as_laid(tmp_path, monkeypatch):
+    """A flange of an alloy, which does not split, on the edge of a web laid along its plies' fibres: its own hole is meshed in rings."""
+    def flange(o):
+        corner = [o.addPoint(*p) for p in ((-30, 20, 0), (30, 20, 0), (30, 20, 16), (-30, 20, 16))]
+        wall = o.addPlaneSurface([o.addCurveLoop([o.addLine(a, b) for a, b in zip(corner, corner[1:] + corner[:1], strict=True)])])
+        return o.cut([(2, wall)], [(2, o.addDisk(-12, 20, 8, 2.6, 2.6, zAxis=[0, 1, 0], xAxis=[1, 0, 0]))])[0]
+
+    path, found, setup = plate(tmp_path, hole(4.0), more=flange)
+    web, side = sorted((w["id"] for w in found["walls"]), key=lambda name: abs(next(w for w in found["walls"] if w["id"] == name)["normal"][1]))
+    setup["materials"].append({**PLY, "id": "M2", "name": "an alloy", "E1_MPa": 71000, "E2_MPa": 71000, "G12_MPa": 26900,
+                               "strengths_MPa": {"F1t": 480, "F1c": 480, "F2t": 480, "F2c": 480, "F6": 290}})
+    setup["fracture_energies"].append({**dict.fromkeys(ENERGIES, 20), "material": "M2"})
+    setup["regions"] = [{**setup["regions"][0], "walls": [web]},
+                        {"id": "R2", "walls": [side], "zero_degrees": [1, 0, 0], "plies": [{"material": "M2", "angle_degrees": 0, "thickness_mm": 0.5}]}]
+    (same,) = digests(tmp_path, path, found, setup)
+    assert same.split()[1:] == [web]
+
+    moved, smooth = [], part_solve._smoothed_in_order
+
+    def watched(mesh, grids):
+        before = [np.array(mesh.getNodes(2, surface)[1]) for surface in grids]
+        smooth(mesh, grids)
+        moved.extend(np.abs(np.array(mesh.getNodes(2, surface)[1]) - was).max(initial=0.0) for surface, was in zip(grids, before, strict=True))
+
+    monkeypatch.setattr(part_solve, "_smoothed_in_order", watched)
+    model = model_of(path, found, setup)
+    assert model.along and len(moved) > 10 and max(moved) == 0.0
 
 
 def test_a_ply_whose_fibres_break_before_it_splits_is_meshed_in_rings_and_nothing_is_said(tmp_path):

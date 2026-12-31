@@ -41,7 +41,7 @@ COLUMN = 0.25  # a column of G's time over one substitution's, many of them take
 DENSE = 1000.0  # the freedoms at S whose equations take as long as one substitution
 LINKED = 1e-13  # two freedoms, each scaled by its own stiffness, whose stiffness together is under this do not move each other
 AT_ONCE = 64  # columns of G worked out at a time
-# The work of a run, counted and never timed, so that it is the same on every machine (ADR-0205 amendment 14). One unit is about what one
+# The work of a run, counted and never timed, so that it is the same however busy the machine is (ADR-0205 amendment 14). One unit is about what one
 # processor of the machine the shares were measured on did in a second with nothing beside it, and in 1.4 to 1.7 s with two such runs beside it.
 # Fitted to 13 runs of plates of 3,120 to 22,400 elements, 8 and 16 plies, in rows and in rings: the first solve, for each element; a solve, for each element; a ply read, its strain, stress and next tooth in one element; a substitution, a column of G and a
 # factorisation, for each freedom factored; and the equations at S, for a thousand freedoms there, by their cube
