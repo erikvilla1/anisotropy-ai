@@ -102,6 +102,7 @@ def test_a_right_reading_of_each_message_has_no_fault(n):
 def test_a_scarf_joint_is_worked_as_a_scarf_and_says_which_end_the_glue_is_worked_hardest():  # kinds 1 and 9
     margin, shear = words("16")
     assert margin.startswith("The margin is +") and "from the patch's outer edge" in shear
+    assert "The average along the slope is 5.417 MPa" in shear  # 260 N/mm over 48 mm
     lap = RAW["16"] | {"cut": said()}
     assert not repair_reader.this_form(lap)  # a plain lap goes on to the joints' own page
 
@@ -124,7 +125,8 @@ def test_a_length_for_each_step_keeps_equal_ones_and_the_deepest_is_the_bottom_o
     made = read("18")
     assert any(line["text"] == "Step lengths in the order given: 14 mm, 14 mm, 10 mm, 18 mm" for line in made["fields"]["taper"]["lines"])
     shear, holds = words("18")
-    assert "at the edge of the opening" in shear and holds.startswith("Yes")
+    assert "at the edge of the opening" in shear and "The average along the bond is 4.474 MPa" in shear  # 170 N/mm over 14, 14 and 10 mm
+    assert holds.startswith("Yes")
 
 
 def test_a_size_that_follows_from_others_is_worked_out_and_a_total_force_is_answered_as_one():  # kinds 4, 5 and 9
@@ -210,3 +212,17 @@ def test_a_scarf_patch_is_held_to_the_plies_it_stands_in_for_without_its_glue_or
 def test_an_overlap_asked_of_a_scarf_is_the_length_of_its_slope():  # kind 11
     raw = RAW["22"] | {"asks": [ask("needed_size", "how short could the scarf be", find="overlap")]}
     assert "has to be" in repair_reader.worked(repair_reader.judge(raw, BANK["22"]["ask"])[0])["answers"][0]["words"]
+
+
+def test_cases_of_two_questions_are_put_together_where_one_lacks_what_the_other_offers():  # kind 3
+    weak = ask("load_carried", "what gives", value("glue", "shear_modulus", "650", "MPa", "shear modulus 650 MPa"))
+    raw = RAW["17"] | {"asks": [RAW["17"]["asks"][0], weak]}
+    made, reasons = repair_reader.judge(raw, BANK["17"]["ask"])
+    assert reasons == [] and repair_reader.to_settle(made) == []
+    assert [one["n"] for one in repair_reader.worked(made)["answers"]] == [1, 1, 1, 2, 2, 2]
+
+
+def test_a_smallest_reach_is_looked_for_below_the_first_value_tried():  # kind 11
+    raw = RAW["19"] | {"asks": [ask("needed_size", "How far does the plate reach past the hole", find="overlap")]}
+    got = repair_reader.worked(repair_reader.judge(raw, BANK["19"]["ask"])[0])["answers"][0]
+    assert got["value"] < 7.5 and "was not tried" not in got["words"]  # a quarter of the 30 mm it has is the first value the page's own search tries

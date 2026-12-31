@@ -1075,18 +1075,26 @@ def plan(said: dict[str, Any], asks: list[dict[str, Any]]) -> Plan:
     said = said | {"finds": [find for find in sought if find not in ("bondline", "cover_overlap")]}
     out = Plan(kind=said["kind"])
     whole = case(said, asks)
-    offers = [one["cases"] for one in asks if one.get("cases")]
+    offers = [(one, one["cases"]) for one in asks if one.get("cases")]
+
+    def lent(one: dict[str, Any], own: Case, on: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """The cases other questions offer that fill what this one lacks."""
+        if not own.missing:
+            return []
+        filled = [changes for other, offer in offers if other is not one for changes in offer if len(case(changed(said, [*changes, *on]), [one]).missing) < len(own.missing)]
+        return [changes for i, changes in enumerate(filled) if changes not in filled[:i]]
+
     for n, one in enumerate(asks, start=1):
         cases, found = one.get("cases"), ""
-        if not cases:
+        if cases:
+            cases = [[*more, *changes] for changes in cases for more in lent(one, case(changed(said, changes), [one]), changes) or [[]]]
+        else:
             own = case(said, [one])
             cases = [[]]
             if own.missing:
-                lent = [changes for offer in offers for changes in offer if len(case(changed(said, changes), [one]).missing) < len(own.missing)]
-                lent = [changes for i, changes in enumerate(lent) if changes not in lent[:i]]
                 keys = {key for words in own.missing for start, find, key in _FOUND if words.startswith(start) and (find in sought or "none" in sought)}
-                if lent:
-                    cases = lent
+                if filled := lent(one, own, []):
+                    cases = filled
                 elif len(keys) == 1 and len(own.missing) == 1 and one["what"] != "needed_size":
                     found = next(iter(keys))
         if any(run.one["what"] == one["what"] and run.one.get("find") == one.get("find") and [r.changes for r in out.runs if r.one is run.one] == cases and cases != [[]] for run in out.runs):
@@ -1101,6 +1109,9 @@ def plan(said: dict[str, Any], asks: list[dict[str, Any]]) -> Plan:
     plain = [run.held for run in out.runs if not run.changes] or [run.held for run in out.runs]
     for held in plain:  # a note is of the repair as it stands; what a changed case alone has to say goes with its answer
         out.notes += [note for note in held.notes if note not in out.notes]
+    if plain and plain[0] is out.runs[0].held and out.runs[0].changes:  # with no repair but the cases, a note that differs from case to case is of none of them
+        told = [(note.about, note.code) for note in out.notes]
+        out.notes = [note for note in out.notes if note.state == "missing" or told.count((note.about, note.code)) == 1]
     if any(field_of(words) == "damage" for words in out.missing):  # one answer does without the size and another does not
         out.notes = [note for note in out.notes if note.code not in ("size_not_needed", "floor_not_needed")]
     if plain and all(held.problem for held in plain):
@@ -1149,7 +1160,8 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
             made = _at_once(made_of.kind, one)
         else:
             made = answer(held, one)
-            if changes and made["value"] is not None and not run.found and (base := case(said, [one])).table is not None and made["words"] == answer(base, one)["words"]:  # said, so that it does not read as a change left out
+            known = any(change["key"] in said["values"] or change["key"].startswith("damage.") or not change["key"].startswith("taper.") for change in changes)  # else the repair as it stands has no such size
+            if known and made["value"] is not None and not run.found and (base := case(said, [one])).table is not None and made["words"] == answer(base, one)["words"]:  # said, so that it does not read as a change left out
                 hole = held.kind != "scarf" and all(change["key"] in ("damage.diameter", "damage.radius", "damage.length") for change in changes)
                 made = made | {"words": f"{made['words']} That is the same as without the change" + (
                     ": the hand calculation follows one strip along the load, and the hole's size is not in it." if hole else ".")}
@@ -1261,7 +1273,10 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         name = lap["steps"][peak["step"] - 1]["name"]
         strength = table["adhesive"].get("shear_strength")
         past = "" if strength is None or abs(peak["value"]) <= strength * (1 + 1e-6) else f" That is past the glue's shear strength of {shown(strength)} {stress}, so the glue yields before this load and the stress is an elastic value it does not reach."
-        return _entry(f"The largest shear stress in the glue is {shown(abs(peak['value']))} {stress}, {_where(repair, lap['steps'], peak)}, in {name[:1].lower()}{name[1:]}.{past}", "largest shear stress", abs(peak["value"]), stress)
+        taken = answer["boundary_forces"]
+        mean = abs(taken[-1] - taken[0]) / sum(step["length"] for step in lap["steps"]) / (1000 if table["units"] == "US" else 1)  # lb/in over inches is psi, and it is given in ksi
+        return _entry(f"The largest shear stress in the glue is {shown(abs(peak['value']))} {stress}, {_where(repair, lap['steps'], peak)}, in {name[:1].lower()}{name[1:]}. "
+                      f"The average along the bond is {shown(mean)} {stress}.{past}", "largest shear stress", abs(peak["value"]), stress)
     if what == "peel":
         return _entry(NO_PEEL)
     if what == "size":
@@ -1278,7 +1293,14 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         try:
             stated = "" if held.looked is not None or what != "needed_size" else _as_it_is(table, find)
             range_ = {} if held.looked is None else {"start": held.looked[1], "end": held.looked[2]}
-            found = sweep_repair(table, RepairSweep(quantity=find, **range_, load=None if load is None else abs(load), factor=None if factor == 1 else factor))
+            asked = {"quantity": find, "load": None if load is None else abs(load), "factor": None if factor == 1 else factor}
+            found = sweep_repair(table, RepairSweep(**asked, **range_))
+            if what == "needed_size" and held.looked is None and load is not None and found["pick"] == 0 and find != "steps":  # the smallest tried will do, so a smaller one may
+                least = found["rows"][0]["value"]
+                try:
+                    found = sweep_repair(table, RepairSweep(**asked, start=least / 10, end=least))
+                except RepairError:
+                    pass
         except RepairError as refused:
             return _entry(f"No {find.replace('_', ' ')} can be worked: {refused}")
         pick = None if found["pick"] is None else found["rows"][found["pick"]]
@@ -1360,7 +1382,8 @@ def _scarf_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         where = "at the top of the slope, at the patch's outer edge" if x < 1e-6 * run else "at the bottom of the slope" if abs(x - run) < 1e-6 * run else \
             f"{shown(x)} {length_unit} down the {shown(run)} {length_unit} slope from the patch's outer edge"
         past = "" if not strong or load <= report["bond"]["elastic_limit"] * (1 + 1e-6) else " The glue has reached its shear strength there and yields."
-        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}.{past}", "largest shear stress", top, stress_unit)
+        mean = float(np.trapezoid(report["along"]["shear_stress"], report["along"]["x"])) / run
+        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}. The average along the slope is {shown(mean)} {stress_unit}.{past}", "largest shear stress", top, stress_unit)
     if what == "stiffness_match":
         own = report["shape"]
         return _scarf_stiffness(Scarf(table), one) if own else _nothing(one)
