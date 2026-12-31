@@ -1176,7 +1176,9 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
         if made["value"] is not None and not math.isfinite(made["value"]):
             made = _entry("The calculation gives no number for these sizes, so there is none to give.")
         words = made["words"]
-        out["answers"].append({"n": run.n, "what": one["what"], "quote": one["quote"], **made, "words": f"{lead}{words[:1].lower() if lead else words[:1]}{words[1:]}"})
+        words = f"{lead}{words[:1].lower() if lead else words[:1]}{words[1:]}"
+        told = made["value"] is not None and any(each["words"] == words and each["n"] != run.n for each in out["answers"])
+        out["answers"].append({"n": run.n, "what": one["what"], "quote": one["quote"], **made, "words": "The answer above gives this too." if told else words})
     return out
 
 
@@ -1232,10 +1234,10 @@ def _signed(value: float) -> str:
 
 
 def _at_the_load(limit: float, load: float, factor: float, force: str) -> str:
-    """Said with the load at which the glue first yields, wherever the message states a load that is past it."""
-    if abs(load) * factor <= limit * (1 + 1e-6):
-        return ""
+    """Said with the load at which the glue first yields, wherever the message states a load: which side of it that load is on."""
     by = "" if factor == 1 else f" times the factor of safety of {factor:g}"
+    if abs(load) * factor <= limit * (1 + 1e-6):
+        return f" The {shown(abs(load))} {force} stated{by} is within that, so the glue stays elastic there."
     return f" The {shown(abs(load))} {force} stated{by} is past that, so the glue has yielded there."
 
 
@@ -1273,9 +1275,13 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         name = lap["steps"][peak["step"] - 1]["name"]
         strength = table["adhesive"].get("shear_strength")
         past = "" if strength is None or abs(peak["value"]) <= strength * (1 + 1e-6) else f" That is past the glue's shear strength of {shown(strength)} {stress}, so the glue yields before this load and the stress is an elastic value it does not reach."
+        steps = lap["steps"]
+        ends = [(n + (end == "end"), {"step": n + 1, "end": end}, abs(value)) for n, pair in enumerate(answer["shear_at_ends"]) for end, value in zip(("start", "end"), pair, strict=True)]
+        here = peak["step"] - 1 + (peak["end"] == "end")  # where one step ends the next begins, and that is one place
+        others = list(dict.fromkeys(_where(repair, steps, at) for place, at, value in ends if place != here and value >= ALIKE * abs(peak["value"])))
         taken = answer["boundary_forces"]
         mean = abs(taken[-1] - taken[0]) / sum(step["length"] for step in lap["steps"]) / (1000 if table["units"] == "US" else 1)  # lb/in over inches is psi, and it is given in ksi
-        return _entry(f"The largest shear stress in the glue is {shown(abs(peak['value']))} {stress}, {_where(repair, lap['steps'], peak)}, in {name[:1].lower()}{name[1:]}. "
+        return _entry(f"The largest shear stress in the glue is {shown(abs(peak['value']))} {stress}, {_where(repair, lap['steps'], peak)}, in {name[:1].lower()}{name[1:]}{_as_high(others)}. "
                       f"The average along the bond is {shown(mean)} {stress}.{past}", "largest shear stress", abs(peak["value"]), stress)
     if what == "peel":
         return _entry(NO_PEEL)
@@ -1321,6 +1327,14 @@ def _as_it_is(table: dict[str, Any], find: str) -> str:
     if size is None or isinstance(size, list):
         return ""
     return f"{words} is {shown(size)}{'' if find == 'steps' else ' ' + _UNITS[table['units']]['length'][0]} as described. "
+
+
+ALIKE = 0.98  # of the largest: a place this near to it is named with it
+
+
+def _as_high(places: list[str]) -> str:
+    """The other places where the shear is as large as at its peak, for a reader who asks where it is."""
+    return f", and as high, within 2 %, {' and '.join(places)}" if places else ""
 
 
 def _where(repair: Any, steps: list[dict[str, Any]], peak: dict[str, Any]) -> str:
@@ -1382,8 +1396,13 @@ def _scarf_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         where = "at the top of the slope, at the patch's outer edge" if x < 1e-6 * run else "at the bottom of the slope" if abs(x - run) < 1e-6 * run else \
             f"{shown(x)} {length_unit} down the {shown(run)} {length_unit} slope from the patch's outer edge"
         past = "" if not strong or load <= report["bond"]["elastic_limit"] * (1 + 1e-6) else " The glue has reached its shear strength there and yields."
+        x_at, shear = report["along"]["x"], report["along"]["shear_stress"]
+        tops = [x_at[i] for i in range(len(shear)) if shear[i] >= ALIKE * top and abs(x_at[i] - x) > 0.05 * run and all(shear[i] > shear[j] for j in (i - 1, i + 1) if 0 <= j < len(shear))] if not past else []
+
+        def place(at: float) -> str:
+            return "at the top of the slope" if at < 1e-6 * run else "at the bottom of the slope" if abs(at - run) < 1e-6 * run else f"{shown(at)} {length_unit} down it"
         mean = float(np.trapezoid(report["along"]["shear_stress"], report["along"]["x"])) / run
-        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}. The average along the slope is {shown(mean)} {stress_unit}.{past}", "largest shear stress", top, stress_unit)
+        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}{_as_high([place(at) for at in tops][:3])}. The average along the slope is {shown(mean)} {stress_unit}.{past}", "largest shear stress", top, stress_unit)
     if what == "stiffness_match":
         own = report["shape"]
         return _scarf_stiffness(Scarf(table), one) if own else _nothing(one)

@@ -36,7 +36,7 @@ RAW: dict[str, dict[str, Any]] = {
     "17": reading(
         place=said("cut_in", "flush"), cut=said("slope", "scarf"), through=said("through", "burned through"), sense=PULL, layups=[layup("laminate", "[45/-45/0/90]s")],
         members=[member("patch", quote="the same plies", same="all")], values=[*OF_SKIN, *GLUE],
-        asks=[ask("load_carried", "How much tension does each one take before something gives", *slopes("15", "25", "35")), ask("first_failure", "what gives")]),
+        asks=[ask("load_carried", "How much tension does each one take before something gives", *slopes("15", "25", "35")), ask("first_failure", "what gives", *slopes("15", "25", "35"))]),
     "18": reading(
         place=said("cut_in", "flush"), cut=said("steps", "steps"), through=said("through", "all eight plies cut away"), sense=PULL, steps_from=said("outside", "from the surface"),
         layups=[layup("laminate", "[0/45/-45/90]s", count="8", count_quote="eight plies")], members=[member("patch", quote="New plies as removed", same="all")],
@@ -94,7 +94,9 @@ def words(n: str, choices: dict[str, str] | None = None) -> list[str]:
 
 @pytest.mark.parametrize("n", RAW)
 def test_a_right_reading_of_each_message_has_no_fault(n):
-    checked = repair_reader.check(RAW[n], BANK[n]["ask"])
+    of_both = RAW[n] | {"values": [each | {"of": "both"} if each in OF_SKIN else each for each in RAW[n]["values"]]}  # the model gives a prepreg that the patch shares so
+    assert [one["words"] for one in repair_reader.worked(repair_reader.judge(of_both, BANK[n]["ask"])[0])["answers"]] == words(n)
+    checked = repair_reader.check(of_both, BANK[n]["ask"])
     assert checked.reasons == []
     assert bank.faults(BANK[n]["live"]["repair"], bank.as_got(Planned("proposed", steps=checked.steps, writer="claude"))) == []
 
@@ -102,6 +104,7 @@ def test_a_right_reading_of_each_message_has_no_fault(n):
 def test_a_scarf_joint_is_worked_as_a_scarf_and_says_which_end_the_glue_is_worked_hardest():  # kinds 1 and 9
     margin, shear = words("16")
     assert margin.startswith("The margin is +") and "from the patch's outer edge" in shear
+    assert "14.41 mm down" in shear and "as high, within 2 %, 33.6 mm down it" in shear  # the two sides are alike, so the shear is alike from both ends
     assert "The average along the slope is 5.417 MPa" in shear  # 260 N/mm over 48 mm
     lap = RAW["16"] | {"cut": said()}
     assert not repair_reader.this_form(lap)  # a plain lap goes on to the joints' own page
@@ -125,7 +128,7 @@ def test_a_length_for_each_step_keeps_equal_ones_and_the_deepest_is_the_bottom_o
     made = read("18")
     assert any(line["text"] == "Step lengths in the order given: 14 mm, 14 mm, 10 mm, 18 mm" for line in made["fields"]["taper"]["lines"])
     shear, holds = words("18")
-    assert "at the edge of the opening" in shear and "The average along the bond is 4.474 MPa" in shear  # 170 N/mm over 14, 14 and 10 mm
+    assert "at the edge of the opening" in shear and "as high, within 2 %, at the outer edge of the cut" in shear and "The average along the bond is 4.474 MPa" in shear  # 170 N/mm over 14, 14 and 10 mm
     assert holds.startswith("Yes")
 
 
@@ -146,7 +149,9 @@ def test_a_size_no_answer_needs_is_not_asked_for_and_the_card_draws_no_repair_wi
 
 
 @pytest.mark.parametrize(("pick", "thick"), [("laminate.ply_thickness", 0.2), ("laminate.thickness", 0.225)])
-def test_two_values_that_disagree_cannot_be_confirmed_until_one_is_picked(pick, thick):  # kind 10
+@pytest.mark.parametrize("of", ["laminate", "both"])
+def test_two_values_that_disagree_cannot_be_confirmed_until_one_is_picked(of, pick, thick, monkeypatch):  # kind 10
+    monkeypatch.setitem(RAW, "21", RAW["21"] | {"values": [each | {"of": of} if each in OF_SKIN else each for each in RAW["21"]["values"]]})
     made = read("21")
     flag = next(flag for flag in made["fields"]["laminate"]["flags"] if flag["code"] == "thickness_differs")
     assert len(repair_reader.to_settle(made)) == 1 and [option["value"] for option in flag["choice"]["options"]] == ["laminate.ply_thickness", "laminate.thickness"]
@@ -157,7 +162,7 @@ def test_two_values_that_disagree_cannot_be_confirmed_until_one_is_picked(pick, 
 
 def test_the_length_it_has_is_given_for_that_question_and_the_length_it_needs_for_the_other():  # kind 11
     slope, wide, short = words("22")
-    assert "31.25 to 1" in slope and "130 mm across" in wide
+    assert "31.25 to 1" in slope and "130 mm across" in slope and wide == "The answer above gives this too."
     assert "50 mm long on each side as described" in short and "has to be" in short
 
 
@@ -226,3 +231,18 @@ def test_a_smallest_reach_is_looked_for_below_the_first_value_tried():  # kind 1
     raw = RAW["19"] | {"asks": [ask("needed_size", "How far does the plate reach past the hole", find="overlap")]}
     got = repair_reader.worked(repair_reader.judge(raw, BANK["19"]["ask"])[0])["answers"][0]
     assert got["value"] < 7.5 and "was not tried" not in got["words"]  # a quarter of the 30 mm it has is the first value the page's own search tries
+
+
+def test_a_yield_load_says_which_side_of_it_the_stated_load_is_on():  # kind 9
+    raw = RAW["18"] | {"asks": [ask("elastic_limit_load", "does the glue stay elastic")]}
+    got = repair_reader.worked(repair_reader.judge(raw, BANK["18"]["ask"])[0])["answers"][0]["words"]
+    assert "177 N/mm" in got and "The 170 N/mm stated is within that, so the glue stays elastic there." in got
+
+
+def test_a_doubt_of_the_reading_is_not_said_beside_the_codes_own_question_nor_kept_after_the_pick():  # kinds 8 and 10
+    raw = RAW["21"] | {"doubts": [{"field": "laminate", "quote": "3.6 mm thick in all", "why": "two_values", "other": "3.2 mm"}]}
+    made, reasons = repair_reader.judge(raw, BANK["21"]["ask"])
+    assert reasons == [] and [flag["code"] for flag in made["fields"]["laminate"]["flags"] if flag["state"] != "assumed"] == ["thickness_differs"]
+    assert repair_reader.to_settle(repair_reader.judge(raw, BANK["21"]["ask"], {"agree_laminate": "laminate.thickness"})[0]) == []
+    alone = RAW["22"] | {"doubts": [{"field": "taper", "quote": "50 mm", "why": "two_values", "other": ""}]}
+    assert len(repair_reader.to_settle(repair_reader.judge(alone, BANK["22"]["ask"])[0])) == 1  # with no check of the code's own, the doubt holds the yes

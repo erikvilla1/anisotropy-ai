@@ -437,18 +437,27 @@ class _Judge(Reading):
 
     def _thickness(self) -> None:
         """A member's thickness against its plies: said in three ways, the three have to agree."""
-        for of in ("laminate", "patch", "both"):
-            held = [self.said["values"].get(f"{of}.{what}") for what in ("thickness", "ply_thickness")]
-            count = len(self.said["layups"].get(of, [])) or int(Decimal((self.said["values"].get(f"{of}.plies") or ["0"])[0]))
-            if all(held) and count:
-                whole, ply = (Decimal(v[0]) for v in held)
-                if self.choices.get(f"agree_{of}") in (f"{of}.ply_thickness", f"{of}.thickness"):
-                    self.shown[_field(of)].line(f"Set up with {'plies of ' + _plain(ply * 1000) if self.choices[f'agree_{of}'].endswith('ply_thickness') else 'a thickness of ' + _plain(whole * 1000)} mm")
-                elif abs(ply * count / whole - 1) > Decimal("0.03"):
-                    self.shown[_field(of)].flag("thickness_differs", f"{count} plies of {_plain(ply * 1000)} mm make {_plain(ply * count * 1000)} mm, and the words say {_plain(whole * 1000)} mm. "
-                                                "Which is right?", key=f"agree_{of}", options=[(f"{of}.ply_thickness", f"Plies of {_plain(ply * 1000)} mm"), (f"{of}.thickness", f"{_plain(whole * 1000)} mm in all")])
-                else:
-                    self.shown[_field(of)].line(f"{count} plies make {_plain(ply * count * 1000)} mm: the count agrees with the thickness")
+        values, checked = self.said["values"], set()
+        for of in ("laminate", "patch"):
+            keys = [next((f"{who}.{what}" for who in (of, "both") if f"{who}.{what}" in values), None) for what in ("thickness", "ply_thickness")]
+            counted = next((values[f"{who}.plies"][0] for who in (of, "both") if f"{who}.plies" in values), "0")
+            count = len(self.said["layups"].get(of) or self.said["layups"].get("both") or []) or int(Decimal(counted))
+            if not all(keys) or not count or (*keys, count) in checked:  # what is said of both is said once
+                continue
+            checked.add((*keys, count))
+            whole, ply = (Decimal(values[key][0]) for key in keys)
+            shown = self.shown[_field(of)]
+            if (pick := self.choices.get(f"agree_{of}")) == f"{of}.ply_thickness":
+                values.pop(keys[0])
+                shown.line(f"Set up with plies of {_plain(ply * 1000)} mm")
+            elif pick == f"{of}.thickness":
+                values[keys[1]] = [str(whole / count)]
+                shown.line(f"Set up with a thickness of {_plain(whole * 1000)} mm")
+            elif abs(ply * count / whole - 1) > Decimal("0.03"):
+                shown.flag("thickness_differs", f"{count} plies of {_plain(ply * 1000)} mm make {_plain(ply * count * 1000)} mm, and the words say {_plain(whole * 1000)} mm. Which is right?",
+                           key=f"agree_{of}", options=[(f"{of}.ply_thickness", f"Plies of {_plain(ply * 1000)} mm"), (f"{of}.thickness", f"{_plain(whole * 1000)} mm in all")])
+            else:
+                shown.line(f"{count} plies make {_plain(ply * count * 1000)} mm: the count agrees with the thickness")
 
     # ---- what the repair is
 
@@ -602,7 +611,7 @@ class _Judge(Reading):
             self.quoted(entry["quote"], "a doubt")
             other = f" Is it {entry['other']}?" if entry["other"].strip() else ""
             state = "missing" if entry["why"] == "two_values" and not self.shown[entry["field"]].state == "check" else "check"  # nothing is confirmed on one of two values without saying which
-            self.shown[entry["field"]].flag("doubt", f"“{entry['quote']}”: {WHY_WORDS[entry['why']]}.{other or (' Which one is right?' if state == 'missing' else ' I use it as printed.')}", state)
+            self.shown[entry["field"]].flag("two_values" if entry["why"] == "two_values" else "doubt", f"“{entry['quote']}”: {WHY_WORDS[entry['why']]}.{other or (' Which one is right?' if state == 'missing' else ' I use it as printed.')}", state)
 
     def _units(self) -> None:
         self.about = "units"
@@ -653,7 +662,18 @@ class _Judge(Reading):
         if made.problem:
             self.setup["problem"] = made.problem
             self.shown["kind"].flag("cannot_be_worked", made.problem)
+        self._told_once()
 
+    def _told_once(self) -> None:
+        """A doubt of the reading about two values that the check of them asks about, or has a pick for, is not said beside it."""
+        def held(flag: dict[str, Any]) -> bool:
+            return flag.get("choice", {}).get("key", "").startswith("agree_")
+        if not any(key.startswith("agree_") for key in self.choices) and not any(held(flag) for shown in self.shown.values() for flag in shown.flags):
+            return
+        for shown in self.shown.values():
+            kept = [flag for flag in shown.flags if flag["code"] != "two_values"]
+            if len(kept) != len(shown.flags):
+                shown.flags[:], shown.state = kept, max((flag["state"] for flag in kept), key=reading_core.STATES.index, default="read")
 
     def _unasked(self, missing: list[str]) -> list[str]:
         """What is missing less what the card asks already in words of its own: a ply order it could not list, and with it the thickness of a ply
