@@ -13,7 +13,7 @@ export type RepairDrawing = { repair: { report: RepairReport; views: RepairViews
 export type RepairReadingCardData = ReadingCardData & { drawing: RepairDrawing | null };
 export type RepairReading = Omit<Reading, "card"> & { card: RepairReadingCardData | null };
 export type RepairAnswered = { n: number; quote: string; words: string };
-export type RepairConfirmed = { page: "repair" | "scarf"; kind: string; table: RepairDescription | ScarfTable | null; answers: RepairAnswered[]; limits: string[] };
+export type RepairConfirmed = { page: "repair" | "scarf"; kind: string; table: RepairDescription | ScarfTable | null; answers: RepairAnswered[]; limits: string[]; /** what to weigh before the numbers are used, shown under them */ caution: string; /** the message's own words with a number no value took: the card is gone after the yes, so the answers say it */ notUsed: string[] };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -48,7 +48,8 @@ export function readRepairConfirmed(payload: unknown): RepairConfirmed | null {
   const answers = payload.answers.filter(isRecord).map((a) => ({ n: typeof a.n === "number" ? a.n : 0, quote: text(a.quote), words: text(a.words) }));
   if (answers.some((a) => !a.words)) return null;
   return { page: payload.page, kind: text(payload.kind), table: isRecord(payload.table) ? payload.table as RepairDescription : null, answers,
-    limits: Array.isArray(payload.limits) ? payload.limits.filter((l): l is string => typeof l === "string") : [] };
+    limits: Array.isArray(payload.limits) ? payload.limits.filter((l): l is string => typeof l === "string") : [], caution: text(payload.caution),
+    notUsed: Array.isArray(payload.not_used) ? payload.not_used.filter((l): l is string => typeof l === "string") : [] };
 }
 
 const MENDED = /\b(?:repair(?:s|ed|ing)?|patch(?:es|ed|ing)?|scarf(?:s|ed|ing)?|mend(?:s|ed|ing)?)\b/i;
@@ -65,6 +66,10 @@ export const showsRepair = (reading: RepairReading | null): reading is RepairRea
 
 /** A confirmed repair on its way to its page: the message, the table the page opens on, and the answers for its chat. */
 export type RepairHandoff = { statement: string; confirmed: RepairConfirmed };
+/** The message with the words added on its card, as the conversation keeps it: a factor of safety said there counts from then on, as one said at first. */
+export const wholeStatement = (statement: string, added: readonly string[]): string => [statement, ...added].join("\n");
+/** What a page says of a card that was open when the page was closed: its reading is not asked for again unasked. */
+export const CLOSED_BEFORE_YES = { title: "Not set up", text: "The page was closed before this repair was confirmed. Send the message again to read it." };
 type SessionLike = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 export const REPAIR_HANDOFF_KEY = "anisotropy-confirmed-repair";
 

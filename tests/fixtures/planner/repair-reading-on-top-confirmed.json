@@ -86,8 +86,8 @@
    "unit": ""
   }
  ],
- "limits": [
-  "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress."
- ],
+ "limits": [],
+ "caution": "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress.",
+ "not_used": [],
  "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
 }

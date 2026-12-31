@@ -2604,13 +2604,16 @@ class ReadingConfirmed(Contract):
 class RepairReadingConfirmed(Contract):
     """A confirmed repair (ADR-0254): the `page` that holds it, its `kind`, its `table` as that page keeps it (null where only its size could be
     worked), an answer to every question of the message in the order asked, each a value or the sentence that says why there is none, and the
-    `limits` of what was worked."""
+    `limits` of what was worked, with the `caution` that stands under the numbers, empty where there is no load among them, and what the message says that no
+    value took (`not_used`, in its own words)."""
 
     page: Literal["repair", "scarf"]
     kind: Literal["external", "flush", "scarf"]
     table: dict[str, Any] | None
     answers: list[dict[str, Any]]
     limits: list[str]
+    caution: str = ""
+    not_used: list[str] = []
     run_id: str | None = None
 
 

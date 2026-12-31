@@ -96,7 +96,7 @@ def test_a_patch_on_top_is_worked_by_the_repairs_own_tools_and_every_question_is
     assert got["answers"][0]["value"] == pytest.approx(answer["elastic_limit_load"] / 180 - 1)
     assert got["answers"][1]["value"] == pytest.approx(abs(answer["peak_shear"]["value"]))
     assert got["answers"][2]["value"] is None and "undamaged" in got["answers"][2]["words"]
-    assert got["answers"][3]["words"].startswith("With 12 mm steps") and any("Not the repair's strength" in words for words in got["limits"])
+    assert got["answers"][3]["words"].startswith("With 12 mm steps") and "Not the repair's strength" in got["caution"]
 
 
 def test_a_scarf_with_a_factor_and_another_slope_is_worked_as_two_cases():

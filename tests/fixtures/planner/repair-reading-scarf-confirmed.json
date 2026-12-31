@@ -62,5 +62,7 @@
   "The factor of safety of 1.5 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it.",
   "Not checked: the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names; the pull across the bond, whose average is given; the laminate's own strength, which is not stated; the patch's own strength, which is not stated; the bond past its elastic limit: the adhesive's plastic strain is not stated; plies that part from each other; each ply's own stress from the cure; the plies' shear through their own thickness, which can lower the load the bond fails at by several percent; cover plies; moisture and heat in service, beyond the values stated; fatigue; load that goes round a patch in a wide panel."
  ],
+ "caution": "Treat a scarf's load as an upper estimate, and do not use it as the load the repair may carry: against published tests, the load worked was above the tested load every time.",
+ "not_used": [],
  "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
 }

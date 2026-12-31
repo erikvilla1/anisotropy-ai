@@ -1,0 +1,1 @@
+Added: behind the same setting, still off, the repair's and the scarf's own pages read a whole first message on the card and answer it there, take a repair confirmed in the main chat, and name what was not used under the answers (ADR-0254 amendment 2).

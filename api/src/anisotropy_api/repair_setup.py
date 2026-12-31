@@ -757,6 +757,10 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
 
 # ----------------------------------------------------------------------------------------------- the answers
 
+# said with a scarf's loads, never folded away, as its own page says it (ADR-0243 amendment 5)
+UPPER_ESTIMATE = "Treat a scarf's load as an upper estimate, and do not use it as the load the repair may carry: against published tests, the load worked was above the tested load every time."
+
+
 def _entry(words: str, name: str = "", value: float | None = None, unit: str = "") -> dict[str, Any]:
     return {"words": words, "name": name, "value": value, "unit": unit}
 
@@ -769,7 +773,7 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
     """Every question in the order asked, each with the case it is of, its value or the sentence that says why it has none; or what is still
     missing. The repair as it was described is worked once, and each case a question names on its own from it."""
     base = case(said, asks)
-    out: dict[str, Any] = {"kind": base.kind, "missing": base.missing, "problem": base.problem, "answers": [], "limits": [], "cases": 1}
+    out: dict[str, Any] = {"kind": base.kind, "missing": base.missing, "problem": base.problem, "answers": [], "limits": [], "caution": "", "cases": 1}
     if base.missing or base.problem or base.table is None:
         return out
     for n, one in enumerate(asks, start=1):
@@ -789,6 +793,8 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
                     hole = held.kind != "scarf" and all(change["key"] in ("damage.diameter", "damage.radius", "damage.length") for change in changes)
                     made = made | {"words": f"{made['words']} That is the same as without the change" + (
                         ": the hand calculation follows one strip along the load, and the hole's size is not in it." if hole else ".")}
+                if made["value"] is not None and one["what"] not in ("size", "stiffness_match") and not out["caution"]:
+                    out["caution"] = UPPER_ESTIMATE if held.kind == "scarf" else NOT_A_STRENGTH
                 aside = held.left_out or _warmth(held)
                 if aside and made["value"] is not None and one["what"] != "size":
                     made = made | {"words": f"{made['words']} {aside}"}
@@ -824,7 +830,7 @@ def _limits(held: Case) -> list[str]:
         return [*report["assumptions"], f"Not checked: {listed}."]
     repair, load = repair_from_dict(held.table)
     report = repair_report(repair, held.table["units"], load)
-    return [NOT_A_STRENGTH, *report.get("not_checked", [])]
+    return list(report.get("not_checked", []))
 
 
 def _signed(value: float) -> str:

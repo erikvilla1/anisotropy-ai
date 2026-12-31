@@ -112,7 +112,7 @@ def shown(got: dict[str, Any] | None) -> str:
     out += [f"Not used: {words}" for words in got["reading"]["setup"]["not_used"]]
     worked = got["worked"] or {}
     out += [f"To settle: {words}" for words in got["settle"]] + [f"Answer {one['n']}: {one['words']}" for one in worked.get("answers", [])]
-    out += [f"Said beside the answers: {words}" for words in worked.get("limits", [])]
+    out += [f"Said beside the answers: {words}" for words in [worked.get("caution"), *worked.get("limits", [])] if words]
     return "\n".join(out + ([f"Not worked: {worked['problem']}"] if worked.get("problem") else []))
 
 

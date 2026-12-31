@@ -52,4 +52,4 @@ def confirmed(reading: dict[str, Any]) -> dict[str, Any]:
     out = worked(reading)
     table = case(reading["setup"]["said"], reading["setup"]["asks"]).table
     return {"page": PAGES[reading["kind"]], "kind": reading["kind"], "table": None if table is None or "size_only" in table else table,
-            "answers": out["answers"], "limits": out["limits"]}
+            "answers": out["answers"], "limits": out["limits"], "caution": out["caution"], "not_used": list(reading["setup"].get("not_used", []))}

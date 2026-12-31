@@ -430,6 +430,7 @@
 .rd-answers li { padding: 12px 18px; border-bottom: 1px solid var(--line); }
 .rd-answers p { margin: 0; font-size: 14px; line-height: 1.5; }
 .rd-answers .rd-quote { margin-bottom: 3px; font-size: 12px; color: var(--muted); }
+.rd-caution { margin: 0; padding: 10px 18px; font-size: 13px; line-height: 1.5; }
 .rd-limits { padding: 10px 18px; font-size: 13px; color: var(--muted); }
 .rd-limits summary { cursor: pointer; }
 .rd-limits ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; }
