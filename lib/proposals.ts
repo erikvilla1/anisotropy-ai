@@ -35,6 +35,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   held_already: "taken as what the joint already has",
   no_factor: "not counted in this answer",
   factor_stated: "a factor of safety, not counted",
+  fracture_energy: "not used: this calculation takes no fracture energy or toughness",
   no_strengths: "not worked until the strengths and fracture energies of the plies' material are stated: state them on the page, then ask again",
   not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };

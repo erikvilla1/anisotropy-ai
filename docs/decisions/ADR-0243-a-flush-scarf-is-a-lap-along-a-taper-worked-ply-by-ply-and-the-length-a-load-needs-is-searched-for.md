@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-26 (chose "Start both now" on the brief "Add flush scarf repairs"; each change waits for his yes before it goes live) | Drafted by: Claude Code
 - Related: [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), `engine/src/anisotropy_engine/scarf.py`, `engine/src/anisotropy_engine/repair/taper_lap.py`, `engine/docs/theory.md` Section 20
 - Area: engine
-- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8)
+- Index: A flush scarf repair or joint is a lap whose adherends' stiffnesses run in straight lines along the slope, one stretch between any two ply ends, the adhesive elastic and then perfectly plastic; the least of the bond's, the laminate's and the patch's load is its strength, and the shortest scarf for a load is searched for (proposed; a stated factor of safety divides the load it carries, amendment 5; what a message states and the plan leaves out is named, amendment 6; a value put on a side or in a way its words do not name is asked back, as are two values the words do not tell apart, and every answer says which side and way each value was used for, amendment 7; a new statement's values are shown with their sides and the engineer says yes once before the first number, amendment 8; a figure the words give to a fracture energy is refused as the load, and one that may be either is asked of, amendment 11, with units written first or twice, amendment 12)
 
 ## Context
 
@@ -242,3 +242,32 @@ Words that can mean either side, "the plates", "both", "the same", contradict no
 **What it leaves out.** A short name, "Ti" for titanium, is not taken as the side's, so values stated plainly by it are asked of again. "Both laminates lose 15 %" worked as a rise on both sides is not asked of: the working is shown before the yes.
 
 **Evidence.** `tests/scarf.test.ts` and `tests/browser/scarf.spec.ts` for the line, `api/tests/test_scarf_unused.py` for the words.
+
+## Amendment 11, 2026-12-30 (a fracture energy is no load; confirmed by the founder as the brief of this change, 2026-12-30)
+
+**Why.** A fracture energy is written in the unit of a load per width: 0.3 N/mm is 0.3 kJ/m² of a crack. The plan's check held a load only to its number and its unit, so a plan that put "GIc = 0.3 N/mm" where the load belongs stood, in four of four messages tried, and a repair of 600 N/mm would have been judged at 0.3 N/mm. Whether the real model makes such a plan is not known.
+
+**Decision.**
+
+- The check reads the words round every number a plan states as a load, or compares as one (`fracture_energy.py`). Where they give it to a fracture energy or a toughness, the plan goes back to the model once, with why. The load the scarf has stays.
+- The forms that give a figure to an energy are the repair page's (ADR-0136 amendment 18), ported and held to one list of wordings by a test on each side. The rest is not decided by more rules. A small figure whose words name neither, "0.4 N/mm opening", is asked of at once: "Is 0.4 N/mm the load, or a fracture energy?". Small is up to 10 N/mm; up to 50 where its sentence speaks of a test or an adhesive, "data sheet has the film at 1.4 N/mm"; and up to 150 where a word of a crack has no figure of its own.
+- A verb of carrying makes a figure a load only where it is the scarf that carries, not the film or a test, and only from 5 N/mm: "the joint takes 0.9 N/mm to open" is asked of. The first version took "at" and "holds" of anything for a load, and an independent review found "the DCB tests came back at 0.7 N/mm" taken as one.
+- The limits are what the values can be: a tough adhesive's energy is about 10 N/mm, a ply's across its broken fibres about 100. The same review found the first limit, 50 N/mm for every figure, asking of plain loads. Above the limits a figure is a load unless its words plainly give it to an energy.
+- A number written twice, once as the load, is the load. An energy in kJ/m², J/m² or in-lb/in², and a toughness in MPa√m, are never one.
+- Every answer names the energy as not used, says that this calculation takes none, and gives no plain yes until it is left out, as for any number left out (amendment 6). A message that is only an energy changes nothing and says so, with the load that stands.
+
+**Alternatives.** Telling the model in its own instructions that an energy is no load: not done, as it proves nothing and the check holds without it. Asking wherever an energy is named: it would ask of messages whose load is plain. A word rule for each new wording: the repair page's review found another each time.
+
+**What it leaves out.** Using a fracture energy: the calculation has no place for one. A real load of up to 10 N/mm with no word of a load, "make it 5 N/mm", is asked of, as is one of up to 50 N/mm beside a word of a film or a test. An energy or a peel strength above 10 N/mm with no word of a crack, a test or an adhesive is read as a load. The bolted and the bonded joint pages are not changed.
+
+**Evidence.** `api/tests/test_fracture_energy.py`, `tests/fracture-energy.test.ts`, `tests/scarf.test.ts`, `tests/browser/scarf.spec.ts`. Every plan was written by hand; six questions for the real model are in `tests/assistant-questions/scarf.json`, not asked yet.
+
+## Amendment 12, 2026-12-30 (an energy's unit before its number, and one number in two units)
+
+**Why.** A second independent review of amendment 11 found two forms still taken as the load. A data sheet writes the unit first, "GIc (N/mm) 1.2", and the check read a unit only behind its number. In "The load is 2 kip/in and the toughness 2 lb/in" the load's 2 cleared the energy's. It also found plain loads refused for a word behind them, "Check 250 N/mm for cracking".
+
+**Decision.** A unit written before its number, in brackets, after "in" or in a table's column, is that number's and that of the list it opens. A plan's figure is looked for among those written in its own size of unit first. Above 50 N/mm a word behind the figure no longer gives it to an energy by itself: it is asked of. A third review found more ways to join the two, "GIc (N/mm), RT: 1.2", and an area energy's unit first, "GIc (kJ/m2): 1.2". No list of joining words closes that. So a load per width whose number stands in the message with no unit read as its own, beside no word of a load, is asked of where it is no larger than an energy may be, by the same three limits. A tension, a pull or a push above 10 N/mm is a load unless the message names an energy that still waits for its figure: "Fracture energies (kJ/m2): fibre tension 92" is no load. One said to be unknown waits for none. Where an area energy's unit heads a list, "ply energies (J/m2): longitudinal 91600, transverse 277", a number of any size with no unit of its own is asked of unless the word "load" stands before it, and so is one that would take the unit of the next number. Damage that is only described, "the skin is cracked", names no energy.
+
+**What it leaves out.** A figure the message writes with no word of a crack, a test or an adhesive anywhere, above 10 N/mm, is read as the plan reads it, and so is one above 50 N/mm beside an adhesive or a test and no word of a crack. So is a number a message writes twice, once as the load. The words of a crack, a test and an adhesive are a closed list; a material's trade name alone is not on it.
+
+**Evidence.** `api/tests/test_fracture_energy.py`, with the review's wordings, so they count as built with and not as unseen.

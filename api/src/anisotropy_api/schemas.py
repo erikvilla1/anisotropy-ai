@@ -1151,7 +1151,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated", "no_strengths"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job", "not_planned", "check_values", "not_used", "held_already", "no_factor", "factor_stated", "fracture_energy", "no_strengths"]
     settled_by: Literal["factor"] | float | None = None  # for no_factor: this very factor of safety stated later, or any one; None, only the whole joint stated anew
     needs: dict[str, list[float]] | None = None  # what the scarf's values have to be for the number to be used (ADR-0243 amendment 6)
     factor: FactorStated | None = None  # with `factor_stated` alone: what it comes to and where it is counted
