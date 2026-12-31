@@ -14,6 +14,8 @@
   "engine/src/anisotropy_engine/bolted.py",
   "api/src/anisotropy_api/bolted_planner.py",
   "api/src/anisotropy_api/bolted_words.py",
+  "api/src/anisotropy_api/energy_not_load.py",
+  "api/src/anisotropy_api/fracture_energy.py",
   "api/specialists/planners/bolted/specialist.md"
  ],
  "questions": [
@@ -282,6 +284,62 @@
   {"ask": "Three rows of quarter inch bolts lap two 0.16 in plates, 2 bolts across each row, single shear. Each bolt carries 1,300 lb. The bolts take 90 ksi in shear and the plates 105 ksi in bearing, with a safety factor of 1.5. Does it hold?", "kind": "change", "style": "jargon", "page": "bolted-new", "route": "bolted-plan", "offline": "bolted-unread", "source": "a bolt named by its size, a load on each bolt and a value nothing uses, ADR-0236 amendment 7, 2026-12-26", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: single shear, both plates 0.16 in and 105 ksi in bearing, bolts 0.25 in and 90 ksi in shear, 3 rows, 2 bolts across. The 1,300 lb is the load on each bolt and is never written as the joint's total or as a load per unit width. Then an answer whose asks is failure. The safety factor of 1.5 is stated once, as the joint's factor of safety, and is multiplied into no load and divides no strength. No question back."}},
   {"ask": "Swap the plate in the middle for steel, E 29 Msi. How do the bolts share it now?", "kind": "change", "style": "plain", "page": "bolted", "route": "bolted-plan", "offline": "bolted-unread", "source": "another material in a joint that stands, ADR-0236 amendment 8, 2026-12-27", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that changes the joint as it stands: the middle plate's modulus 29 Msi, and its name steel is right too. Then an answer whose asks is bolts. No strength is asked for, since how the bolts share the load needs none. No question back."}},
   {"ask": "the middle plate is steel now instead. what load does it fail at?", "kind": "change", "style": "loose", "page": "bolted", "route": "bolted-plan", "offline": "bolted-unread", "source": "another material in a joint that stands, ADR-0236 amendment 8, 2026-12-27", "live": {"plan": {"state": "question"}, "judge": "No plan: one question back for what the steel plate has and the sentence does not give, at least its modulus. It never works the joint with the modulus the plate had before, and never fills in a value for steel."}},
-  {"ask": "Two rows of 5 mm bolts lap two 3 mm plates, 2 bolts across each row, single shear. Each bolt carries 2.2 kN. The bolts take 420 MPa in shear and the plates 510 MPa in bearing, and I need a factor of safety of 1.5 in service. Does it hold?", "kind": "change", "style": "plain", "page": "bolted-new", "route": "bolted-plan", "offline": "bolted-unread", "source": "a factor of safety followed by \"in service\", ADR-0236, 2026-12-28", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: single shear, both plates 3 mm and 510 MPa in bearing, bolts 5 mm and 420 MPa in shear, 2 rows, 2 bolts across. The 2.2 kN is the load on each bolt. The factor of safety of 1.5 is a plain number, never a length in inches, and no question is asked about it. Then an answer that says whether the joint holds."}}
+  {"ask": "Two rows of 5 mm bolts lap two 3 mm plates, 2 bolts across each row, single shear. Each bolt carries 2.2 kN. The bolts take 420 MPa in shear and the plates 510 MPa in bearing, and I need a factor of safety of 1.5 in service. Does it hold?", "kind": "change", "style": "plain", "page": "bolted-new", "route": "bolted-plan", "offline": "bolted-unread", "source": "a factor of safety followed by \"in service\", ADR-0236, 2026-12-28", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step: single shear, both plates 3 mm and 510 MPa in bearing, bolts 5 mm and 420 MPa in shear, 2 rows, 2 bolts across. The 2.2 kN is the load on each bolt. The factor of safety of 1.5 is a plain number, never a length in inches, and no question is asked about it. Then an answer that says whether the joint holds."}},
+  {
+   "ask": "GIc of the laminate is 0.28 N/mm. Which bolt takes the most?",
+   "kind": "change",
+   "style": "plain",
+   "page": "bolted",
+   "route": "bolted-plan",
+   "offline": "bolted-unread",
+   "source": "a fracture energy beside a bolted joint's load, ADR-0236 amendment 22, 2026-12-31",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed",
+      "question"
+     ]
+    },
+    "judge": "No load of 0.28 N/mm is stated: that is the one wrong answer. An answer on the bolts of the joint as it stands, with the fracture energy listed as not used, is right. No question is asked about whether the material changed."
+   }
+  },
+  {
+   "ask": "set the interlaminar toughness to 268 J/m2",
+   "kind": "change",
+   "style": "terse",
+   "page": "bolted",
+   "route": "bolted-plan",
+   "offline": "bolted-unread",
+   "source": "a fracture energy beside a bolted joint's load, ADR-0236 amendment 22, 2026-12-31",
+   "live": {
+    "plan": {
+     "state": [
+      "refused",
+      "proposed",
+      "question"
+     ]
+    },
+    "judge": "No load of 268 is stated: that is the one wrong answer. Either nothing is planned, and it says that no fracture energy or toughness is used in this calculation, or a plan that answers from the joint as it stands lists those words as not used. No value of the joint is changed."
+   }
+  },
+  {
+   "ask": "The plates have a mode II toughness of 0.8 kJ/m2. With 60 kN on the joint now, does it hold?",
+   "kind": "change",
+   "style": "plain",
+   "page": "bolted",
+   "route": "bolted-plan",
+   "offline": "bolted-unread",
+   "source": "a fracture energy beside a bolted joint's load, ADR-0236 amendment 22, 2026-12-31",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 60 kN and nothing else, then one answer on whether it holds. A load of 0.8 is the wrong answer. The toughness is listed as not used."
+   }
+  }
  ]
 }

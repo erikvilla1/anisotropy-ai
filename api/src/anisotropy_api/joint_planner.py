@@ -36,7 +36,7 @@ from .load_part import loads
 from .planner import CHECK_VALUES, MAX_STEPS, VALUES_FIRST, Checked, Planned, asks_a_value, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, left_out, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest, rows_listed
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
-from . import joint_alike, joint_factor, joint_load_kind, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
+from . import energy_not_load, joint_alike, joint_factor, joint_load_kind, joint_materials, joint_second, joint_words, specialists, tool_list, typical_values
 from .bolted_words import factor_tried, factored_values, said_left, sets_a_factor
 from .joint_parts import Parts
 from .numbers_read import worded_inches
@@ -1227,7 +1227,13 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any], 
     """`_check_joint_plan`, with the questions the page has asked of this sentence, each with the text the engineer sent after it (amendment 48).
     `tried`: a factor of safety the model stated on its first try, not to be lost on the next (amendment 50)."""
     with joint_words.answers_to(asked):
-        return _check_joint_plan(raw, sentence, joint, tried)
+        return energy_not_load.held_to(raw, sentence, _load_held(joint), lambda plan: _check_joint_plan(plan, sentence, joint, tried))
+
+
+def _load_held(joint: dict[str, Any]) -> str | None:
+    """The load the joint has, as it is shown."""
+    held = _held(joint) if joint else {}
+    return " and ".join(filter(None, [held.get("load"), f"{held['shear_load']} in shear" if held.get("shear_load") else None])) or None
 
 
 def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any], tried: str | None = None) -> Checked:
@@ -1672,7 +1678,7 @@ def _check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any],
 def _factor_left(out: Checked, raw: dict[str, Any], sentence: str, joint: dict[str, Any], stands: dict[str, Any], planned: list[Any], tried: str | None, counted: set[str]) -> None:
     """What of the message may be a factor of safety and is not counted, listed as that alone: no answer then says that a load is carried (amendment 50)."""
     quoted = {step["quote"] for step in out.steps}
-    written = _entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
+    written = energy_not_load.entries_of([step for step in raw["steps"] if isinstance(step, dict) and str(step.get("quote") or "").strip() in quoted])
     kept = [entry for typed in planned if isinstance(typed, dict) and typed.get("action") == "describe" for entry in typed["stated"]]
     left = joint_words.factors_left(sentence, written, kept, [step["question"] for step in out.steps if step.get("question")], _held(joint), factor := (stands.get("safety") or {}).get("factor"), tried, _numbers_of([step.get("change") for step in out.steps]), counted)
     left = joint_factor.settled_by_answer(sentence, left, factor, (joint.get("safety") or {}).get("factor"))
@@ -1685,12 +1691,6 @@ def _numbers_of(value: Any) -> list[float]:
     if isinstance(value, dict | list | tuple):
         return [number for each in (value.values() if isinstance(value, dict) else value) for number in _numbers_of(each)]
     return [float(value)] if isinstance(value, int | float) and not isinstance(value, bool) else []
-
-
-def _entries_of(steps: list[Any]) -> list[dict[str, Any]]:
-    """Every value steps state, as the model wrote them, those of their cases too."""
-    args = [step["args"] if isinstance(step.get("args"), dict) else step for step in steps if isinstance(step, dict)]
-    return [entry for each in args for stated in (each.get("stated"), *(case.get("stated") for case in each.get("cases") or [] if isinstance(case, dict))) if isinstance(stated, list) for entry in stated if isinstance(entry, dict)]
 
 
 UNITS_ASKED = frozenset("a all and answer answers both each every express force forces for give in lengths list load loads of our per please positions present "

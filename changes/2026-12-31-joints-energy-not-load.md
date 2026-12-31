@@ -1,0 +1,1 @@
+Fixed: the bonded and bolted joint pages no longer take a fracture energy, "GIc is 0.3 N/mm", as the load. They keep the real load, say the energy is not used, and ask "Is 268 N/mm the load, or a fracture energy?" where the words leave it open (ADR-0184 amendment 63, ADR-0236 amendment 22).

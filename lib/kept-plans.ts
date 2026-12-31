@@ -1,6 +1,7 @@
 /** What a plan's card and a staged request go on with when their conversation is opened again (ADR-0235). Pure, so
  * `tests/conversation.test.ts` holds it. */
 import { currentStage, movesOn, type AgentRequest } from "./agent-requests";
+import { loadOrEnergy } from "./load-or-energy";
 import type { KindFlow } from "./plan-kinds";
 
 /** The words of a plan whose approval the page never heard the end of: it may have gone through on the server. */
@@ -16,13 +17,20 @@ export function flowBack(flow: KindFlow, what: string): KindFlow {
 export const flowsBack = (flows: Record<number, KindFlow>, what: string): Record<number, KindFlow> =>
   Object.fromEntries(Object.entries(flows).map(([n, flow]) => [n, flowBack(flow, what)]));
 
-type Asked = { role: string; flow?: KindFlow; request?: AgentRequest };
+type Asked = { role: string; flow?: KindFlow; flows?: Record<number, KindFlow>; request?: AgentRequest };
 /** The sentence whose question back is the last thing said, so the next message answers it; null when the talk ended otherwise. */
 export function askedBack(entries: readonly Asked[]): string | null {
   const last = entries.at(-1);
   if (last?.role === "plan" && last.flow?.plan.state === "question") return last.flow.plan.ask;
   if (last?.role === "request" && last.request?.state === "question") return last.request.ask;
   return null;
+}
+
+/** That sentence with the engineer's answer after it, the figure named where the question was of one: "Is 268 N/mm the load, or a fracture energy?" */
+export function answeredBack(asked: string, entries: readonly Asked[], message: string): string {
+  const last = entries.findLast((e) => e.role === "plan" || e.role === "request");
+  const plan = last?.role === "plan" ? last.flow?.plan : Object.values(last?.flows ?? {}).findLast((flow) => flow.plan.state === "question")?.plan;
+  return `${asked.replace(/[.\s]+$/, "")}. ${loadOrEnergy(plan?.state === "question" ? plan.question ?? "" : "", message) ?? message}`;
 }
 
 /** Whether a plan's card still waits for the engineer, so that it comes back with its buttons on a project's page. One approved, set

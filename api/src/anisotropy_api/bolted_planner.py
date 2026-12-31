@@ -27,7 +27,7 @@ from anisotropy_engine.bolted_design import DESIGN_PATHS, GOALS, NEEDED, SIZED, 
 from anisotropy_engine.joint import FORCE_UNITS
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from . import joint_words, material_words, specialists, tool_list, typical_values
+from . import energy_not_load, joint_words, material_words, specialists, tool_list, typical_values
 from .bolted_width import PIECES as _PIECES, WIDE_PARTS as _WIDE_PARTS, Both, another_width, both_stated, design_width, each_width, own_width, strip_of_a_part, superseded, whole_width
 from .bolted_words import NO_FACTOR, change_of_strength, factor_tried, factor_written, left_over, misread, not_worked, rim_open, said_left, sets_a_factor, written_in
 from .joint_parts import asked_in
@@ -456,7 +456,8 @@ def check_bolted_plan(raw: dict[str, Any], sentence: str, table: dict[str, Any],
                       tried: str | None = None) -> Checked:
     """`_check_bolted_plan`, with the questions the page has asked of this sentence, each with the text the engineer sent after it."""
     with joint_words.answers_to(asked):
-        return _check_bolted_plan(raw, sentence, table, tried)
+        applied = _held(table).get("applied") or {} if table else {}
+        return energy_not_load.held_to(raw, sentence, applied.get("load") or applied.get("force"), lambda plan: _check_bolted_plan(plan, sentence, table, tried))
 
 
 # What an answer needs of a material: a plan that asks for nothing else does not wait for the strengths of a new one.

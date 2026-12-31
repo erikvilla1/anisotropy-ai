@@ -23,7 +23,7 @@ import { showsChat, viewAsked } from "@/lib/work-view";
 import { fromMessage, standsAfter } from "@/lib/load-stands";
 import { keepUnits } from "@/lib/number-format";
 import { tabStorage } from "@/components/studio/project-context";
-import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
+import { answeredBack, flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { withUsed } from "@/lib/load-taken";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
@@ -196,7 +196,7 @@ export function JointChat() {
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
-    if (planner && asking) { void planFor(message, `${asking.replace(/[.\s]+$/, "")}. ${message}`); return; }
+    if (planner && asking) { void planFor(message, answeredBack(asking, live.current.entries, message)); return; }
     if (askedToCompare(message)) return;
     const ask = routeJointAsk(message, planner);
     if (ask.route === "joint-plan") { void planFor(message, message); return; }

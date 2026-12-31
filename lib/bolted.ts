@@ -5,6 +5,7 @@ import { cap, listed, withUnit, type CompareView } from "./compare-view";
 import type { Improved } from "./improve";
 import { REPAIR_UNIT_LABELS, shown, unitText, type RepairUnits } from "./repair";
 import { NEARLY, NO_FACTOR_SAID, settles, UNCOUNTED, withFactor, type Uncounted } from "./safety-factor";
+import { loadOrEnergy } from "./load-or-energy";
 export { factorOpen, keptUncounted, type Uncounted } from "./safety-factor";
 
 export type BoltedSide = "inner" | "outer";
@@ -634,8 +635,11 @@ export function boltedDesignView(design: BoltedDesign, report: BoltedReport, unc
   }, report, { sets: [chosen, ...design.options.filter((o) => !o.chosen)] });
 }
 
-/** The sentence the next message goes to the planner with, where values were asked for: what was said before with the answer after it, the one value asked for named. */
-export function answeredAsk(before: string, missing: string[], message: string): string {
+/** The sentence the next message goes to the planner with, where values were asked for: what was said before with the answer after it, the one value asked for named, or
+ * the figure that `question` asked of ("Is 268 N/mm the load, or a fracture energy?"). */
+export function answeredAsk(before: string, missing: string[], message: string, question = ""): string {
+  const settled = loadOrEnergy(question, message);
+  if (settled) return answeredAsk(before, [], settled);
   const said = before.trim().replace(/\s+$/, ""), lead = missing.length === 1 && !/[a-z]{4}/i.test(message.replace(/\b(?:inch(?:es)?|about)\b/gi, "")) ? `${cap(missing[0])}: ` : "";
   return `${said}${/[.?!]$/.test(said) ? "" : "."} ${lead}${message.trim()}`;
 }

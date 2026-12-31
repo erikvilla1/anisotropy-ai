@@ -12,6 +12,7 @@ import { typedMessage } from "@/lib/message-text";
 import { keepUnits } from "@/lib/number-format";
 import { keptAfter, keptWarning, type KeptValue } from "@/lib/old-values";
 import { refusalLines } from "@/lib/plan-kinds";
+import { onlyEnergies } from "@/lib/load-or-energy";
 import { notAnswered, unreadLines, type UnreadLine } from "@/lib/proposals";
 import { approveBoltedPlan, askBoltedPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
@@ -104,7 +105,7 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       if (prose) { add({ role: "said", title: "", lines: [...prose.lines, ...(prose.from ? [prose.from] : [])] }); return; }
     }
     if (!apiBaseUrl || !model?.proposes) { add({ role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }); return; }
-    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, message) : message;
+    const whole = last?.role === "ask" ? answeredAsk(last.ask, last.missing, message, last.text) : message;
     await work(whole.length > MAX_MESSAGE ? message : whole);
   }
 
@@ -116,9 +117,9 @@ export function BoltedChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitl
       const lines = plan.steps.filter((s) => s.tool === "describe").map((s) => s.line);
       if (plan.state === "question") { add({ role: "ask", ask, text: customerText(plan.question) ?? "Which part of the joint do you mean?", read: lines, missing: [] }); return; }
       if (plan.state !== "proposed") {
-        const reasons = refusalLines(plan.reason);
+        const reasons = refusalLines(plan.reason), energy = onlyEnergies(plan);
         add(plan.state === "unavailable" ? { role: "said", title: "Not read", lines: [NOT_NOW], wrong: true }
-          : { role: "said", title: plan.state === "capped" ? "Today's questions are used" : "Not worked", unread: unreadLines(plan.unread), wrong: true,
+          : { role: "said", title: plan.state === "capped" ? "Today's questions are used" : energy ? "Nothing changed" : "Not worked", unread: energy ? [] : unreadLines(plan.unread), wrong: !energy,
             lines: reasons.length ? reasons : [plan.state === "capped" ? "You can ask again after midnight UTC." : "It could not be done with what is worked here."] });
         return;
       }
