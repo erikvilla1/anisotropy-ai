@@ -607,6 +607,15 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("add_plies", "Add two more 45 degree plies, one on each face", walls=["W1"], layup="45 degree", place="each_face",
                   quantities=said(plies_added="two more", plies_each_face="one on each face")),
              step("damage", "Work the damaged panel and its patch again", walls=["W1"]), service="repair"),
+    "The damage goes through all but the last 5 plies now.":
+        plan(step("damage", "The damage goes through all but the last 5 plies now", walls=["W1"], quantities=said(depth="through all but the last 5 plies")), service="repair"),
+    "The damage reaches 18 mm from its middle in every direction.":
+        plan(step("damage", "The damage reaches 18 mm from its middle in every direction", walls=["W1"], quantities=said(damage="18 mm from its middle")), service="repair"),
+    "Make it 40 mm across.": plan(step("damage", "Make it 40 mm across", walls=["W1"], quantities=said(damage="40 mm across")), service="repair"),
+    "Lay the panel up again in IM7/8552 with two plies at 45, four at 0 and two at 45, then work the damaged panel again.":
+        plan(step("layup", "Lay the panel up again in IM7/8552 with two plies at 45, four at 0 and two at 45", walls=["W1"], material="im7-8552",
+                  layup="two plies at 45, four at 0 and two at 45"),
+             step("damage", "then work the damaged panel again", walls=["W1"]), service="repair"),
 }
 
 

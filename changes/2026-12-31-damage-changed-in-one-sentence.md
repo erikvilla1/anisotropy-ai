@@ -5,3 +5,8 @@ Added: "the hole" on a part with a worked damage and drawn holes is asked about,
 Fixed: a damage said to have moved is worked where the words put it, or its place is asked, and never again where it was (ADR-0237 amendment 9).
 Fixed: a statement about the impact or the delamination of a part that was worked is planned, where it was answered from the reference pages (ADR-0237 amendment 9).
 Added: a part's new layup in the same material keeps the plies' material and thickness, and a length in mil is read (ADR-0237 amendment 9).
+Fixed: a damage's depth told by the plies left sound ("all but the last 4 plies") is the rest of the wall, where it was planned right through (ADR-0237 amendment 9).
+Fixed: a new width that may be the damage's or the patch's is asked about, where it was taken as the damage's (ADR-0237 amendment 9).
+Fixed: a damage's or a patch's radius, or its reach from its own middle, is doubled into its width, where it was refused or read as the whole width (ADR-0237 amendment 9).
+Added: a part's layup told in words is read where the words have one meaning and asked where they have two (ADR-0237 amendment 9).
+Fixed: a damage said to be so much wider or so many plies deeper is worked out from the damage held, where the change was read as the size itself, and a change of the patch's size asks for the new size (ADR-0237 amendment 9).

@@ -284,8 +284,19 @@ A writer who built none of this wrote ten unseen messages, and tried them with n
 - A new layup "in the same material" takes the walls' own material and ply thickness, where every ply has the same (`material_held`). Where there are two, or the sentence names one, nothing is chosen.
 - A length in mil is read as thousandths of an inch in a part's sentence (`mils_in_inches`).
 
+Then ten unseen messages were asked of the real model, once, five of them the writer's own that were left and five by a second writer. The mark was nine right and no wrong setup planned. **It was not met**: six were right, two were refused and two planned a wrong setup. The two demo sentences were right. What they showed, in general:
+
+- A depth told by what is left sound ("all but the last 4 plies", "5 plies are still good", "leaving 1 mm of the laminate") was planned right through. It is now the rest of the wall, worked out from the plies the wall has (`_left_sound`, `_plies_deep`); a ply only partly sound counts as damaged, and the side of the sound plies is the side the damage is not on. Words that keep the damage from going right through and give no amount ask how deep it is (`NOT_ALL`).
+- A new width whose words name neither the damage nor the patch ("make it 40 mm across") was taken as the damage's. It is asked, with how wide each is now, unless the words write what it was (`_whose`).
+- A width told from the middle of the damage to its edge, or as a radius, is doubled (`_halves`). It was refused, or read as the whole width where the word hole stood beside it. The same for a patch. "Its middle" is not read as the middle of the wall.
+- A layup told in words ("two plies at 45, four at 0 and two at 45") is read where every word is known and they have one meaning (`worded_layup.py`), and the plan writes it as a code. Where they have two, or the copy leaves out part of the list, the layup is asked. "Two plies at 45, four at 0 and two at 45" could also be read before as two plies at 45, which it no longer is.
+- A partial damage whose side is not said again stays on its own side, and the plan says so.
+- Tried here after it, with no model: a size told by how much it changes was read as the size itself ("10 mm wider" as 10 mm wide), or the damage was worked again unchanged ("twice as wide"). A change of the damage's width or of its depth in plies is worked out from the damage held, and any other such words, those of the patch too, ask for the new value (`_changes`).
+
+These ten are spent: they show nothing more of messages not seen before, and a new set is needed for that.
+
 **Rejected.** Showing the damage's size and place to the model that lists the stages: it needs neither to choose, and they are the engineer's. Planning every stage of a damaged part with all the agents: each plan would carry every agent's words, which ADR-0206 amendment 11 took out. Reading "the hole" in code as the damage: with a drawn hole beside it, a wrong guess solves another problem than the one asked. Picking the agents again more than once: the second try is the stage's last.
 
 **Not in it.** A drawn hole's size on a part that is not one of our designs still cannot be changed. An answer worked before a change stays in the chat, marked as before.
 
-**Evidence.** `api/tests/test_orchestrator.py`, `api/tests/test_part_damage_plan.py`, `tests/own-request.test.ts`, and the questions of `tests/assistant-questions/orchestrator.json` and `part-agent.json` that name this amendment.
+**Evidence.** `api/tests/test_orchestrator.py`, `api/tests/test_part_damage_plan.py`, `api/tests/test_worded_layup.py`, `tests/own-request.test.ts`, and the questions of `tests/assistant-questions/orchestrator.json` and `part-agent.json` that name this amendment.

@@ -90,6 +90,7 @@ from .pull_words import HOW_LOADED, TOUGHNESS, past_first_ply
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
+from .worded_layup import cut_short, worded_layup
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
@@ -1578,7 +1579,7 @@ def counted_layup(text: str, woven: bool) -> tuple[list[float] | None, str]:
     every ply at that angle; a woven ply's angle pair ("0/90", "45/-45") is its warp and fill, so the ply lies at the first (its warp).
     For a tape a pair says no stack, so it is refused with why. None and why when the text is not such a stack."""
     match = COUNTED_LAYUP.match(_plain(text).strip().rstrip("."))
-    if match is None:
+    if match is None or len(re.findall(r"\bat\s+[-+±]?\d+(?![\d.]*\s*(?:mm|cm|in|m)\b)", match.group(0))) > 1:  # "two at 45, four at 0": a list
         return None, ""
     count = int(match.group(1)) if match.group(1).isdigit() else COUNT_WORDS[match.group(1)]
     first, second = Decimal(match.group(2)), (Decimal(match.group(3)) if match.group(3) else None)
@@ -3137,7 +3138,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if reason:
         out.reasons.append(reason)
     written = args.get("layup")
-    angles, counted, woven, lined = None, None, False, None
+    angles, counted, woven, lined, worded = None, None, False, None, False
     if not isinstance(written, str) or not written.strip():
         out.reasons.append("a layup step copies the layup as the sentence writes it")
     elif _squash(written) not in _squash(sentence):
@@ -3156,6 +3157,11 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
             else:
                 lined = lined[::-1] if turned else lined
                 angles = [0.0 if axis == "x" else 90.0 for axis, _ in lined]
+        elif angles is None and not why and worded_layup(written) is not None and not cut_short(written, sentence):
+            angles, worded = worded_layup(written), True  # told ply by ply in words that have one meaning (ADR-0237 amendment 9)
+        elif angles is None and not why and "[" not in written and re.search(r"\d", written):
+            out.ask = ("I can't tell every ply's angle from those words. What is the layup, listed from side A, written like [45/-45/0/90]s "
+                       "or as counted plies, such as two plies at 45, then four at 0?")
         elif angles is None:
             out.reasons.append(why or f"{shown(written, 'its layup')} is not a layup the reader reads: plies between brackets, such as "
                                f"[45/-45/0/90]s, or a count of plies at one angle, such as 10 plies at 0, at most {MOST_PLIES}")
@@ -3222,7 +3228,8 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} [{stack}] from side A, read ply by ply from the list's fibre "
                     f"axes: {len(angles)} plies of {words}, {zero_words}" + (f"; {strength_words}" if strength_words else ""))
     else:
-        out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from "
+        told = f"[{'/'.join(_written(Decimal(repr(a))) for a in angles)}]" if worded else written.strip()  # words, in the code they were read as
+        out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {told}: {len(angles)} plies of {words} from "
                     f"side A, {zero_words}" + (f"; {strength_words}" if strength_words else ""))
     return out
 
@@ -5790,6 +5797,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             if asked_back is not None:
                 break
             request = damaged_part.settle(damage, setup, offer)
+            asked_back = damaged_part.question(damage, offer)  # a depth told by the plies left sound, against the plies the wall then has
+            if asked_back is not None:
+                break
             try:
                 read = checker(offer.nameless_map, setup, request).get("damaged") or {}
             except CheckRefused as exc:

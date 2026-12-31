@@ -5,6 +5,8 @@ reader (the fea package's) is stood in for, and `test_part_damages_api.py` runs 
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from anisotropy_api import part_damage_plan as dp
@@ -410,7 +412,7 @@ def test_a_new_layup_that_keeps_the_material_takes_the_walls_own_and_its_own_ply
 
 
 def test_a_material_kept_by_words_is_none_where_the_wall_has_two_or_the_sentence_names_one_or_keeps_none():
-    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    offer = pp.read_offer(part_map(PANEL), copy.deepcopy(SETUP), HELD)
     assert pp.material_held(["W1"], "same material as now", offer) is not None
     assert pp.material_held(["W1"], "make it [0/90]s", offer) is None and pp.material_held(["W1"], "same material but AS4/8552", offer) is None
     offer.setup["regions"][0]["plies"][3]["material"] = "as4-8552"
@@ -421,3 +423,107 @@ def test_a_length_in_mil_is_placed_by_a_step_that_holds_it_in_inches():
     from anisotropy_api import account
     assert account.not_placed("Use 8 mil plies", ["0.008 in plies"]) == [] == account.not_placed("Use 8 mil plies", ["8 mil plies"])
     assert account.not_placed("Use 8 mil plies", ["plies"]) == ["0.008 in"]
+
+
+# ------------------------------------------------------------------- what the check of unseen messages found (ADR-0237 amendment 9)
+
+DEEP = {**HELD, "damage": {**HELD["damage"], "depth": {"plies": 4, "from": "side_b"}}, "patch": {}}
+
+
+@pytest.mark.parametrize(("words", "depth"), [  # the wall has 16 plies of 0.18288 mm
+    ("the damage goes through all but the last 5 plies", {"plies": 11, "from": "side_b"}),
+    ("the hole goes through everything except five plies", {"plies": 11, "from": "side_b"}),
+    ("only 5 plies are left under the damage", {"plies": 11, "from": "side_b"}),
+    ("5 of the 16 plies are still good", {"plies": 11, "from": "side_b"}),
+    ("the damage is through, leaving 3 sound plies", {"plies": 13, "from": "side_b"}),
+    ("the hole stops 2 plies short of the other face", {"plies": 14, "from": "side_b"}),
+    ("the hole goes through all but the last ply", {"plies": 15, "from": "side_b"}),
+    ("the hole leaves 1 mm of the laminate", {"plies": 11, "from": "side_b"}),  # 5 plies are 0.914 mm, the sixth is only partly sound
+    ("a quarter of the thickness is still intact", {"plies": 12, "from": "side_b"}),
+    ("the damage took out 12 plies and 4 plies are left", {"plies": 12, "from": "side_b"}),
+    ("the hole goes through all but the bottom 5 plies", {"plies": 11, "from": "side_a"}),  # what is sound at the bottom is damaged from the top
+    ("the hole goes through all but the 5 plies nearest side A", {"plies": 11, "from": "side_b"}),
+    ("the damage is from side A and 5 plies are left", {"plies": 11, "from": "side_a"}),
+])
+def test_a_depth_told_by_what_is_left_sound_is_the_rest_of_the_wall(words, depth):
+    for copied in ({}, {"depth": words}):
+        out = planned(words, copied, damaged=DEEP)
+        assert request(out)["damage"]["depth"] == depth, words
+
+
+@pytest.mark.parametrize("words", [
+    "the hole goes almost right through", "the hole goes through all but a few plies", "the damage is through, leaving 20 plies sound",
+    "the damage took out 9 plies and 4 plies are left", "some of the plies are still good under the hole",
+])
+def test_a_depth_that_leaves_an_amount_not_said_or_one_the_wall_has_not_is_asked(words):
+    out = planned(words, {"depth": words}, damaged=DEEP)
+    assert out.question is not None and "how deep it goes" in out.question and not out.reasons, (out.question, out.reasons)
+
+
+@pytest.mark.parametrize("words", ["the hole goes through the whole thickness", "the damage is right through all 16 plies", "the hole is right through, what load is left",
+                                   "the hole goes through the panel on the left side"])
+def test_words_of_a_whole_thickness_or_of_what_load_is_left_still_go_right_through(words):
+    assert request(planned(words, {}, damaged=DEEP))["damage"]["depth"] == "through"
+
+
+def test_a_partial_damage_whose_side_is_not_said_again_stays_on_its_own():
+    line = planned("the damage is 6 plies deep now", {"depth": "6 plies deep"}, damaged=DEEP).steps[-1]["line"]
+    assert "from side B" in line and "the side it was on" in line and "software's choice" not in line
+
+
+@pytest.mark.parametrize(("sentence", "copied"), [
+    ("the damage reaches 15 mm from its middle in every direction", {"damage": "15 mm"}),
+    ("the damage now reaches 15 mm out from its centre", {"damage": "reaches 15 mm out from its centre"}),
+    ("the hole has a 15 mm radius now", {"damage": "15 mm radius"}), ("the hole's radius is 15 mm", {}),
+    ("the hole extends 15 mm on every side of its centre", {"damage": "15 mm", "at": "its centre"}),
+    ("from its centre to its edge the damage is 15 mm", {"damage": "15 mm"}),
+])
+def test_a_width_told_from_the_middle_of_the_damage_to_its_edge_is_doubled_and_moves_nothing(sentence, copied):
+    out = planned(sentence, copied, damaged=HELD)
+    made = request(out)["damage"]
+    assert (made["diameter_mm"], made["at_mm"], made["depth"]) == (30, [100, 40, 0], "through")
+    assert "30 mm (15 mm from its middle to its edge) across" in out.steps[-1]["line"]
+
+
+def test_a_half_of_the_patch_is_the_patchs_and_a_distance_from_the_walls_middle_is_none():
+    made = request(planned("give the patch a radius of 60 mm", {"patch_width": "60 mm"}, damaged=HELD))
+    assert (made["damage"]["diameter_mm"], made["patch"]["across_mm"]) == (24, 120)
+    out = planned("the damage reaches 15 mm from the middle of the panel", {"damage": "15 mm"}, damaged=HELD)
+    assert out.question is not None and "how wide" in out.question
+
+
+@pytest.mark.parametrize("what", ["damage", "patch_width"])
+@pytest.mark.parametrize("sentence", ["Make it 50 mm across", "it should be 50 mm wide now", "try a diameter of 50 mm"])
+def test_a_new_width_that_may_be_the_damages_or_the_patchs_is_asked(sentence, what):
+    out = planned(sentence, {what: "50 mm"}, damaged={**HELD, "patch": {"across_mm": 120.0}})
+    assert out.question == "Is 50 mm the new width of the damage, 24 mm now, or of the patch, 120 mm now?" and not out.reasons
+    assert request(planned(f"{sentence}. the damage", {"damage": "50 mm"}, damaged=HELD))["damage"]["diameter_mm"] == 50
+    assert request(planned(f"{sentence}. the patch", {"patch_width": "50 mm"}, damaged=HELD))["patch"]["across_mm"] == 50
+
+
+def test_a_width_beside_what_it_was_is_no_question_nor_is_one_with_no_patch():
+    assert request(planned("make it 50 mm across, not 24 mm", {"damage": "50 mm across"}, damaged=HELD))["damage"]["diameter_mm"] == 50
+    assert request(planned("make it 50 mm across", {"damage": "50 mm across"}, damaged={**HELD, "patch": {}, "repaired": False}))["damage"]["diameter_mm"] == 50
+
+
+@pytest.mark.parametrize(("sentence", "copied", "across", "depth"), [
+    ("make the damage 10 mm wider", {"damage": "10 mm wider"}, 34, 4), ("the damage grew by 10 mm", {"damage": "10 mm"}, 34, 4),
+    ("the damage is 0.5 in larger in diameter", {"damage": "0.5 in larger"}, 36.7, 4), ("the damage shrank by 4 mm after sanding", {"damage": "4 mm"}, 20, 4),
+    ("the hole is twice as wide", {}, 48, 4), ("the damage is 2 plies deeper", {"depth": "2 plies deeper"}, 24, 6),
+    ("one more ply is damaged", {}, 24, 5), ("the damage is half as deep", {}, 24, 2), ("widen the damage to 40 mm", {"damage": "40 mm"}, 40, 4),
+])
+def test_a_size_told_by_how_much_it_changes_is_worked_out_from_the_damage_held(sentence, copied, across, depth):
+    made = request(planned(sentence, copied, damaged=DEEP))["damage"]
+    assert (made["diameter_mm"], made["depth"]) == (across, {"plies": depth, "from": "side_b"})
+
+
+@pytest.mark.parametrize(("sentence", "copied", "asked"), [
+    ("the damage grew by 10 mm all round", {"damage": "10 mm"}, "how wide"), ("the damage grew 10 mm wider on each side", {"damage": "10 mm"}, "how wide"),
+    ("make the damage wider", {}, "how wide"), ("the damage has doubled in size", {}, "how wide"), ("make the damage deeper", {}, "how deep"),
+    ("the damage is 1 mm deeper", {"depth": "1 mm deeper"}, "how deep"), ("make it 10 mm wider", {"damage": "10 mm wider"}, "whose width changes"),
+    ("make the patch 10 mm wider", {"patch_width": "10 mm wider"}, "new size itself"), ("make the steps 2 mm longer", {"step_length": "2 mm longer"}, "new size itself"),
+    ("use two more steps", {"steps": "two more steps"}, "new size itself"), ("add 2 steps", {"steps": "2 steps"}, "new size itself"),
+])
+def test_a_change_with_no_new_value_is_asked_and_never_read_as_the_value(sentence, copied, asked):
+    out = planned(sentence, copied, damaged=DEEP)
+    assert not out.reasons and out.question is not None and asked in out.question, (out.reasons, out.question)
