@@ -5629,8 +5629,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             planned.append((index, tool, typed, quote, None))
 
     if offer.clicks and not out.reasons and bond_asked is None:  # each step on the place its words point at (ADR-0255)
-        out.reasons += _off_clicks(planned, sentence, offer, damage, repair, steps)
-        if out.reasons:
+        off, disagree = _off_clicks(planned, sentence, offer, damage, repair, steps)
+        out.reasons += off
+        if disagree is not None:  # the words and the click name different places: asked at once, never turned to one of them by a second try
+            out.reasons.append("the places clicked and the words name different places")
+            out.asking, out.ask_now = disagree, True
+        elif out.reasons:
             out.asking = part_clicks.asked_again(offer.clicks)
     elif offer.clicks and any("which way" in reason or "points along" in reason for reason in out.reasons):
         out.asking = part_clicks.asked_again(offer.clicks)
@@ -5833,8 +5837,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     return out
 
 
-def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair: "RepairRead | None", steps: list) -> list[str]:
-    """Why the plan's steps are not on the places clicked (`part_clicks.reasons`), each with its step."""
+def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair: "RepairRead | None", steps: list) -> tuple[list[str], str | None]:
+    """Why the plan's steps are not on the places clicked (`part_clicks.reasons`), each with its step, and the question to ask when the words
+    and the clicks name different places (`part_clicks.disagrees`)."""
     seam = offer.canonical
     placed, others = [], []
     for index, tool, typed, quote, _ in planned:
@@ -5859,8 +5864,9 @@ def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair:
         placed.append(place)
     change = _plain(planner.change_words())
     since = max(sentence.lower().rfind(change), 0) if change else 0
-    return [why if step is None else f"step {step}: {why}"
-            for step, why in part_clicks.reasons(placed, sentence, offer.clicks, offer.part_map, seam, others, since, tools_on_offer(offer))]
+    off = [why if step is None else f"step {step}: {why}"
+           for step, why in part_clicks.reasons(placed, sentence, offer.clicks, offer.part_map, seam, others, since, tools_on_offer(offer))]
+    return off, part_clicks.disagrees(placed, sentence, offer.clicks, offer.part_map, seam)
 
 
 def _around(setup: dict[str, Any], changes: list[tuple[int, dict[str, Any]]], change: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -5953,7 +5959,18 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
 
     made = plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=check, system=specialist.instructions)
+    made = dataclasses.replace(made, question=in_words(made.question, offer), reason=in_words(made.reason, offer))
     return beside_past_jobs(made, sentence, jobs)
+
+
+def in_words(text: str | None, offer: Offer) -> str | None:
+    """Words shown to the engineer with every edge group or direction named by what it is, never by the id the planner's steps use for it
+    ("end-x-low"): an id means nothing on the page."""
+    if not text:
+        return text
+    said = {**{g.id: g.words.split(", ")[0] if g.id.startswith("edge-") else g.words for g in offer.groups.values()}}
+    return re.sub(r"(?<![\w-])(?:the\s+)?[`'\"“]?((?:end|free|edge|hole)-[A-Za-z0-9-]*[A-Za-z0-9])[`'\"”]?(?![\w-])",
+                  lambda m: said.get(m.group(1)) or m.group(), text)
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

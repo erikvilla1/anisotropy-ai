@@ -256,7 +256,16 @@ def test_temperatures_with_no_expansion_are_told_as_left_out_and_never_asked_abo
     shown = read(warm(), WARM)
     assert repair_reader.to_settle(shown) == [] and "temperature_left_out" in codes(shown, "loads")
     assert "Cure temperature: 120 °C" in [line["text"] for line in shown["fields"]["loads"]["lines"]]
-    assert "no thermal expansion is stated" in repair_reader.worked(shown)["answers"][0]["words"]
+    got = repair_reader.worked(shown)
+    assert "no thermal expansion is stated" in got["answers"][0]["words"]
+    assert any("from curing: no thermal expansion is stated" in words for words in got["limits"]) and not any("no temperature is stated" in words for words in got["limits"])
+
+
+def test_a_limit_is_said_once_however_many_cases_are_worked():
+    raw = scarf()
+    raw["asks"][2]["changed"] = [value("taper", "slope", "40", "", "40:1")]
+    starts = [words.partition(":")[0] for words in repair_reader.worked(read(raw, SCARF))["limits"]]
+    assert len(starts) == len(set(starts)) and "Not checked" in starts
 
 
 def test_expansions_that_are_stated_are_worked_with_and_one_alone_asks_for_the_other():
@@ -267,6 +276,7 @@ def test_expansions_that_are_stated_are_worked_with_and_one_alone_asks_for_the_o
     assert table["laminate"]["thermal_expansion"] == pytest.approx(3e-6) and table["patch"]["thermal_expansion"] == pytest.approx(12e-6)
     got = repair_reader.worked(shown)["answers"][0]
     assert got["value"] != pytest.approx(repair_reader.worked(read(warm(), WARM))["answers"][0]["value"]) and "no thermal expansion" not in got["words"]
+    assert "The strain left by cooling 100 °C from the cure is in it." in got["words"]
     alone = read(warm(both[0]), WARM + " Thermal expansion is 3e-6 /°C for the laminate.")
     assert [words for words in repair_reader.to_settle(alone) if "expansion" in words] == ["Still needed: the patch's thermal expansion along the load."]
 
@@ -312,7 +322,9 @@ def test_the_card_says_what_it_takes_for_the_glues_thickness_the_steps_and_the_d
     raw = flush()
     shown = read(raw, FLUSH)
     flags = {flag["code"]: flag["words"] for flag in shown["fields"]["taper"]["flags"]}
-    assert "2 steps make 1 ledge on each side" in flags["floor_is_a_step"] and "past the cut's edge" in shown["fields"]["cover"]["lines"][0]["text"]
+    assert "2 steps make 1 ledge on each side" in flags["floor_is_a_step"] and flags["floor_is_a_step"].startswith("The deepest step is the floor of the cut") and "past the cut's edge" in shown["fields"]["cover"]["lines"][0]["text"]
+    through = shown["setup"]["said"] | {"values": shown["setup"]["said"]["values"] | {"taper.plies_removed": ["8"], "taper.steps": ["4"]}}
+    assert any(note.words.startswith("The deepest step is the opening") for note in repair_setup.case(through, shown["setup"]["asks"]).notes)
     message = "Bonded patch, 5 plies in steps of 12 mm, over a 50 mm hole. What load can it carry?"
     raw = reading(place=said("on_top", "over a 50 mm hole"), values=[value("taper", "step_length", "12", "mm"), value("patch", "plies", "5", "", "5 plies"), value("damage", "diameter", "50", "mm")],
                   asks=[ask("load_carried", "What load can it carry")])

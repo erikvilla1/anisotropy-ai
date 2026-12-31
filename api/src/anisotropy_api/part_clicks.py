@@ -67,7 +67,8 @@ def _number(value: Any) -> float | None:
 
 
 def _short(value: float, digits: int = 3) -> str:
-    text = f"{value:.{digits}f}".rstrip("0").rstrip(".")
+    text = f"{value:.{digits}f}"
+    text = text.rstrip("0").rstrip(".") if "." in text else text
     return "0" if text in ("-0", "") else text
 
 
@@ -197,11 +198,19 @@ _VERB = r"(?:hold|clamp|fix|pull|push|load|pin|press|support|restrain|grip|stret
 # "the edge" alone means the click; "the edge at x = 0", "the hole in the web", "the edge E2" say which one they mean
 _SAYS_WHICH = (r"(?!\s+(?:at|of|on|nearest|closest|opposite|where|that|which|near|facing|between|from|meeting|next|holding|[ehw]\d|"
                r"with(?!\s+[\d.])|in(?!\s+(?:[-+]?[xyz]\b|tension|compression|place))|along\s+(?:the|[xyz]\s*=)))(?!\s+[a-z]+s?\s+(?:edge|end|side|hole)s?\b)")
+_ORDER = r"(?P<ord>first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th|former|latter)"
+_I_CLICKED = r"(?:(?:(?:that|which)\s+)?(?:I(?:\s+have|['’]ve)?\s+)(?:just\s+)?(?:clicked|picked|selected|tagged|marked|chose)(?:\s+on)?|clicked|picked|selected|tagged)"
+# "the first" alone is a click only where its words end there: "hold the first and pull the second", never "the first ply" or "the first mode"
+_ENDS = r"\s*(?:$|[.,;:!?)]|(?:and|or|with|by|along|while|is|gets|takes|has|then|fixed|clamped|pinned|held|down|up|outward|inward|using|still|too|I)\b)"
 _POINTS = re.compile(
     rf"(?<![\w-])(?:"
     rf"(?P<same>(?:the|this|that)\s+same\s+(?P<n0>{_NOUN})(?P<p0>e?s)?)\b|"
-    rf"(?P<other>the\s+other\s+(?:{_COUNT.replace('count', 'c1')}\s+)?(?P<n1>{_NOUN})(?P<p1>e?s)?)\b|"
-    rf"(?P<nth>the\s+(?P<ord>first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\s+(?:{_CHOSEN}\s+)?(?P<n2>{_NOUN}|click|tag))\b(?!\s+(?:from|of|in|ply|plies)\b)|"
+    rf"(?P<other>the\s+other\s+(?:{_COUNT.replace('count', 'c1')}\s+)?(?P<n1>{_NOUN})(?P<p1>e?s)?|the\s+other(?={_ENDS}))\b|"
+    rf"(?P<nth>(?:the|my)\s+(?:{_ORDER}\s+(?:{_CHOSEN}\s+)?(?P<n2>{_NOUN}|click|tag|pick|selection)|{_ORDER.replace('ord', 'o2')}(?={_ENDS}))"
+    rf"(?!\s+(?:from|of|in|ply|plies)\b)|(?:(?:click|tag|pick)\s+(?:no\.?\s*|number\s+|#\s*)?|#\s?)(?P<o3>[1-9]|one|two|three|four|five)|"
+    rf"the\s+(?P<o5>first|last)\s+(?P<c8>two|three|four|five|[2-5])(?:\s+(?:{_CHOSEN}\s+)?(?P<n10>edge|hole|face|wall|corner|place|end|side|one|click|tag)s|(?={_ENDS}))|"
+    rf"(?:the|my)\s+(?P<n8>{_NOUN})\s+{_I_CLICKED}\s+(?P<o4>first|second|third|fourth|fifth|last))\b(?:\s+{_I_CLICKED}(?!\s+(?:first|second|third|fourth|fifth|last)\b))?|"
+    rf"(?P<picked>(?:the|both|all|my)\s+(?:{_COUNT.replace('count', 'c5')}\s+)?(?P<n9>{_NOUN})(?P<p9>e?s)?\s+{_I_CLICKED})\b|"
     rf"(?P<det>(?:(?:all|both|each)\s+(?:of\s+)?)?(?P<d3>this|that|these|those)\s+(?:{_COUNT}\s+)?(?:{_LONG}\s+)?(?:{_MOD}\s+)*(?P<n3>{_NOUN})(?P<p3>e?s)?)\b|"
     rf"(?P<chosen>(?:the|both|all|my)\s+(?:{_COUNT.replace('count', 'c4')}\s+)?{_CHOSEN}\s+(?:{_MOD}\s+)*(?P<n4>{_NOUN})(?P<p4>e?s)?)\b|"
     rf"(?P<both>both\s+(?:the\s+)?(?P<n5>edge|hole|face|wall|corner|end|side)s)\b{_SAYS_WHICH}|"
@@ -216,7 +225,8 @@ _POINTS = re.compile(
     re.IGNORECASE)
 _NOT_A_PLACE = re.compile(r"\b(?:like|after|before|for|than|does|is|do|doing|did|would|of\s+all|besides)\s+$", re.IGNORECASE)
 _AT = re.compile(r"\b(?:at|on|in|over|to|into|onto)\s+$", re.IGNORECASE)
-_ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
+_ORDINALS = {"first": 1, "1st": 1, "former": 1, "one": 1, "second": 2, "2nd": 2, "latter": 2, "two": 2, "third": 3, "3rd": 3, "three": 3, "fourth": 4, "4th": 4, "four": 4,
+             "fifth": 5, "5th": 5, "five": 5, **{str(n): n for n in range(1, 10)}, "last": 0}  # 0: the last of them
 _PLACE = re.compile(r"\b(?:ends?|edges?|sides?|root|tip|holes?|bores?|walls?|faces?|corners?|surfaces?|skins?|webs?|flanges?|ribs?|spars?|caps?|stringers?|stiffeners?|"
                     r"left|right|top|bottom|upper|lower|front|back|rear|inner|outer|cent(?:re|er)|middle|midspan|everywhere|around|perimeter|"
                     r"all\s+(?:over|round)|[xyz]\s*=|[ewh]\d+)\b", re.IGNORECASE)
@@ -245,20 +255,20 @@ def _kinds(noun: str) -> frozenset[str]:
 def _mentions(sentence: str) -> list[_Mention]:
     out: list[_Mention] = []
     for m in _POINTS.finditer(sentence):
-        form = next(name for name in ("same", "other", "nth", "det", "chosen", "both", "bare", "alone", "that", "here", "it", "none") if m.group(name))
+        form = next(name for name in ("same", "other", "nth", "picked", "det", "chosen", "both", "bare", "alone", "that", "here", "it", "none") if m.group(name))
         if (form in ("alone", "here") or form == "det" and m.group("n3").lower() == "one") and _NOT_A_PLACE.search(sentence[:m.start()]):
             continue
-        n = {"same": "0", "other": "1", "nth": "2", "det": "3", "chosen": "4", "both": "5", "bare": "6"}.get(form)
-        noun = (m.group("n" + n) if n else "").lower()
+        n = {"same": "0", "other": "1", "nth": "2", "det": "3", "chosen": "4", "both": "5", "bare": "6", "picked": "9"}.get(form)
+        noun = ((m.group("n" + n) or "") if n else "").lower() or (m.group("n8") or m.group("n10") or "").lower()
+        nth = next((_ORDINALS[m.group(g).lower()] for g in ("ord", "o2", "o3", "o4", "o5") if m.group(g)), None)
         many = bool(n and n not in "25" and m.group("p" + n)) or form == "both"
-        counted = next((g for g in ("c1", "count", "c4", "c6", "c7") if m.group(g)), None)
+        counted = next((g for g in ("c1", "count", "c4", "c5", "c6", "c7", "c8") if m.group(g)), None)
         count = _COUNTS[m.group(counted).lower()] if counted else 2 if form == "both" or m.group().lower().startswith("both") else None
         plural = many or counted is not None or (form == "det" and m.group("d3").lower() in ("these", "those")) or m.group().lower() in ("these", "those", "them") \
             or (form == "alone" and m.group().lower() != "this")
         long = float(m.group("long")) * _LENGTHS[m.group("unit").lower()] if form == "det" and m.group("long") else None
         out.append(_Mention(m.start(), m.end(), m.group(), _kinds(noun) if noun else ANY, count if plural else (None if form == "none" else 1), form,
-                            _ORDINALS[m.group("ord").lower()] if form == "nth" else None, long,
-                            form in ("det", "chosen") and not _WHOLE.fullmatch(noun)))
+                            nth, long, form in ("det", "chosen", "picked") and not _WHOLE.fullmatch(noun)))
     return out
 
 
@@ -269,6 +279,112 @@ def _listed(words: list[str]) -> str:
 def _which(mention: _Mention, clicks: list[Click]) -> str:
     return (f"You clicked {_listed([c.about for c in clicks])}. Which do you mean by “{mention.text}”? Click only the "
             f"place{'s' if mention.count != 1 else ''} you mean {CLICK_AGAIN}")
+
+
+_AXIS_AT = re.compile(r"(?<![\w.])([xyz])\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|cm|m|in|inch(?:es)?)?(?![\w.])", re.IGNORECASE)
+_ID = re.compile(r"(?<![\w-])([EHW]\d+)(?![\w-])", re.IGNORECASE)
+_SIDE = r"(?P<side>left|right|top|bottom|upper|lower)(?:[\s-]?(?:most|hand))?"
+_SIDE_OF = re.compile(rf"(?<!\w)(?:(?:the|at|this|that|both|all|each|short|long)\s+)?{_SIDE}\s+(?:(?:short|long|outer|free|straight|curved)\s+)*(?:edge|end|side|hole|bore|corner|face|one|surface)s?\b|"
+                      rf"(?<!\w)on\s+the\s+{_SIDE.replace('side', 'side2')}\b", re.IGNORECASE)
+_PART_NOUNS = re.compile(r"\b(web|flange|skin|cap|leg|rib|spar|stringer|stiffener)s?\b", re.IGNORECASE)
+# what stands right after a pointing word and says again which place it is: "this edge at x = 0", "this edge (E2)", "this edge, the left one"
+_AGAIN = re.compile(rf"\s*(?:\(\s*|,\s*(?=(?:at\s+)?[xyz]\s*=\s*[-+\d.]+\s*(?:mm|cm|m|in)?\s*(?:$|[.,;)]|(?:and|with|by|along)\b))|,\s*(?=the\s+(?:left|right|top|bottom|upper|lower)\s+(?:edge|end|side|hole|corner|one)\s*(?:$|[.,;)]|(?:and|with|by|along)\b)))?"
+                    rf"(?:which\s+is\s+|that\s+is\s+|i\.e\.,?\s+)?(?:at\s+|on\s+|of\s+|in\s+|along\s+)?(?:the\s+)?"
+                    rf"(?:(?:edge|end|side|line)\s+(?:at\s+)?)?(?:{_AXIS_AT.pattern}|{_ID.pattern}|{_SIDE}\b(?:\s+(?:edge|end|side|hole|corner|one)\b)?|{_PART_NOUNS.pattern})", re.IGNORECASE)
+
+# and right before one: "the left end, this edge", "clamp the end at x = 0 here", "at x = 0 clamp this edge"
+_SAID = rf"(?:(?:the\s+)?(?:(?:edge|end|side|hole|line)\s+)?(?:at\s+)?{_AXIS_AT.pattern}|{_SIDE_OF.pattern}|{_ID.pattern})"
+_JUST_BEFORE = re.compile(rf"(?P<said>{_SAID})\s*[,(]\s*$|(?<!\w)(?:at|on)\s+(?P<lead>{re.sub(r'[(][?]P<(side|side2)>', '(?:', _SAID)})\s*,?\s+{_VERB}\s+(?:on\s+)?$", re.IGNORECASE)
+_RIGHT_BEFORE_HERE = re.compile(rf"(?P<said>{_SAID})\s+$", re.IGNORECASE)
+
+
+def _middle(part_map: dict[str, Any], wall: str, own: str) -> tuple[tuple[float, float, float], float] | None:
+    """The middle of an edge or a hole and how far from it a coordinate still says that place: a hole's half width, and for an edge
+    nothing: an edge is where its middle is, as the planner's own ends are ("the end at x = 0"), so an edge that only starts at x = 0 is not at it."""
+    entry = next((w for w in _dicts(part_map.get("walls")) if w.get("id") == wall), {})
+    here = next((e for e in _dicts(entry.get("edges")) + _dicts(entry.get("holes")) if e.get("id") == own), None)
+    centre = _vec(here.get("centre_mm")) if here else None
+    return None if centre is None else (centre, (_hole_size(here) or 0.0) / 2 if own.startswith("H") else 0.0)
+
+
+def _wall_words(part_map: dict[str, Any], wall: str) -> str:
+    """The names the file gives a wall, its own and its bodies', for telling "the web" from "the flange"."""
+    own = next((str(w.get("name") or "") for w in _dicts(part_map.get("walls")) if w.get("id") == wall), "")
+    return " ".join([own, *(str(b.get("name") or "") for b in _dicts(part_map.get("bodies")) if isinstance(b.get("walls"), list) and wall in b["walls"])]).lower()
+
+
+def _not_there(words: str, on: list[tuple[str, str]], part_map: dict[str, Any], side: bool = True) -> str | None:
+    """The words of a phrase that name another place than all of `on` (each a wall and its edge or hole, "" for the wall itself), by what the
+    map settles: a coordinate none of them is at, an id none of them has, a side of the part they are all on the other half of, a name
+    of the file another wall has. None when they agree, and where the map cannot say."""
+    at = [s for wall, own in on if own and (s := _middle(part_map, wall, own)) is not None]
+    for m in _AXIS_AT.finditer(words):
+        k, value = "xyz".index(m.group(1).lower()), float(m.group(2)) * _LENGTHS[(m.group(3) or "mm").lower()]
+        # as near as the number is written: "x = 200" is an edge at 199.6, "x = 199.60" is not one at 199.4
+        near = 0.5 * 10.0 ** -len(m.group(2).partition(".")[2]) * _LENGTHS[(m.group(3) or "mm").lower()] + SAME_MM
+        if at and not any(abs(centre[k] - value) <= reach + near for centre, reach in at):
+            return m.group().strip()
+    held = {i.upper() for wall, own in on for i in (wall, own) if i}
+    middles = [_vec(p["centre_mm"]) for p in places(part_map) if (p["wall"], p["id"] or "") in on]
+    for p in places(part_map):  # the same seam under its other wall's number is the same place
+        if p["id"] and any(own and math.dist(p["centre_mm"], c) <= SAME_MM for (_, own), c in zip(on, middles, strict=False)):
+            held |= {p["wall"].upper(), p["id"].upper()}
+    for m in _ID.finditer(words):
+        if (own := m.group(1).upper()) not in held and (own.startswith("W") or any(i for _, i in on)):
+            return m.group().strip()
+    every = [p for p in places(part_map)]
+    low, high = ([f(p["centre_mm"][k] for p in every) for k in range(3)] if every else [0.0] * 3 for f in (min, max))
+    for m in _SIDE_OF.finditer(words) if side else ():
+        said = (m.group("side") or m.group("side2")).lower()
+        axes = [k for k in ((0,) if said in ("left", "right") else (1, 2)) if high[k] - low[k] > 1.0]
+        up = said in ("right", "top", "upper")
+        half = [[(c[k] - (low[k] + high[k]) / 2) / (high[k] - low[k]) for k in axes] for c in middles]
+        if axes and half and all(all((v < -0.05) if up else (v > 0.05) for v in row) for row in half):
+            return m.group().strip()
+    for m in _PART_NOUNS.finditer(words):
+        noun = m.group(1).lower()
+        walls = {wall for wall, _ in on} | {p["wall"] for p in places(part_map) if p["id"] and p["wall"].upper() in held}
+        names = [_wall_words(part_map, wall) for wall in walls]
+        if all(names) and not any(noun in name for name in names) and any(noun in _wall_words(part_map, w.get("id")) for w in _dicts(part_map.get("walls"))):
+            return m.group().strip()
+    return None
+
+
+def _shape_against(m: "_Mention", part_map: dict[str, Any]) -> bool:
+    """Whether "this short edge" or "this small hole" was clicked on the longest edge of its wall, or the largest hole of the part, and the
+    like: the words can only be of another place."""
+    for click in m.clicks:
+        if click.kind not in ("edge", "hole"):
+            continue
+        alike = [p["size"] for p in places(part_map) if p["is"] == click.kind and (click.kind == "hole" or p["wall"] == click.wall)]
+        if not alike or max(alike) - min(alike) <= 0.05 * max(alike):
+            continue
+        small, big = (r"\b(?:short|small)\b", r"\b(?:long|large|big)\b")
+        text = re.sub(r"[\d.]+\s*-?\s*\w+\s+long", "", m.text)
+        if re.search(small, text, re.IGNORECASE) and click.size >= 0.99 * max(alike) or re.search(big, text, re.IGNORECASE) and click.size <= 1.01 * min(alike):
+            return True
+    return False
+
+
+def _against(sentence: str, m: "_Mention", part_map: dict[str, Any]) -> str | None:
+    """The question asked when the words beside a pointing word say another place than the click it means: "this edge at x = 0" with the
+    edge at x = 200 clicked. Written out as the place, those words would be lost, and the plan would follow one of the two in silence."""
+    after = _AGAIN.match(sentence, m.end)
+    words = sentence[m.start:after.end() if after else m.end]
+    if after and not any(after.groups()):
+        words = m.text
+    lead = sentence[:m.start]
+    before = _JUST_BEFORE.search(lead) or (_RIGHT_BEFORE_HERE.search(lead) if m.form == "here" else None)
+    if before:
+        words = sentence[before.start():m.start] + words
+    on = [(c.wall, c.id or "") for c in m.clicks if c.kind != "corner"]
+    spots = [c for c in m.clicks if c.kind == "wall" and c.point is not None and (m.form == "here" or re.search(r"(?:point|spot|place|location|position)$", m.text, re.I))]
+    off = any(abs(c.point["xyz".index(a.group(1).lower())] - float(a.group(2)) * _LENGTHS[(a.group(3) or "mm").lower()]) > max(1.0, 0.05 * math.sqrt(c.size))
+              for c in spots for a in _AXIS_AT.finditer(words))  # a spot written by its numbers, as near as a hand clicks one
+    if not on or not (off or _not_there(words, on, part_map) or _shape_against(m, part_map)):
+        return None
+    return (f"You wrote “{words.strip().replace('(', '').rstrip(',')}”, and you clicked {_listed([c.about for c in m.clicks])}. These are not the same place. "
+            f"Click the place you mean {CLICK_AGAIN}")
 
 
 def _bound(sentence: str, clicks: list[Click], named: list[Click]) -> tuple[list[_Mention], str | None]:
@@ -289,9 +405,16 @@ def _bound(sentence: str, clicks: list[Click], named: list[Click]) -> tuple[list
             continue  # "the other end" of the part, named by its words
         if m.form == "nth":
             pool = clicks if m.kinds == ANY else of_kind
-            if len(clicks) < 2 or m.nth > len(pool):
+            if m.nth > len(pool) and m.nth <= len(clicks) and clicks[m.nth - 1].kind in m.kinds:
+                pool = clicks  # "the first hole and the second edge" of a hole and an edge: counted over both
+            if len(clicks) < 2 or m.nth > len(pool) or not pool:
                 continue
-            m.clicks = [pool[m.nth - 1]]
+            if m.count is not None and m.count > 1:  # "the first two", "the last two edges"
+                if m.count > len(pool):
+                    continue
+                m.clicks = pool[:m.count] if m.nth else pool[-m.count:]
+            else:
+                m.clicks = [pool[m.nth - 1]]
             took += [c for c in m.clicks if c not in took]
             kept.append(m)
             continue
@@ -363,11 +486,13 @@ def _written(sentence: str, m: _Mention) -> tuple[int, str]:
     return start, words
 
 
-def settled(sentence: str, clicks: list[Click], named: list[Click] | None = None) -> tuple[str, str | None]:
+def settled(sentence: str, clicks: list[Click], named: list[Click] | None = None, part_map: dict[str, Any] | None = None) -> tuple[str, str | None]:
     """The sentence with every word that points at a click written out as the place it means, or the question asked back. A sentence that
     points at nothing is as it was: a step whose words name no place is then held to the clicks (`reasons`). `named`: the clicks the words
-    before this sentence took."""
+    before this sentence took. With the map, words beside a pointing word that name another place than its click are asked about too."""
     mentions, question = _bound(sentence, clicks, named or [])
+    if question is None and part_map is not None:
+        question = next((q for m in mentions if m.form not in ("other", "none", "it") and (q := _against(sentence, m, part_map)) is not None), None)
     if question is not None:
         return sentence, question
     out, end = "", 0
@@ -407,7 +532,7 @@ def read(picks: list[dict[str, Any]] | None, part_map: dict[str, Any] | None, se
         key = found([pick], part_map)[0].key
         again |= {key} & seen
         seen.add(key)
-    settled_words, question = settled(said, clicks, [c for c in clicks if c.key in named - again])
+    settled_words, question = settled(said, clicks, [c for c in clicks if c.key in named - again], part_map)
     if question is not None and not clicks and sum(len(_dicts(w.get("holes"))) for w in _dicts(part_map.get("walls"))) == 1 and "hole" in question:
         question = None  # the part has one hole: "this hole" is it
     return Read(sentence, clicks, question=question) if question is not None else Read(before + settled_words, clicks, said=settled_words)
@@ -563,6 +688,61 @@ class Placed:
     measured: frozenset[tuple[str, str]] = frozenset()  # the edges a damage's distances are measured from
 
 
+def _uses(step: Placed, click: Click, seam) -> bool:
+    """Whether a step of a plan goes on a clicked place, or at a point of it."""
+    if click.kind in ("edge", "hole") and seam(click) in step.edges | step.measured:
+        return True
+    if click.kind == "wall":
+        if step.point is not None and click.point is not None and step.tool in POINT_TOOLS:  # a face says where on it too, as far as a hand clicks
+            return click.wall in step.walls and math.dist(step.point, click.point) <= 0.25 * math.sqrt(max(click.size, 0.0))
+        return click.wall in step.walls or any(wall == click.wall for wall, _ in step.edges)
+    reach = click.size / 2 if click.kind in ("edge", "hole") else 0.0
+    return step.point is not None and math.dist(step.point, click.centre) <= reach + 0.1
+
+
+def _takes(step: Placed, click: Click) -> bool:
+    """Whether a step of this kind could have been meant for the place clicked: a layup is of faces, so an edge clicked is not its."""
+    return click.kind == "wall" or step.tool not in ("layup", "add_plies", "change_material")
+
+
+def disagrees(steps: list[Placed], sentence: str, clicks: list[Click], part_map: dict[str, Any], canonical: dict[tuple[str, str], tuple[str, str]]) -> str | None:
+    """The question asked when the words and the clicks of a message name different places. A click the words point at is written out in the
+    sentence and is held by `reasons`; one they do not point at was still made for the message, so a step has to go on it, and no step whose
+    own words name another place may. Neither the words nor the click is taken for the other: the engineer says which."""
+    def seam(click: Click) -> tuple[str, str]:
+        return canonical.get(click.key, click.key)
+    told = {c.key for c, _ in _in(sentence, clicks)}
+    loose = [c for c in clicks if c.key not in told]
+    if not loose or not steps:
+        return None
+    walls = {w.get("id") for w in _dicts(part_map.get("walls"))}
+    for click in loose:
+        could = [s for s in steps if _takes(s, click)]
+        # a layup of every wall of the part says nothing of the one clicked while another step could be for it
+        own = [s for s in could if not (len(walls) > 1 and s.walls >= walls)] or could
+        if own and not any(_uses(s, click, seam) for s in own):
+            return _disagree([click], own)
+    for step in steps:
+        own = _clause(step.quote, step.tool, clicks)
+        mine = [c for c in loose if _uses(step, c, seam)]
+        if not mine or _in(own, clicks) or step.tool not in EDGE_TOOLS + ("unload", "pressure"):
+            continue
+        on = sorted(step.edges) or [(wall, "") for wall in sorted(step.walls)]
+        if _not_there(own if step.tool != "moment" else _AXIS_AT.sub(" ", own), on, part_map) is not None:
+            return _disagree(mine, [step])
+    return None
+
+
+def _disagree(clicks: list[Click], steps: list[Placed]) -> str:
+    said = _listed(list(dict.fromkeys(f"“{' '.join(s.quote.split())}”" for s in steps))[:3])
+    return (f"You clicked {_listed([c.about for c in clicks])}, and your words, {said}, name another place, so nothing was changed. "
+            f"Click the place you mean {CLICK_AGAIN}")
+
+
+# a message that ends on the place alone, the answer to "click the place you mean": what stands before the place
+_ANSWERED = re.compile(r"[.!?]\s+(?:(?:yes|no|sorry|ok|i\s+mean|i\s+meant|it\s+is|it['’]s|use|on|at)\b[,:]?\s*)*§$", re.IGNORECASE)
+
+
 def reasons(steps: list[Placed], sentence: str, clicks: list[Click], part_map: dict[str, Any], canonical: dict[tuple[str, str], tuple[str, str]],
             others: list[str] = (), since: int = 0, tools: tuple[str, ...] | None = None) -> list[tuple[int | None, str]]:
     """Why a plan is not on the places clicked, each with its step; none when it is. `others` are the quotes of the steps that go nowhere
@@ -613,6 +793,8 @@ def reasons(steps: list[Placed], sentence: str, clicks: list[Click], part_map: d
             continue
         if tools is not None and not set(tools) & set(WALL_TOOLS if click.kind == "wall" else EDGE_TOOLS if click.kind in ("edge", "hole") else POINT_TOOLS):
             continue  # a stage whose agents have no tool for such a place: another stage's words
+        if _ANSWERED.search(sentence[:max(sentence.lower().rfind(click.words.lower()), 0)] + "§") and any(_uses(s, click, seam) for s in steps):
+            continue  # "clamp the left end. edge E1 of W1": the click answered which place the words before it mean
         read = [q for q in others if _in(q, [click])]
         if read and click.kind == "wall":
             continue  # a result asked of one wall is answered by its number

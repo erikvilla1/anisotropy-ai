@@ -302,3 +302,107 @@ def test_a_point_clicked_on_a_face_is_not_taken_on_another_face_of_the_same_plan
     for wall, kept in (("W1", True), ("W2", False)):
         on = pc.Placed(1, "point_force", said.sentence, walls=frozenset({wall}), point=at)
         assert (not pc.reasons([on], said.sentence, [named], m, {})) == kept
+
+
+# ------------------------------------------------------------------------------- the words and the click against each other
+
+E4 = pick(PLATE, "W1", "E4")  # the end at x = 200; E1 is the end at x = 0
+
+
+@pytest.mark.parametrize("sentence, picks, becomes", [
+    ("Hold the first and pull the second with 2 kN", [E1, E4], "Hold edge E1 of W1 and pull edge E4 of W1 with 2 kN"),
+    ("Pull the second with 2 kN and hold the first", [E1, E4], "Pull edge E4 of W1 with 2 kN and hold edge E1 of W1"),
+    ("Fix the first edge I clicked, then pull the last edge I clicked with 2 kN", [E1, E4], "Fix edge E1 of W1, then pull edge E4 of W1 with 2 kN"),
+    ("Clamp the edge I clicked first and pull the one I clicked last with 2 kN", [E1, E4], "Clamp edge E1 of W1 and pull edge E4 of W1 with 2 kN"),
+    ("My first click is clamped, my second click is pulled with 2 kN", [E1, E4], "edge E1 of W1 is clamped, edge E4 of W1 is pulled with 2 kN"),
+    ("Hold click 2 and pull #1 with 1 kN", [E1, E4], "Hold edge E4 of W1 and pull edge E1 of W1 with 1 kN"),
+    ("Hold the former and pull the latter with 2 kN", [E1, E4], "Hold edge E1 of W1 and pull edge E4 of W1 with 2 kN"),
+    ("Hold the first, pull the other with 2 kN", [E1, E4], "Hold edge E1 of W1, pull edge E4 of W1 with 2 kN"),
+    ("Clamp the first two and pull the last with 2 kN", [E1, E3, E4], "Clamp edge E1 of W1 and edge E3 of W1 and pull edge E4 of W1 with 2 kN"),
+    ("Clamp the first hole and pull the second edge with 1 kN", [H1, E4], "Clamp hole H1 of W1 and pull edge E4 of W1 with 1 kN"),
+    ("The first ply fails first. Clamp this edge", [E1], "The first ply fails first. Clamp edge E1 of W1"),
+    ("What is the first mode when I clamp this edge?", [E1], "What is the first mode when I clamp edge E1 of W1?"),
+])
+def test_clicks_named_by_the_order_they_were_made_in(sentence, picks, becomes):
+    said = read(sentence, *picks)
+    assert (said.question, said.sentence) == (None, becomes)
+
+
+@pytest.mark.parametrize("sentence, wrong, right", [
+    ("Hold this edge at x = 0", E4, E1), ("Pull this edge, at x = 200 mm, with 2 kN", E1, E4), ("Hold this left edge", E4, E1), ("Hold this top edge", E2, E3),
+    ("Hold this edge on the left", E4, E1), ("Hold this edge, the left one, and solve", E4, E1), ("Hold this short edge", E3, E1), ("Hold this long edge", E1, E2),
+    ("Hold this edge (E2)", E4, E2), ("Clamp the left end, this edge", E4, E1), ("At x = 0 clamp this edge", E4, E1), ("Clamp the left end here", E4, E1),
+    ("Clamp this small hole", H2, H1), ("Put 50 N here, at x = 120 mm", {**FACE, "at_mm": [20, 40, 3]}, FACE),
+])
+def test_words_beside_the_click_that_say_another_place_are_asked_about(sentence, wrong, right):
+    said = read(sentence, wrong)
+    assert said.question and "These are not the same place" in said.question and said.question.endswith(pc.CLICK_AGAIN)
+    assert read(sentence, right).question is None
+
+
+@pytest.mark.parametrize("sentence", ["Pull this edge to the left with 2 kN", "Pull this edge along x with 2 kN", "Hold this edge and the left end", "Hold this edge, at x = 0 pull with 2 kN"])
+def test_a_way_or_a_second_place_beside_the_click_is_no_disagreement(sentence):
+    assert read(sentence, E4).question is None
+
+
+def test_a_name_of_the_file_beside_the_click_is_held_to_it():
+    m = part_map(PANEL)
+    webs = [w["id"] for w in m["walls"] if "web" in pc._wall_words(m, w["id"])]
+    others = [w["id"] for w in m["walls"] if pc._wall_words(m, w["id"]).strip() and w["id"] not in webs]
+    if not webs:  # the part's walls carry no such name: give them one
+        m = copy.deepcopy(m)
+        m["bodies"] = [{**b, "name": name} for b, name in zip(m["bodies"], ["web", "flange", "skin", "cap", "leg"], strict=False)]
+        webs, others = ([w for b in m["bodies"] if ("web" in b["name"]) == is_web for w in b["walls"]] for is_web in (True, False))
+    face = {p["wall"]: {**p, "at_mm": None} for p in pc.places(m) if p["is"] == "wall"}
+    assert pc.read([face[others[0]]], m, "Push on this web with 5 kPa").question
+    assert pc.read([face[webs[0]]], m, "Push on this web with 5 kPa").question is None
+
+
+def _hold(quote: str, *edges: str) -> dict:
+    return step("hold", quote, edges=list(edges), holds="clamped")
+
+
+@pytest.mark.parametrize("sentence, click, steps", [
+    # the plan follows the words
+    ("Clamp the left end", E4, [_hold("Clamp the left end", "end-x-low")]),
+    ("Clamp the end at x = 0 mm", E3, [_hold("Clamp the end at x = 0 mm", "end-x-low")]),
+    ("Clamp E1", E4, [_hold("Clamp E1", "end-x-low")]),
+    ("Clamp the small hole", H2, [_hold("Clamp the small hole", "hole-W1-H1")]),
+    # the plan follows the click
+    ("Clamp the left end", E4, [_hold("Clamp the left end", "end-x-high")]),
+    ("Clamp the end at x = 0 mm", E3, [_hold("Clamp the end at x = 0 mm", "end-y-high")]),
+    ("Clamp E1", E4, [_hold("Clamp E1", "end-x-high")]),
+])
+def test_words_and_a_click_that_name_different_places_are_asked_at_once_whichever_the_plan_follows(sentence, click, steps):
+    out, _ = judged(sentence, [click], *steps)
+    assert out.reasons and out.ask_now, "not sent back to the model: a second plan would follow one of the two in silence"
+    assert out.asking.startswith("You clicked ") and "name another place" in out.asking and out.asking.endswith(pc.CLICK_AGAIN)
+
+
+@pytest.mark.parametrize("sentence, click, steps", [
+    ("Clamp the left end", E1, [_hold("Clamp the left end", "end-x-low")]),
+    ("Clamp all four edges", E4, [_hold("Clamp all four edges", "end-x-low", "end-x-high", "end-y-low", "end-y-high")]),
+    ("Clamp the left end", W1, [_hold("Clamp the left end", "end-x-low")]),
+    # the answer to the question: the place alone, after the words it settles
+    ("Clamp the left end. This one", E4, [_hold("Clamp the left end", "end-x-high")]),
+    ("Clamp the left end. I mean this edge", E1, [_hold("Clamp the left end", "end-x-low")]),
+])
+def test_words_and_a_click_that_agree_or_were_answered_are_planned(sentence, click, steps):
+    out, _ = judged(sentence, [click], *steps)
+    assert not out.reasons, out.reasons
+
+
+def test_an_answer_still_holds_the_plan_to_the_click():
+    out, _ = judged("Clamp the left end. This one", [E4], _hold("Clamp the left end", "end-x-low"))
+    assert out.reasons
+
+
+def test_words_shown_to_the_engineer_hold_no_id_of_the_planner():
+    offer = pp.read_offer(part_map(PLATE), empty())
+    said = pp.in_words("Is the load on end-x-low, on `end-x-high` or at the hole-W1-H1?", offer)
+    assert said.startswith("Is the load on the end at x = 0 mm, on the end at x = 200 mm or at the bore of hole H1 of W1") and "end-x" not in said
+    assert pp.in_words("A mid-end-load is fine", offer) == "A mid-end-load is fine"
+
+
+def test_a_face_is_told_with_its_whole_area():
+    assert "15720 mm²" in pc.found([W1], part_map(PLATE))[0].about

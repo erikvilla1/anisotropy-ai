@@ -114,9 +114,9 @@ from .records import delete_project, fetch_projectless_request, questions_answer
 from . import planner, planner_kinds, ply_strengths, run_rows, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, bolted_planner, draft, joint_planner, orchestrator, part_clicks, part_damage_plan, part_planner, part_start, part_tools, repair_shape_tools, scarf_confirm, scarf_planner, size_study, specialists, tool_list
-from . import reading_setup, statement_reader
-from .records import fetch_reading
-from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
+from . import reading_core, reading_setup, repair_card, repair_reader, statement_reader
+from .records import fetch_reading, fetch_repair_reading
+from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest, RepairReadingConfirmed
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -7122,6 +7122,93 @@ def confirm_a_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Acto
     return _deliver(request, response, actor, picked, compute, endpoint=READINGS + "/{reading_id}/confirm")
 
 
+REPAIR_READINGS = "/v1/workspace/repair-readings"
+
+
+def _repair_readings(request: Request) -> bool:
+    return bool(getattr(getattr(request.app.state, "settings", None), "repair_readings", False))
+
+
+def _repair_reading_output(row, requests_left: int | None = None) -> ReadingOutput:
+    change = row.steps[0]["change"] if row.steps else None
+    return ReadingOutput(id=str(row.id), state=row.state, statement=row.ask, reason=row.reason, writer=row.writer, model=row.model,
+                         card=None if change is None else repair_card.card(change["reading"], change.get("choices")), requests_left=requests_left)
+
+
+def _own_repair_reading(request: Request, actor: str, reading_id: uuid.UUID):
+    engine = _records_engine(request)
+    try:
+        row = fetch_repair_reading(engine, reading_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if row is None or not owns_plan(row, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No repair reading {reading_id} of yours")
+    return engine, row
+
+
+@app.post(REPAIR_READINGS, response_model=ReadingOutput)
+def read_a_repair(problem: ReadingRequest, actor: Actor, request: Request, response: Response) -> ReadingOutput:
+    """A whole repair written in one message read into fields (ADR-0254), each with the words it was read from, for the engineer to confirm
+    before anything is worked: one call to the model, one more when code refuses what it gave. `refused` when it is about no bonded repair;
+    `unavailable` with no model; `capped` past the day's planned requests. 404 while the deployment's switch is off. Kept as a draft of one step."""
+    if not _repair_readings(request):
+        raise HTTPException(status_code=404, detail="Repair messages are not read into a card here")
+    engine = _records_engine(request)
+    calls: list[ModelCall] = []
+    words = reading_core.with_added(problem.statement, problem.added)
+
+    def compute() -> ReadingOutput:
+        row, left = _make_and_keep(request, actor, engine, words, kind="draft", project_id=None, base=repair_reader.digest(),
+                                   make=lambda assistant: repair_reader.make_reading(assistant, words, calls), calls=calls,
+                                   specialist=statement_reader.WORDS)
+        return _repair_reading_output(row, left)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
+                    calls=calls, endpoint=REPAIR_READINGS)
+
+
+@app.post(REPAIR_READINGS + "/{reading_id}/choices", response_model=ReadingOutput)
+def choose_in_a_repair_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Actor, request: Request) -> ReadingOutput:
+    """The engineer's picks among a repair reading's own choices, taken by code: no model is asked. 409 once it is confirmed."""
+    engine, row = _own_repair_reading(request, actor, reading_id)
+    if row.state != "proposed":
+        raise HTTPException(status_code=409, detail="This reading was confirmed already.")
+    change = dict(row.steps[0]["change"])
+    choices = {**change.get("choices", {}), **picked.choices}
+    reading, _ = repair_reader.judge(change["raw"], row.ask, choices, last=True)
+    try:
+        kept = update_plan(engine, row.id, steps=[{**row.steps[0], "change": {**change, "reading": reading, "choices": choices}}],
+                           updated_at=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return _repair_reading_output(kept)
+
+
+@app.post(REPAIR_READINGS + "/{reading_id}/confirm", response_model=RepairReadingConfirmed)
+def confirm_a_repair_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Actor, request: Request, response: Response) -> RepairReadingConfirmed:
+    """A repair reading the engineer confirms: worked by code, with the table its page opens on and every question answered in the order asked.
+    422 with the reasons while something is open or it cannot be worked. Confirmed twice, it answers the same. No model is asked."""
+    engine, row = _own_repair_reading(request, actor, reading_id)
+    change = row.steps[0]["change"]
+
+    def compute() -> RepairReadingConfirmed:
+        if change.get("confirmed"):
+            return RepairReadingConfirmed(**change["confirmed"])
+        shown = repair_card.card(change["reading"])
+        if not shown["ready"]:
+            raise HTTPException(status_code=422, detail=" ".join([need["words"] for need in shown["needs"]] + shown["cannot"]))
+        confirmed = repair_card.confirmed(change["reading"])
+        now = dt.datetime.now(dt.timezone.utc)
+        try:
+            update_plan(engine, row.id, state="approved", approved_at=now, updated_at=now,
+                        steps=[{**row.steps[0], "state": "done", "change": {**change, "confirmed": confirmed}}])
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return RepairReadingConfirmed(**confirmed)
+
+    return _deliver(request, response, actor, picked, compute, endpoint=REPAIR_READINGS + "/{reading_id}/confirm")
+
+
 # ----------------------------------------------------------------------------- a part's result held against a target (ADR-0221)
 
 PART_VERIFICATIONS = "/v1/part-verifications"
@@ -7965,7 +8052,8 @@ def workspace_assistant(request: Request, response: Response) -> AssistantInfo:
                          checked=None if model is None else all(name in CHECKED_MODELS for name in asked), stages=stages,
                          plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
                          start_on_model=stages and bool(getattr(settings, "start_on_model", False)),
-                         readings=proposes and getattr(request.app.state, "records", None) is not None)
+                         readings=proposes and getattr(request.app.state, "records", None) is not None,
+                         repair_readings=proposes and _repair_readings(request) and getattr(request.app.state, "records", None) is not None)
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)
