@@ -1,0 +1,3 @@
+Fixed: a repair whose laminate, patch or cover plies get another material no longer keeps the strengths, fracture energies or shear law of the one before, nor the values between the patch's plies; what was taken out is said with its numbers, and no load to failure is worked until the new values are stated (ADR-0136 amendment 19).
+Fixed: a solved slice of a repair says which plies it did not check when only some materials state strengths (ADR-0136 amendment 19).
+Fixed: a repair is no longer said to have its bond let go before its plies while some plies were not held to a strength (ADR-0136 amendment 19).

@@ -5,7 +5,7 @@
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
 import type { LoadStands } from "./load-stands";
-import type { KeptValue } from "./old-values";
+import type { GoneValue, KeptValue } from "./old-values";
 import type { Uncounted } from "./safety-factor";
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
 import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartDesignJob, type PartMap, type PartSolve, type Plan,
@@ -117,6 +117,8 @@ export type KindFlow = {
   left: string | null;
   /** the strengths of an earlier material that the joint or the repair it left still holds (`keptAfter`) */
   kept?: KeptValue[];
+  /** a repair: what its changes took out as given for a material a ply no longer has (`goneAfter`) */
+  gone?: GoneValue[];
   /** a bonded joint: what the load of the joint it left was worked out from, in this message or an earlier one, in words (`fromMessage`); and what that of `before` stood on */
   from?: string[];
   stoodOn?: LoadStands | null;

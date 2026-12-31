@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { repairReferences, reportRepairPlanStep } from "@/lib/studio-api";
 import { answersGiven, kindReports, kindViews, readyToAnswer, refusalLines, repairPlanAnswer, repairRuns, saidOnce, waitingWords, withSection, type KindFlow,
   type RepairRuns } from "@/lib/plan-kinds";
-import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
+import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, pliesNotChecked, pliesProgress, pliesWords, sliceWords, type RepairPliesJob } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { planCount } from "@/lib/plan-steps";
 import { statedFactors, type FactorSaid } from "@/lib/repair-safety";
@@ -278,6 +278,7 @@ function RepairPlanRuns({ runs, plies, factor, left }: { runs: RepairRuns; plies
             <p className={check.holds === false ? "plan-run-check plan-run-check-no" : "plan-run-check"} data-testid="plan-run-check"
               data-holds={check.close ? "close" : check.holds === null ? "unchecked" : String(check.holds)}>{check.words.join(" ")}</p>
           ) : <p data-testid="plan-run-solve-headline">{solve.headline}.</p>}
+          {pliesNotChecked(solve.report) ? <p data-testid="plan-run-not-checked">{pliesNotChecked(solve.report)}</p> : null}
           <details className="chat-details"><summary>Details</summary>
             {check ? <p data-testid="plan-run-solve-headline">{solve.headline}.</p> : null}
             <p>{slice.shear}</p>
