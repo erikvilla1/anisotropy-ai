@@ -23,9 +23,9 @@ def flat(length=200.0, width=50.0, holes=(), meets=()):
     return {"walls": [wall], "bodies": [{"box_mm": [[0.0, 0.0, 0.0], [length, width, 0.0]]}]}
 
 
-def mesh(movement=1.0, ratio=4.0, even=True, untrusted=None, away=5.0, farther=5.0):
+def mesh(movement=1.0, ratio=4.0, even=True, untrusted=None, away=5.0, farther=5.0, at_holes=None):
     return {"movement_mm": movement, "strength_ratio": ratio, "even": even, "mode": "fibre tension", "untrusted": untrusted, "away_ratio": away,
-            "farther_ratio": farther, "away_mode": "in-plane shear"}
+            "farther_ratio": farther, "away_mode": "in-plane shear", "at_holes_ratio": at_holes}
 
 
 def test_a_run_is_written_down_from_its_seed_and_number_alone():
@@ -99,6 +99,13 @@ def test_the_ratio_away_from_every_peak_is_kept_only_where_neither_the_mesh_nor_
                          ((mesh(), mesh(farther=None)), "no ply is read"), ((mesh(away=5.0, farther=5.0), mesh(away=4.8, farther=4.8)), "between the two meshes")):
         none = m.strength(*meshes, False)
         assert none["strength_away_ratio"] is None and none["failure_mode"] is None and said in none["strength_away_why"]
+
+
+def test_a_ratio_away_from_the_peaks_of_a_part_with_holes_is_kept_only_where_the_study_of_its_holes_followed_it():
+    assert m.strength(mesh(), mesh(at_holes=5.0), False)["strength_away_ratio"] == 5.0
+    assert m.strength(mesh(), mesh(at_holes=7.0), False)["strength_away_ratio"] == 5.0  # lower than any at the holes
+    none = m.strength(mesh(), mesh(at_holes=4.0), False)
+    assert none["strength_away_ratio"] is None and "followed a lower ratio" in none["strength_away_why"]
 
 
 def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes_agree():

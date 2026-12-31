@@ -16,7 +16,9 @@ What a record may say:
 - `strength_away_ratio` is the lowest ratio away from all of those (`read_away`), and never the part's strength. It is kept where it does
   not change with how far away is (`AWAY`, `FARTHER`), the two meshes agree within `SETTLED`, and no check of the finer answer leaves a
   wall's ratio untrusted (`untrusted`); else `strength_away_why` says why. The finer answer of a part with holes is the end of the
-  solver's own study of the rings round them (`part_hole_study.settle`): one read too early reads the strength high.
+  solver's own study of the rings round them (`part_hole_study.settle`): one read too early reads the strength high. That study follows
+  one value, the lowest of the walls with holes (`at_holes_ratio`), so a ratio away from the peaks that lies above it is not kept: it may
+  be another hole's rim, which no study settled.
 - A part too thick for a shell keeps no result and says so: one that bends too much by shear through its thickness (`SHEAR_MOST`), or a
   wall curved too tightly for its thickness (`RADIUS_OVER_THICKNESS`). `shear_share` is the first of these, where the part bends.
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
@@ -83,6 +85,7 @@ RADIUS_OVER_THICKNESS = 5.0
 # agrees within `EVEN`: one that does not is still riding on the peak.
 AWAY, FARTHER = 3.0, 6.0
 INWARD_DEGREES = (210.0, 330.0)  # what a wall's elements turn through about a node of its edge where the outline has an inward corner
+SAME_VALUE = 1e-4  # two readings of one value, each rounded its own way
 EVEN = 0.01
 SMALL = 0.02  # a movement past this share of the part's longest size is outside the small-movement solve
 HELD_APART = ("pressed", "held at its holes")  # the ways that hold a part in two places or all round: it stiffens as it stretches between them
@@ -488,7 +491,16 @@ def read(solved, part_map: dict) -> dict:
     return {"element_mm": answer["mesh"]["element_size_mm"], "elements": answer["mesh"]["elements"], "seconds": answer["seconds"],
             "movement_mm": answer["displacement"]["largest_mm"], "along_load_mm": rounded(along_load(solved)), "strength_ratio": failure.get("ratio"), "value_known": failure.get("value_known"),
             "why": failure.get("why"), "mode": failure.get("mode"), "wall": failure.get("wall"),
-            "lowest_away": rounded(away), "even": even(lowest, away), **read_away(solved, part_map), "untrusted": untrusted(answer)}
+            "lowest_away": rounded(away), "even": even(lowest, away), **read_away(solved, part_map),
+            "at_holes_ratio": at_holes(solved), "untrusted": untrusted(answer)}
+
+
+def at_holes(solved) -> float | None:
+    """The one value the solver's study of the holes follows: the lowest ratio of the walls with a hole. None for a part without."""
+    from . import part_hole_study
+
+    found = part_hole_study.lowest(solved) if solved.model.holes else None
+    return None if found is None else rounded(float(found[0]))
 
 
 def untrusted(answer: dict) -> str | None:
@@ -531,6 +543,8 @@ def strength(coarse: dict, fine: dict, straight_pull: bool, small_movement: bool
                     f"{FARTHER:g} wall thicknesses")
     elif changed is None or changed > SETTLED:
         away_why = between(changed)
+    elif fine["at_holes_ratio"] is not None and fine["away_ratio"] > fine["at_holes_ratio"] * (1.0 + SAME_VALUE):
+        away_why = "the study of the holes followed a lower ratio elsewhere on their wall, so this one, which may lie at a hole, is not settled"
     else:
         away = fine["away_ratio"]
     return {"strength_ratio": whole, "strength_why": why, "strength_away_ratio": away, "strength_away_why": away_why, "strength_away_change": changed,
