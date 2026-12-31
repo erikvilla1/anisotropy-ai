@@ -26,7 +26,7 @@ on:
         default: ""
         required: false
       only:
-        description: "Of the plate-reading bank, the questions to ask, by number, separated by commas (empty: every one)"
+        description: "Of the plate-reading and repair-reading banks, the questions to ask, by number, separated by commas (empty: every one)"
         default: ""
         required: false
       budget:

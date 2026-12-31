@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 
@@ -86,9 +87,10 @@ STOPPED_WORDS = {
     "gave way": "the loads could rise no further: the plies softened until the part gave way",
     "no load reaches a mode": "no load brings any ply to a failure mode",
 }
-def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                      most_work: float | None = None) -> Solved:
     """The part's answer to its loads on our shell, then its plies followed to failure as the loads rise (see the module): the stages
-    `solve` and `read` of `part_solve.solve`."""
+    `solve` and `read` of `part_solve.solve`. `most_work`, what a crack band's run may take (`facet_softening.soften_to_failure`)."""
     solved, _, _, _ = solve_model_kept(model, stated, part_map, stage, began)
     solving = time.perf_counter()
     ours = our_shell(model, stated)
@@ -107,7 +109,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         try:
             found = soften_to_failure(ours.shell, ours.plies, energies, held, None if pulled else loads.forces,
                                       pressure=None if pulled else loads.pressure, ties=model.ties, glued=model.glued, stage=stage,
-                                      axes=axes, splits=splits_of(model, ours.shell))
+                                      axes=axes, splits=splits_of(model, ours.shell), most_work=most_work)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
         if pulled and model.turns_stay is not None and found.pull:  # its free turns hang on its supports' forces (ADR-0169 am. 22)
@@ -115,6 +117,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
             arms = ours.shell.nodes - centre
             if any(turned_by_forces(arms, reaction[:, :3], free) for reaction in found.reactions[: found.top + 1]):
                 raise PartSolveRefused(LATER_SAYS)
+        solved = replace(solved, work=found.work)
         answer = solved.answer
         answer["analysis"] = "progressive"
         answer["progressive"] = crack_band_answer(found, model, stated, ours.shell, solved.facet, used,

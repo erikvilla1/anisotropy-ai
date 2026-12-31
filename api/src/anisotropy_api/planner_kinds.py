@@ -1172,6 +1172,7 @@ def _pick_change(found: dict[str, Any]) -> RepairChange:
     return RepairChange(action="set", quantity=found["sweep"]["quantity"], value=row["value"])
 
 
+NO_STRENGTHS = "no_strengths"  # the server's own reason: a run left out until the strengths of a ply's new material are stated; the model never gives it
 NEEDS_HEAD = {"solve": "The solve of the slice needs", "bond": "To follow the bond until it lets go the repair needs",
               "plies": "To carry the repair until its plies and its bond cannot hold the load it needs"}  # as each run's own route says it
 
@@ -1198,9 +1199,17 @@ NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied
               "fibre_tension_energy": re.compile(r"fracture energ|toughness|\bg_?(?:i|ii|1|2)?c\b")}
 
 
+ON_THE_PAGE = re.compile(r"(parent|patch|cover)\.(?:F1t|\w+_energy)$")  # a ply's strengths and fracture energies: no message states them, only the page
+STEP_OF = {"parent": "Plies", "patch": "Patch", "cover": "Cover plies"}  # the page's own step for each ply's values
+
 PULL_OR_PUSH = "Should it be followed under a pull of that size, or its stresses and its first limit be worked under the push?"
 
 ANOTHER_LAYUP = "Should its layup be changed, or its stresses and its first limit be worked as it is?"
+
+
+def on_the_page(repair: dict[str, Any]) -> set[str]:
+    """The plies' strengths and fracture energies the run to failure still needs, by path: what only the page takes."""
+    return {need["path"] for need in needs_of("plies", repair) if ON_THE_PAGE.match(need["path"])}
 
 
 def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
@@ -1214,11 +1223,17 @@ def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | No
         return f"{tool_needs(tool, repair)} {ANOTHER_LAYUP}"
     text = _plain(sentence).lower()
     for need in needs:
+        if ON_THE_PAGE.match(need["path"]):  # given in the sentence or not, no step can take it
+            continue
         named = NEED_NAMED.get(need["path"]) or NEED_NAMED.get(need["path"].rpartition(".")[2])
         if named is None or named.search(text):
             return None
     if not needs:
         return None
+    on_page = [STEP_OF[found.group(1)] for need in needs if (found := ON_THE_PAGE.match(need["path"]))]
+    if on_page:  # asked in words that can be followed: a message states no ply's strength (ADR-0136 amendment 19)
+        where = " and ".join(dict.fromkeys(on_page))
+        return f"{tool_needs(tool, repair)[:-1]}. State a ply's strengths and fracture energies on the page, under {where}, and say when they are there."
     them = "is it" if len(needs) == 1 else "are they"
     return f"{tool_needs(tool, repair)[:-1]}, which the sentence does not give. What {them}?"
 
@@ -1417,6 +1432,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 words = preview_repair_change(data, change)["words"]
                 kept.append(_step(0, "Geometry", tool, f"Use the sweep's pick: {_words(words)}", quote=quote, change=change.model_dump(mode="json")))
                 data, picked = found["picked"], True
+            elif tool == "plies" and data is not repair and on_the_page(data) - (set() if unstated else on_the_page(repair)):
+                # the change is made and the run is not: its load would rest on strengths nobody stated (ADR-0136 amendment 19)
+                out.unread.append({"quote": quote, "reason": NO_STRENGTHS})
             elif tool in SOLVED:
                 missing = tool_needs(tool, data)
                 asked = missing and needs_question(tool, data, own)

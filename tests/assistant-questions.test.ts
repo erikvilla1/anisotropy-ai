@@ -40,7 +40,7 @@ test("every bank is well formed: its kinds, styles and pages are known, it names
       // banks only, until a page takes them (ADR-0191 amendment 1, ADR-0192, ADR-0221, ADR-0224 amendment 1)
       const routes: readonly string[] = bank.feature === "orchestrator" ? ORCHESTRATOR_ROUTES : bank.feature === "report" ? REPORT_ROUTES
         : bank.feature === "part-start" ? PART_START_ROUTES : bank.feature === "verification" ? VERIFICATION_ROUTES
-        : bank.feature === "size-study" ? STUDY_ROUTES : bank.feature === "plate-reading" ? READING_ROUTES : ALL_ROUTES;
+        : bank.feature === "size-study" ? STUDY_ROUTES : bank.feature === "plate-reading" || bank.feature === "repair-reading" ? READING_ROUTES : ALL_ROUTES;
       assert.ok(routes.includes(q.route), `${where}: route ${q.route}`);
       if (q.offline) assert.ok((ALL_ROUTES as readonly string[]).includes(q.offline), `${where}: offline route ${q.offline}`);
       if (q.route === "model" && !bank.waiting) assert.ok(q.live || q.answer || q.offline || q.mcp, `${where}: a question a model reads says what the model should make of it`);

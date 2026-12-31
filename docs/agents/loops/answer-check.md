@@ -24,7 +24,7 @@ How the product's AI is held to its question banks whenever what it is shown cha
 
 ## When the loop stops
 
-When every question the change touches holds, or each remaining failure is listed as accepted with its reason and the founder has not asked for more. It never stops by a question being removed or softened.
+When every question the change touches holds, or each remaining failure is listed as accepted with its reason and the founder has not asked for more. It also stops when three fixes of one cause did not make its questions hold: the founder is told what was tried and what each try showed, and a fourth try needs his word. The spend limits (ADR-0121 amendments 16 and 21) stop it sooner where they are reached first. It never stops by a question being removed or softened.
 
 ## Rules that hold throughout
 

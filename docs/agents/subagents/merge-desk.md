@@ -37,6 +37,7 @@ The pull request's number and base branch; its kind (a fix, tests only, or a new
 - **A fix or a tests-only pull request** merges on your own once every gate is green. This is the founder's standing approval.
 - **A new feature, or a change to how a solver behaves**, waits for the founder's yes on that pull request. Ask once, with a short decision card. A yes he already gave in his own words counts.
 - **A pull request of the product's agents** (the orchestrator, the agents, their tools and pages) merges once the gates are green, under the founder's standing yes for the agent plan. Anything else in the same pull request does not ride along.
+- **A change that stores something new** (a migration, a new column) **or turns a live switch** (a `vars` value in `wrangler.jsonc`) waits for the founder's yes on that pull request, whatever stream it is in: a fix and the product's agents included. A live switch goes in a pull request of its own.
 - **A merge into a plan branch**, not `main`, needs no ask.
 - **A pull request that touches only `docs/brain/`** merges without an approval (ADR-0057 amendment 1).
 

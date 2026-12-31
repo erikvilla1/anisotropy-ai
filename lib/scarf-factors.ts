@@ -116,6 +116,14 @@ export function withUnworked(record: ScarfRecord, unread: readonly UnreadPart[])
   const before = later(record), now = added(before, unread, null).map(({ compared: _, ...f }): FactorSaid => f);
   return now.length ? { ...before, factors: [...before.factors, ...now], next: before.next + now.length } : before;
 }
+/** After a message that came to nothing else than a fracture energy, which no value takes: its figure is named as not used, and the message is not one more that was not worked (amendment 11). `sent`: the
+ * messages it is made of. Null where it holds any other number, or words of a factor. */
+export function onlyAnEnergy(record: ScarfRecord, text: string, unread: readonly UnreadPart[], sent: readonly number[]): ScarfRecord | null {
+  const energies = unread.filter((p) => p.reason === "fracture_energy"), rest = energies.reduce((left, p) => left.split(p.quote).join(" "), text);
+  if (!energies.length || /\?/.test(rest) || NUMBER_WORDS.test(rest) || FACTOR_WORDS.test(text)) return null;
+  const now = answered(record, sent);
+  return { ...now, left: [...now.left.filter((l) => !energies.some((p) => p.quote === l.quote)), ...energies.map(({ quote }): LeftOut => ({ quote, energy: true }))] };
+}
 /** After a message that was worked: `table` is the scarf as it is now, `held` as it was. `ended`: what was stated for the scarf before a new one, said once.
  * `joined`: whether the message is the one offered that states all of them as one factor, and that factor. `takesOff`: the message says no more than to take the factor
  * off (`TAKES_OFF`), which is the engineer's word on the one that was counted. */

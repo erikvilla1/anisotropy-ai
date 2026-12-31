@@ -1,0 +1,66 @@
+{
+ "page": "scarf",
+ "kind": "scarf",
+ "table": {
+  "units": "mm-MPa",
+  "laminate": {
+   "layup": "[45/0/-45/90/45/0/-45/90/90/-45/0/45/90/-45/0/45]",
+   "E1": 138000.0,
+   "E2": 9500.0,
+   "G12": 5200.0,
+   "nu12": 0.29,
+   "ply_thickness": 0.18
+  },
+  "applied": {
+   "load": 350.0,
+   "direction": "tension"
+  },
+  "scarf": {
+   "slope": 25.0
+  },
+  "adhesive": {
+   "shear_modulus": 600.0,
+   "thickness": 0.2,
+   "shear_strength": 36.0
+  },
+  "safety": {
+   "factor": 1.5
+  }
+ },
+ "answers": [
+  {
+   "n": 1,
+   "what": "holds",
+   "quote": "Does it hold",
+   "words": "Yes, as far as it is checked: the repair carries 1,365 N/mm, where the glue reaches its elastic limit first, against the 350 N/mm asked times the factor of safety of 1.5. The laminate's and the patch's own strengths are not stated, so they are not checked.",
+   "name": "margin",
+   "value": 1.5993700742740256,
+   "unit": ""
+  },
+  {
+   "n": 2,
+   "what": "load_carried",
+   "quote": "What load does it carry",
+   "words": "The repair carries 1,365 N/mm, where the glue reaches its elastic limit first. With the factor of safety of 1.5 that allows 909.8 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
+   "name": "load carried",
+   "value": 1364.6692889938633,
+   "unit": "N/mm"
+  },
+  {
+   "n": 3,
+   "what": "load_carried",
+   "quote": "what if we ground it at 40:1",
+   "words": "With slope 40: the repair carries 1,868 N/mm, where the glue reaches its elastic limit first. With the factor of safety of 1.5 that allows 1,246 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
+   "name": "load carried",
+   "value": 1868.3420777187637,
+   "unit": "N/mm"
+  }
+ ],
+ "limits": [
+  "The scarf is even, cut along the load, and its bond is one thickness everywhere.",
+  "The patch is the plies removed, put back at the same angles.",
+  "The factor of safety of 1.5 is on the load alone: the shear along the bond is at the load stated, and what each part gives out at is without it.",
+  "Not checked: the load against more than two published scarf repairs of one report, both hot and wet: the load worked was above the tested load every time, so it is an upper estimate, a length worked from it can be too short, and what fails first was not what this method names; the pull across the bond, whose average is given; the laminate's own strength, which is not stated; the patch's own strength, which is not stated; the bond past its elastic limit: the adhesive's plastic strain is not stated; plies that part from each other; each ply's own stress from the cure; the plies' shear through their own thickness, which can lower the load the bond fails at by several percent; cover plies; moisture and heat in service, beyond the values stated; fatigue; load that goes round a patch in a wide panel."
+ ],
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000001"
+}

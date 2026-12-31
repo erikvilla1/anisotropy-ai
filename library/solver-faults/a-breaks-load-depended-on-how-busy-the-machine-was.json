@@ -1,0 +1,12 @@
+{
+  "schema": "anisotropy.solver-fault.v1",
+  "id": "a-breaks-load-depended-on-how-busy-the-machine-was",
+  "found": "2026-12-28",
+  "what": "A progressive failure analysis whose plies soften by their fracture energies (the crack band) could give one part two ultimate loads: a long solve was stopped by the clock and the part solved on a coarser kind of mesh, which reads higher, so a busy machine could answer nearly twice what a free one did. The answer warned that it may read high in both cases.",
+  "touches": {
+    "analysis": [
+      "progressive"
+    ]
+  },
+  "record": "ADR-0205 amendment 14"
+}

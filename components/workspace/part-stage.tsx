@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
+import { BACKUP_NOTE } from "@/lib/backup-note";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
 import { pullStacks } from "@/lib/part-progressive";
@@ -65,7 +66,7 @@ export function PartForget() {
     <>
       {state === "idle" ? <button type="button" className="studio-text-button" onClick={() => setState("asking")} data-testid="part-forget">Delete this project</button> : (
         <span className="part-forget-ask" data-testid="part-forget-ask">
-          The model and its file are deleted for good.{" "}
+          The model and its file are deleted for good. {BACKUP_NOTE}{" "}
           <button type="button" className="studio-text-button" disabled={state === "deleting"} onClick={() => void go()} data-testid="part-forget-yes">Delete</button>{" "}
           <button type="button" className="studio-text-button" disabled={state === "deleting"} onClick={() => setState("idle")} data-testid="part-forget-no">Keep</button>
         </span>

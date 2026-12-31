@@ -595,7 +595,7 @@ test("a part read is kept as a model with its file: a reload opens it again with
 
   // deleted: asked once more in place, then the model and its file are gone and the page waits for a part
   await page.getByTestId("part-forget").click();
-  await expect(page.getByTestId("part-forget-ask")).toContainText("The model and its file are deleted for good.");
+  await expect(page.getByTestId("part-forget-ask")).toContainText("The model and its file are deleted for good. Our locked backups keep a copy for up to 30 days.");
   await page.getByTestId("part-forget-yes").click();
   await expect(page.getByTestId("part-drop")).toBeVisible();
   expect(kept.projects.size).toBe(0);

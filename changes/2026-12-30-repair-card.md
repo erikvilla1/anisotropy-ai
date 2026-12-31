@@ -1,0 +1,1 @@
+Added: behind a setting that is off (`ANISOTROPY_REPAIR_READINGS`), a whole repair typed in the main chat is shown on one card with the repair drawn and each value beside its words, asks for all that is missing at once, and answers every question after one yes (ADR-0254 amendment 1).

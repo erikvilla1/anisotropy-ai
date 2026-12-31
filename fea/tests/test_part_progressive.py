@@ -628,18 +628,16 @@ def test_a_pull_free_to_narrow_reads_one_largest_force_on_three_meshes_and_says_
     assert verdicts["linear"] == "pass"  # stretched 4 mm in its own plane, 2.7 times its thickness: it does not stiffen for that
 
 
-def test_a_finer_mesh_the_jobs_time_does_not_hold_is_not_begun_and_one_it_stops_has_no_load(strip, monkeypatch):  # noqa: F811
-    """The queue stops a job after 12 minutes: a finer mesh that is not expected to end in time is not started, and one that runs past
-    it is stopped. Neither is a mesh of the study, no load of theirs is in the answer, and the answer is not settled and says why."""
+def test_a_finer_mesh_the_work_of_a_job_does_not_hold_is_not_begun_and_one_it_stops_has_no_load(strip, monkeypatch):  # noqa: F811
+    """A finer mesh that is not expected to end within the work of a job is not started, and one that takes more than what is left of it
+    is stopped. Neither is a mesh of the study, no load of theirs is in the answer, and the answer is not settled and says why."""
     path, mapped = strip
-    made, asked, late = pulled_by_its_end(mapped), [], [0.0]
-    clock = part_settle.time.perf_counter
-    monkeypatch.setattr(part_settle.time, "perf_counter", lambda: clock() + late[0])
+    made, asked = pulled_by_its_end(mapped), []
 
     def solve_at(*args, **more):
         asked.append(args[3])
-        if len(asked) == 6:  # the third finer mesh: the clock passes the job's time while it is solved
-            late[0] = part_settle.PULL_STOP_S
+        if len(asked) == 6:  # the third finer mesh takes more than the meshes before it left
+            more["most_work"] = 1e-9
         return part_solve.solve(*args, **more)
 
     def read(words):
@@ -649,14 +647,13 @@ def test_a_finer_mesh_the_jobs_time_does_not_hold_is_not_begun_and_one_it_stops_
         assert found["ultimate_settled"] is False and check["settled"] is False and check["left"] is None
         assert words in found["says"] and words in check["says"] and "had settled" not in check["says"]
 
-    read("a finer mesh of 1.48 mm was stopped, since it ran past the time of a job, and has no load")
+    read("a finer mesh of 1.48 mm was stopped, since it took more work than a job is given, and has no load")
     assert len(asked) == 6
     asked.clear()
-    late[0] = 0.0
-    monkeypatch.setattr(part_settle, "PULL_START_S", 0.0)
+    monkeypatch.setattr(part_settle, "PULL_START_WORK", 0.0)
     answer = part_settle.settle(path, mapped, made, element_size_mm=5.0, solve_at=solve_at).answer["progressive"]
     assert len(asked) == 3 and len(answer["meshes"]) == 1 and not answer["ultimate_settled"]
-    assert "a finer mesh of 3.33 mm was not started, since the time of a job would not have held it" in answer["says"]
+    assert "a finer mesh of 3.33 mm was not started, since it would take more work than a job is given" in answer["says"]
 
 
 def test_a_pull_held_by_clamped_grips_says_its_largest_force_has_not_settled_and_where_its_fibres_first_break(strip):  # noqa: F811

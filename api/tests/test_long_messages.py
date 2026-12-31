@@ -38,6 +38,8 @@ READERS = {
     "planner_kinds.check_wing_plan": "test_planner_kinds.test_a_ply_step_goes_the_way_its_words_say_and_both_signs_of_an_angle_are_planned",
     "plate_proposals.plate_guard": "test_plate_loads.test_a_pressure_in_any_unit_is_that_pressure_and_a_capital_tells_milli_from_mega",
     "proposals.source_guard": "test_proposals.test_a_laminate_value_keeps_the_unit_written_and_a_cooling_reads_negative",
+    "repair_reader.check": "test_repair_reader.test_a_whole_message_is_read_once_and_a_refused_reading_gets_one_more_try",
+    "repair_reader.judge": "test_repair_reader.test_the_card_holds_every_value_with_its_words_and_asks_for_what_is_missing_in_one_go",
     "result_answers.answer_guard": "test_result_answers.test_an_answer_whose_numbers_are_the_results_or_the_questions_stands_with_the_sections_it_names",
     "result_questions.question_guard": "test_result_questions.test_a_plates_value_at_its_centre_or_a_point_and_a_height_through_the_thickness_is_kept_in_the_fea_packages_words",
     "scarf_planner.check_scarf_plan": "test_units_in_plans.test_a_scarfs_load_ply_and_modulus_keep_their_units",

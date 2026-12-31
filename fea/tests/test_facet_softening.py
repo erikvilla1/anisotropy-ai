@@ -10,6 +10,8 @@ every mesh, which a ply discount's is not."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from test_facet_damage import CARBON, PLY, hashin_index, laminate, plies_of
@@ -18,9 +20,10 @@ from test_facet_ties import grid
 
 from anisotropy_engine.lamina import Strengths
 from anisotropy_fea.facet_shell import DOFS, FacetShell, solve_facet
-from anisotropy_fea.facet_damage import MODES
+from anisotropy_fea.facet_damage import MODES, hashin_ratios
 from anisotropy_fea.facet_softening import (
-    LEFT, Energies, Start, _sections, breaking_load, characteristic_lengths, equivalent, fallen, soften_to_failure, softened, steps_over, worked_at,
+    LEFT, Energies, Start, _sections, breaking_load, characteristic_lengths, effective_stress, equivalent, fallen, members_of, ply_strains,
+    read_plies, soften_to_failure, softened, steps_over, worked_at,
 )
 
 BAR, WIDE = 0.02, 0.004  # the strip, m
@@ -47,6 +50,36 @@ def pulled_strip(size: float, end_move: float = 2e-4, angles=(0, 0)):
         held[(index(along, j), 0)] = end_move
     left = [index(0, j) for j in range(across + 1)]
     return shell, [strong, weak], held, left
+
+
+@pytest.mark.parametrize("across", [None, [[90e6] * 4, [None] * 3]])
+def test_every_ply_is_read_as_its_own_parts_read_it(across):
+    """`read_plies` against the functions it takes in one pass, to the last bit: two sections of different stacks, some plies cracked, some
+    modes begun, some at their last tooth, and elements that nothing strains."""
+    rng, ne = np.random.default_rng(3), 400
+    plies = [plies_of([0, 45, -45, 90]), plies_of([90, 30, 0])]
+    base = rng.integers(0, 2, ne)
+    of, whole = members_of(base, 2), (ne, 4, 4)
+    solution = SimpleNamespace(strain=1e-3 * rng.normal(size=(ne, 3)) * (rng.random((ne, 1)) > 0.05), curvature=rng.normal(size=(ne, 3)))
+    solution.curvature[:100] = 0.0
+    solution.curvature[solution.strain[:, 0] == 0.0] = 0.0
+    damage = np.where(rng.random(whole) < 0.2, rng.random(whole), 0.0)
+    tooth, last = rng.integers(0, 5, whole) * (rng.random(whole) < 0.3), np.full(whole, 4)
+    length, delta0, reach = (rng.random(whole) for _ in range(3))
+    strains, stresses, trigger = read_plies(solution, plies, of, damage, length, across, tooth, last, delta0, reach)
+    assert np.array_equal(strains, ply_strains(solution, plies, base))
+    expected = np.full(whole, np.inf)
+    for s, stack in enumerate(plies):
+        for k, ply in enumerate(stack):
+            at = of[s], k
+            stress = effective_stress(strains[at], ply.material, damage[at])
+            assert np.array_equal(stresses[at], stress)
+            delta = equivalent(strains[at], stress, length[at], ply.material.E1)[0]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                onward = np.where((tooth[at] < last[at]) & (delta > 0), delta0[at] * reach[at] / delta, np.inf)
+            expected[at] = np.where(tooth[at] == 0, hashin_ratios(stress, ply.material.strengths, across and across[s][k]), onward)
+    expected[~np.isfinite(expected) | (expected <= 0)] = np.inf
+    assert np.isfinite(expected).any(axis=(0, 1)).all() and np.array_equal(trigger, expected)
 
 
 @pytest.mark.parametrize("high", [2e-3, 1e-4])
