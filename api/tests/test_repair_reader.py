@@ -256,7 +256,16 @@ def test_temperatures_with_no_expansion_are_told_as_left_out_and_never_asked_abo
     shown = read(warm(), WARM)
     assert repair_reader.to_settle(shown) == [] and "temperature_left_out" in codes(shown, "loads")
     assert "Cure temperature: 120 °C" in [line["text"] for line in shown["fields"]["loads"]["lines"]]
-    assert "no thermal expansion is stated" in repair_reader.worked(shown)["answers"][0]["words"]
+    got = repair_reader.worked(shown)
+    assert "no thermal expansion is stated" in got["answers"][0]["words"]
+    assert any("from curing: no thermal expansion is stated" in words for words in got["limits"]) and not any("no temperature is stated" in words for words in got["limits"])
+
+
+def test_a_limit_is_said_once_however_many_cases_are_worked():
+    raw = scarf()
+    raw["asks"][2]["changed"] = [value("taper", "slope", "40", "", "40:1")]
+    starts = [words.partition(":")[0] for words in repair_reader.worked(read(raw, SCARF))["limits"]]
+    assert len(starts) == len(set(starts)) and "Not checked" in starts
 
 
 def test_expansions_that_are_stated_are_worked_with_and_one_alone_asks_for_the_other():

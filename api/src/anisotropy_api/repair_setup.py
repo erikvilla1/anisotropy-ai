@@ -790,7 +790,7 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
                 if held.left_out and made["value"] is not None and one["what"] != "size":
                     made = made | {"words": f"{made['words']} {held.left_out}"}
                 for words in _limits(held):
-                    if words not in out["limits"]:
+                    if words.partition(":")[0] not in {one.partition(":")[0] for one in out["limits"]}:  # a limit is said once, with the repair as it stands
                         out["limits"].append(words)
             if made["value"] is not None and not math.isfinite(made["value"]):
                 made = _entry("The calculation gives no number for these sizes, so there is none to give.")
@@ -804,7 +804,10 @@ def _limits(held: Case) -> list[str]:
         return []
     if held.kind == "scarf":
         report = scarf_report(Scarf(held.table))
-        return [*report["assumptions"], "Not checked: " + "; ".join(report["not_checked"]) + "."]
+        listed = "; ".join(report["not_checked"])
+        if held.left_out:  # the engine was given no temperature, and the message gave one
+            listed = listed.replace("no temperature is stated", "no thermal expansion is stated")
+        return [*report["assumptions"], f"Not checked: {listed}."]
     repair, load = repair_from_dict(held.table)
     report = repair_report(repair, held.table["units"], load)
     return [NOT_A_STRENGTH, *report.get("not_checked", [])]
