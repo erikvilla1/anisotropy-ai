@@ -530,7 +530,9 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
         work.note("glue", "bondline_as_tested", f"The words give no glue thickness. I take {work.write(glue['thickness'], 'length')}, the bond line of the published test.")
     if not external and lengths and work.steps and work.steps > 1:
         ledges = work.steps - 1
-        work.note("taper", "floor_is_a_step", f"The deepest step is the floor of the cut, as wide as the damage, so {work.steps} steps make {ledges} {'ledge' if ledges == 1 else 'ledges'} on each side.")
+        whole = work.count("laminate") is not None and work.per is not None and work.steps * work.per >= work.count("laminate")
+        deepest = "The deepest step is the opening the cut leaves right through the laminate" if whole else "The deepest step is the floor of the cut"
+        work.note("taper", "floor_is_a_step", f"{deepest}, as wide as the damage, so {work.steps} steps make {ledges} {'ledge' if ledges == 1 else 'ledges'} on each side.")
     _left_out(work, glue, scarf=False)
 
     wants, strength = _wants(asks), "shear_strength" in glue
@@ -787,8 +789,9 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
                     hole = held.kind != "scarf" and all(change["key"] in ("damage.diameter", "damage.radius", "damage.length") for change in changes)
                     made = made | {"words": f"{made['words']} That is the same as without the change" + (
                         ": the hand calculation follows one strip along the load, and the hole's size is not in it." if hole else ".")}
-                if held.left_out and made["value"] is not None and one["what"] != "size":
-                    made = made | {"words": f"{made['words']} {held.left_out}"}
+                aside = held.left_out or _warmth(held)
+                if aside and made["value"] is not None and one["what"] != "size":
+                    made = made | {"words": f"{made['words']} {aside}"}
                 for words in _limits(held):
                     if words.partition(":")[0] not in {one.partition(":")[0] for one in out["limits"]}:  # a limit is said once, with the repair as it stands
                         out["limits"].append(words)
@@ -797,6 +800,17 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
             words = made["words"]
             out["answers"].append({"n": n, "what": one["what"], "quote": one["quote"], **made, "words": f"{lead}{words[:1].lower() if lead else words[:1]}{words[1:]}"})
     return out
+
+
+def _warmth(held: Case) -> str:
+    """What an answer of a scarf says where the strain of a change of temperature is in its number."""
+    if held.kind != "scarf" or "size_only" in held.table:
+        return ""
+    scarf = Scarf(held.table)
+    if not scarf.change_k or scarf.shrinks_alike:
+        return ""
+    cure = "from the cure" if "cure" in held.table.get("temperature", {}) else ""
+    return f"The strain left by {'cooling' if scarf.change_k < 0 else 'warming'} {shown(abs(scarf.change_k))} °C{' ' + cure if cure else ''} is in it."
 
 
 def _limits(held: Case) -> list[str]:
