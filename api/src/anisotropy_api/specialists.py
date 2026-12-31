@@ -83,7 +83,7 @@ ORCHESTRATOR_CALLS = ("stages", "next")  # its two calls, each with words of its
 # the Report agent writes a report in one call, `write`; the Verification agent reads a sentence into targets in one, `target` (ADR-0221);
 # the Optimization agent reads a sentence into a study of one named size of a part in one, `study` (ADR-0224 amendment 1); the Reader
 # reads a plate problem stated in words into fields in one, `statement`, and has no tool: it changes nothing (ADR-0232).
-AGENT_CALLS: dict[str, tuple[str, ...]] = {"optimization": ("study",), "reader": ("statement",), "report": ("write",), "verification": ("target",)}
+AGENT_CALLS: dict[str, tuple[str, ...]] = {"optimization": ("study",), "reader": ("statement", "repair"), "report": ("write",), "verification": ("target",)}
 SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
 LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change

@@ -248,7 +248,8 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
                 answer.append(f"The smallest of these whose adhesive is still elastic at {held}: {value_words(row)}, the repair "
                               f"{shown(row['repair_diameter'])} {length} across. {limit}")
             if sweep.quantity != "steps" and row is worked[0] and not same_size:
-                answer.append("It is the first value of the range: a smaller one was not tried.")
+                answer.append("It is the first value of the range: a smaller one was not tried." if row is rows[0] else
+                              f"It is the first value of the range that can be worked. At {shown(rows[0]['value'])} {unit}: {rows[0]['refused']}.")
         elif most is not None:
             answer.append(f"None of these keeps the adhesive elastic at {held}. The most is {shown(most['elastic_limit_load'])} {force}, with {value_words(most)}.")
         words.extend(answer)
