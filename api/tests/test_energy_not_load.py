@@ -11,6 +11,7 @@ import test_bolted_planner as bolted
 import test_joint_planner as bonded
 
 from anisotropy_api import bolted_planner, energy_not_load, joint_planner
+from anisotropy_api.fracture_energy import without_energies, words_of_energies
 from anisotropy_api.planner import Checked, decimal_points
 
 LAP: dict[str, Any] = {
@@ -77,10 +78,27 @@ def test_the_planner_is_told_that_the_figure_is_an_energys(page: str) -> None:
 
 
 @BOTH
+def test_the_load_beside_an_energy_is_taken_and_the_energy_is_listed(page: str) -> None:
+    words = "The toughness is 1.2 N/mm. Set the load to 400 N/mm."
+    out = checked(page, words, describes(page, "Set the load to 400 N/mm.", load(page, "400")))
+    assert out.ok and len(out.steps) == 1 and "400" in out.steps[0]["line"]
+    assert [(part["quote"], part["reason"]) for part in out.unread] == [("The toughness is 1.2 N/mm", "fracture_energy")]
+
+
+@BOTH
 def test_a_number_the_words_leave_open_is_asked_about_at_once(page: str) -> None:
     words = "Fracture energies of 268 and 780 J/m2 at 90 N/mm"
     out = checked(page, words, describes(page, words, load(page, "90")))
     assert not out.steps and out.ask_now and out.asking == "Is 90 N/mm the load, or a fracture energy?"
+
+
+@BOTH
+@pytest.mark.parametrize(("answer", "taken"), [("90 N/mm is the load.", True), ("90 N/mm is a fracture energy.", False)])
+def test_the_answer_to_it_settles_the_number(page: str, answer: str, taken: bool) -> None:
+    words = f"Fracture energies of 268 and 780 J/m2 at 90 N/mm. {answer}"
+    out = checked(page, words, describes(page, words, load(page, "90")))
+    assert bool(out.steps) is taken
+    assert taken or out.asking is None and "to a fracture energy" in out.reasons[0]
 
 
 @BOTH
@@ -113,6 +131,17 @@ def test_a_later_step_that_states_the_energy_as_the_load_is_looked_at_too(page: 
 
 
 @BOTH
+def test_a_question_that_names_the_energy_is_asked_about_too(page: str) -> None:
+    """The page works a question at the load it names, and "Its GIc comes to 0.4 N/mm, does it hold?" is no form it knows an energy by."""
+    words = "Its GIc comes to 0.4 N/mm, does it hold?"
+    out = checked(page, words, asks(page, words, words))
+    assert not out.steps and out.asking == "Is 0.4 N/mm the load, or a fracture energy?"
+    answered = f"{words} 0.4 N/mm is a fracture energy."
+    out = checked(page, answered, asks(page, words, words))
+    assert out.ok and [energy_not_load.figures(step["question"]) for step in out.steps] == [[]]
+
+
+@BOTH
 def test_a_message_of_an_energy_alone_changes_nothing_and_says_so(page: str) -> None:
     out = checked(page, "Set the peel fracture energy to 0.3 N/mm.")
     assert not out.steps and out.said and "No fracture energy or toughness is used in this calculation, so “Set the peel fracture energy to 0.3 N/mm” changes nothing." in out.said
@@ -124,3 +153,32 @@ def test_a_message_of_an_energy_alone_changes_nothing_and_says_so(page: str) -> 
 def test_a_message_with_no_word_of_a_crack_is_checked_as_before(page: str) -> None:
     for words, value in (("Set the load to 0.3 N/mm.", "0.3"), ("The load is 90 N/mm.", "90"), ("The load is now 500 N/mm.", "500")):
         assert checked(page, words, describes(page, words, load(page, value))).ok
+
+
+# ------------------------------------------------------------------------------------- an energy alone is of no other material
+
+@BOTH
+@pytest.mark.parametrize("words", ["GIc = 0.3 N/mm.", "The adhesive has a toughness of 268 J/m2.", "Mode I 268 and mode II 780 J/m2.", "The plates' interlaminar toughness is 268 J/m2."])
+def test_an_energy_alone_does_not_ask_whether_the_material_changed(page: str, words: str) -> None:
+    out = checked(page, f"{words} Does it hold?", asks(page, "Does it hold?"))
+    assert out.ok and out.question is None and out.asking is None
+    assert "fracture_energy" in {part["reason"] for part in out.unread}
+
+
+@BOTH
+@pytest.mark.parametrize("words", ["The film is now FM 300 with GIc 1.3 N/mm.", "The skin is titanium with a toughness of 80 N/mm.", "GIc = 0.3 N/mm for the new epoxy paste."])
+def test_a_new_material_beside_an_energy_is_still_asked_about(page: str, words: str) -> None:
+    out = checked(page, f"{words} Does it hold?", asks(page, f"{words} Does it hold?"))
+    assert not out.steps or out.question
+
+
+@pytest.mark.parametrize(("text", "left"), [
+    ("GIc = 0.3 N/mm. Does it hold?", "Does it hold?"),
+    ("The load is 300 N/mm and the film has a toughness of 268 J/m2.", "The load is 300 N/mm and the film has a"),
+    ("G = 700 MPa for the adhesive", "G = 700 MPa for the adhesive"),
+    ("The load is 300 N/mm.", "The load is 300 N/mm."),
+])
+def test_the_words_of_an_energy_are_blanked_where_they_stand(text: str, left: str) -> None:
+    blanked = without_energies(text)
+    assert len(blanked) == len(text) and " ".join(blanked.split()).strip(" .").removesuffix(" of") == left.strip(" .")
+    assert all(blanked[a:b].strip(" .,;") == "" for a, b in words_of_energies(text))

@@ -16,6 +16,7 @@ from functools import lru_cache
 from typing import Any
 
 from .bolted_words import written_in
+from .fracture_energy import words_of_energies
 from .joint_words import answer_text, told, told_all
 from .message_text import REACH, ends_at, last_end, last_span, next_start, said_between
 
@@ -512,6 +513,8 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary = BOLTED) ->
     """Where the words stand that are no plain word of a load, a size, a count or a question: each run of them together, with the numbers between.
     `used` are the numbers the plan reads as values."""
     hidden = [match.span() for pattern in (_PLAIN_PHRASES, _SIZED, _SAME_UNIT, *of.phrases) for match in pattern.finditer(sentence)]
+    energies = words_of_energies(sentence)  # "GIc = 0.3 N/mm" says how a part cracks, and names no other material of it
+    hidden += energies
     hidden += [match.span() for match in _THOUSANDS.finditer(sentence) if float(match[0].replace(",", "")) in used]  # "1,000" is one number where it is a value; "304,316" is two steels
     kinds = {match.start(1) for match in of.kinds.finditer(sentence)} if of.kinds else set()
     runs: list[tuple[int, int]] = []
@@ -536,7 +539,7 @@ def _unplaced(sentence: str, used: frozenset[float], of: Vocabulary = BOLTED) ->
             runs.append((start, stop))
     sized = [match.span() for match in _SIZED.finditer(sentence)] if of.codes else []
     for start, stop in _codes(sentence, used) if of.codes else ():  # one that runs on into words found already is one name with them: "17 4 PH"
-        if any(a < stop <= b and start < a for a, b in sized):  # "17 4 mm": the second is a size
+        if any(a < stop <= b and start < a for a, b in sized) or any(a <= start < b for a, b in energies):  # "17 4 mm": the second is a size
             continue
         beside = [run for run in runs if run[0] < stop and start < run[1] or not sentence[min(run[1], stop):max(run[0], start)].strip(" -")]
         runs = [run for run in runs if run not in beside] + [(min(start, *(a for a, _ in beside)), max(stop, *(b for _, b in beside))) if beside else (start, stop)]

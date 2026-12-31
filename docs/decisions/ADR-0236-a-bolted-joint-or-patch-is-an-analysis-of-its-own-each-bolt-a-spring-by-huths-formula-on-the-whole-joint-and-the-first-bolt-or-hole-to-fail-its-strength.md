@@ -489,12 +489,13 @@ Three wider versions were held by the solver review and never merged. Each read 
 
 **How we will know it was wrong.** A yes for one bolt's load is worked with that load on the whole joint, or a question of the joint's load asks what it is on.
 
-## Amendment 22, 2026-12-31 (a fracture energy is no load of a bolted joint; confirmed by the founder as the brief of this change, 2026-12-31)
+## Amendment 22, 2026-12-31 (a fracture energy is no load of a bolted joint, and says nothing of its material; confirmed by the founder as the brief of this change, 2026-12-31)
 
 **Context.** The fault of ADR-0184 amendment 63 was on this page too: with a plan that put the energy where the load belongs, 8 of 12 wordings on a joint told whole were worked at the energy, and a joint already set up was worked at it after "The same." to a question about its materials.
 
 **Decision.** The same check, `api/src/anisotropy_api/energy_not_load.py`, before any other of this page. The load on one bolt is looked at as well. The options are those of ADR-0184 amendment 63.
 
+- An energy alone no longer makes the page ask whether a material changed. Its words are left out before the materials of a message are looked for; one named beside it is still asked about, "the skin is titanium with a toughness of 80 N/mm".
 - An answer to "Is 268 N/mm the load, or a fracture energy?" goes with the figure's name, also where the page had asked for a value.
 - A message of an energy alone is titled "Nothing changed", as on the scarf page, and is no fault of the engineer's.
 
@@ -502,4 +503,4 @@ Three wider versions were held by the solver review and never merged. Each read 
 
 **Limits.** As ADR-0184 amendment 63.
 
-**How we will know it was wrong.** A bolted joint worked at a load that the message gives as a toughness.
+**How we will know it was wrong.** A bolted joint worked at a load that the message gives as a toughness, or a new material beside an energy that is not asked about.

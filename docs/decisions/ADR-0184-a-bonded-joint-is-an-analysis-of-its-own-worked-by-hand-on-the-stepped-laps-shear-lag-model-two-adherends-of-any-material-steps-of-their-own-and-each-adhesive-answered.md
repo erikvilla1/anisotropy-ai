@@ -1049,7 +1049,7 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 
 **Evidence.** `tests/joint-other-case.test.ts`, `tests/bolted-other-case.test.ts`: 52 questions of a changed part, and the plain ones that were answered before and still are. None of the 1,854 questions of the banks is read otherwise on the joint page, and none on the bolted page but the one this adds.
 
-## Amendment 63, 2026-12-31 (a fracture energy is no load of a bonded joint; confirmed by the founder as the brief of this change, 2026-12-31)
+## Amendment 63, 2026-12-31 (a fracture energy is no load of a bonded joint, and says nothing of its material; confirmed by the founder as the brief of this change, 2026-12-31)
 
 **Context.** 0.3 N/mm is a load on each millimetre of a joint's width and is also 0.3 kJ/m² of a crack. A plan that put such an energy where the load belongs passed this page's check: on a joint told whole in one message with an energy and no load, all 12 of 12 wordings were worked at the energy ("The film's GIc is 0.9 N/mm" as a pull of 0.9 N/mm). On a joint already set up, the page asked instead whether the material had changed, and after "The same." worked it at the energy. The flush scarf page has refused this since ADR-0243 amendment 11.
 
@@ -1060,6 +1060,7 @@ Of 20 wordings the builder wrote after the code and tried once, 14 were read, an
 - Every load that any step of a plan states is looked at: on the joint, held beside another, in a case, to compare, asked of a design, or named in the question of an answer.
 - A figure the words give to an energy goes back to the planner, to be left out. One that may be either is asked of at once: "Is 268 N/mm the load, or a fracture energy?" The answer goes with the figure's name, so that the next plan reads it. The rule for which is which is ADR-0243 amendment 13.
 - An answer lists the energy as not used. A message that holds nothing else changes nothing and says so with the load that stands.
+- An energy alone no longer makes the page ask whether the material changed: its words are left out of the search for another material. A new material named beside one, "the film is now FM 300 with GIc 1.3 N/mm", is still asked about.
 - The instructions the model reads are as they were.
 
 **Evidence.** `api/tests/test_energy_not_load.py`, `tests/load-or-energy.test.ts`; the 12 wordings on a whole joint, 0 taken after; every earlier test of this page passes. No figure per width of the question banks that was read as a load is asked of now, and three questions join them. Every plan is written by hand; the real model has not been asked. 90 new messages for the three pages, 30 on this one, written and kept by someone who does not build, are run once on the finished code.
