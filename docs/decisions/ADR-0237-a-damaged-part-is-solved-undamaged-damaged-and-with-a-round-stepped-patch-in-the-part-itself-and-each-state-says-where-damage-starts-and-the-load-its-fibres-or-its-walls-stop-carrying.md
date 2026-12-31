@@ -343,12 +343,13 @@ Code holds the form to the message and the part, and never reads a value out of 
 - Every number about the plies is answered for by the list: how many went in, came out or turned, at which angle, how many on each face.
 - No number of the message is left over, and what the words keep is kept (`whole_message.py`, amendment 9).
 - What the words say has changed and the form leaves out is refused.
+- Words that plainly say another thing than the working send the form back (`damage_doubts.py`): a radius or a growth on every side taken once, the plies left sound taken as the ones cut, a move the wrong way, the other face, plies changed away from where the words put them. The words are looked at only to doubt the form.
 
 One that fails is told to the model once. If it fails again, the engineer is asked about that one point. A number with no unit, a width that may be the damage's or the patch's, plies whose place is not said and a place measured from something the part does not have are asked at once. The card gives the new value, the one before and the working: "34 mm (24 mm before; 24 mm + 10 mm) across".
 
 A question back may name the part's own holes, by size and place, and its plies by number, so it asks for the missing point alone ("the 10 mm hole at x = 50 mm or the 16 mm hole at x = 150 mm?"). Plies of the wall that change places are listed in their new order, and the words must say so.
 
-**Tried.** 110 messages with an answer each are kept as tests (`tests/fixtures/part-page/damage-changes.json`), held to values worked by hand: the 35 of the unseen checks already scored, and 75 more. They show the code on answers as a model gives them, not what a model answers.
+**Tried.** 148 messages with an answer each are kept as tests (`tests/fixtures/part-page/damage-changes.json`), held to values worked by hand: the 35 of the unseen checks already scored, and 113 more. They show the code on answers as a model gives them, not what a model answers.
 
 The run, its request, its answer and every other step are as before. A part's first damage, stated with none held, is still read by the `damage` step. The rules of amendment 9 that read a change of a held damage out of the words are taken out (`_changes`, `_by_shift` and their patterns); some of their words are still looked for, only to doubt a form that leaves a change out.
 

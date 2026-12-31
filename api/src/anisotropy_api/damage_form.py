@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import Any
 
-from . import named_plies, part_stack, size_changes, whole_message
+from . import damage_doubts, named_plies, part_stack, size_changes, whole_message
 from . import part_damage_plan as dp
 from . import part_planner as pp
 from .planner import decimal_points, named_numbers, shown
@@ -47,6 +47,8 @@ _FRACTION = re.compile(rf"(?<![\w./])(?:(?P<w>\d+)[\s-]+)?(?P<a>\d+)\s*/\s*(?P<b
 _WRITTEN = re.compile(rf"(?<![\w.])(?P<n>{_N})\s*-?\s*(?P<u>{_LENGTH}|%)?")
 _JOINED = re.compile(r"\s*(?:to|and|or|by|x|×|-|–|,|/|not)\s*(?:the\s+)?")
 _FOUND = re.compile(r"\b(?:measur\w+|scan(?:s|ned|ning)?|c-scan|inspect\w*|inspector|nd[tie]|ultrasonic\w*|tap\s+test\w*)\b")  # what is found and measured is the damage: a patch is chosen
+_OF_ANOTHER = re.compile(r"\b(?:small\w*|big\w*|large\w*|left|right|first|second|other|drawn|bolt|upper|lower|mm|in)\s+holes?\b")  # "twice the size of the small hole": not a change of its own size
+_A_MATERIAL = re.compile(r"\b[a-z]+\d+[a-z]*(?:\s*/\s*[\w.-]+|-\d+\w*)")  # "im7/8552": its digits number no ply
 _TOLERANCE = re.compile(r"\s*(?:\+\s*/?\s*-|±|plus\s+or\s+minus|plus\s*/\s*minus|give\s+or\s+take)\s*")
 _FACTORS = {Decimal(v) for v in ("0.25", "0.5", "0.75", "1.5", "1", "2", "3", "4", "100")}  # halves, both sides, a third of: what words say with no digit
 _COUNTS = {word: Decimal(n) for word, n in size_changes._WORDS.items()} | {"a dozen": Decimal(12)}
@@ -416,7 +418,7 @@ def _grown(item: Item, old: Decimal | None, now: str, out: Form) -> bool:
     """A size told by how much it changes is worked from the one it had. The words that tell a change are looked for only to doubt the form,
     never to read a value."""
     told = size_changes.changes(_fractions(size_changes.in_digits(_plain(item.words))))
-    if old is None or not told or _from_the_old(item, old):
+    if old is None or not told or _from_the_old(item, old) or _OF_ANOTHER.search(_plain(item.words)):
         return False
     value = _said(item.worked.value, item, None) if item.worked.length else _written(item.worked.value)
     out.reasons.append(f"the words for {NAMES[item.what]} say how much it changes, and its working does not start from what it is now, {now}")
@@ -518,6 +520,8 @@ def _depth(items: dict[str, Item], message: Message, lengths: list[Decimal], cou
             out.used += angles[0]
             if value is None or _grown(item, Decimal(was) if was and not length else None, f"{was} plies", out):
                 return
+            if not length:  # "we lost ply 5 and ply 6 too": plies the damage goes through, each named
+                out.used += [Decimal(n) for n in re.findall(r"\bpl(?:y|ies)\s+(?:no\.?\s*|number\s+|#)?(\d+)\b", text) if int(n) <= value]
             if value <= 0 or not length and (value != int(value) or value > new_count):
                 out.reasons.append(f"how deep the damage goes is 1 to {new_count} plies, a whole number of them, and the form gives {_written(value)}")
                 return
@@ -725,6 +729,9 @@ def _plies(args: dict[str, Any], items: dict[str, Item], message: Message, lengt
             _reordered(words, moved, count, out)
         else:
             _ply_words(words, after, held, gone, new, turned, again, sentence, message, out)
+        if not (moved or again or out.reasons or out.ask):
+            before = [sum(1 for p in after[:n - 1] if p.was is not None) + sum(1 for g in gone if g <= max([p.was for p in after[:n - 1] if p.was is not None], default=0)) for n in new]
+            out.reasons += [doubt] if (doubt := damage_doubts.of_plies(words, count, gone, [p.was for p in turned], before, facts(offer))) else []
         if out.reasons or out.ask:
             return len(after)
     elif args.get("plies"):
@@ -865,7 +872,7 @@ def _reordered(words: str, moved: list[Ply], count: int, out: Form) -> None:
 def _ply_words(words: str, after: list[Ply], held: list[float], gone: list[int], new: list[int], turned: list[Ply], again: bool, sentence: str, message: Message, out: Form) -> None:
     """The numbers of the plies' words, each answered for by the list: an angle, a count or a place in the stack. A layup between brackets is
     read by code too, and must be the list's."""
-    text = size_changes.in_digits(_plain(decimal_points(words)))
+    text = size_changes.in_digits(_A_MATERIAL.sub(" ", _plain(decimal_points(words))))
     whole = _plain(decimal_points(sentence))
     brackets = [m.group(0) for m in LAYUP_WRITTEN.finditer(text)]
     if again and len(brackets) == 1:
@@ -897,10 +904,11 @@ def _ply_words(words: str, after: list[Ply], held: list[float], gone: list[int],
         out.reasons.append(f"the message gives {_written(left[0])} for the plies, and nothing in the list answers for it ({', '.join(did)}): list the plies again")
         out.asking = _WHICH_PLIES
         return
-    each = next((m for m in _EACH_FACE.finditer(rest) if new), None)
+    each = next((m for m in _EACH_FACE.finditer(rest) if new and not again), None)
     if each is not None:
         clause = re.split(r"[,;:]|\.(?!\d)|\band\b", rest[:each.start()])[-1]
         said = [_COUNTS[w] if w in _COUNTS else Decimal(w) for w in re.findall(rf"(?<![\w.]){_N}(?![\w.])|[a-z]+", clause) if w in _COUNTS or w[0].isdigit() and float(w) not in angles]
+        said = [n for n in said if n not in (len(held), len(after))]  # "the 16 with [45/-45] on each face": how many there are
         if said and not (said[0] == lead == tail):
             out.reasons.append(f"the message puts {_written(said[0])} on each face, and the list puts {lead} on side A's face and {tail} on side B's")
             return
@@ -930,10 +938,12 @@ def _no_angle(new: list[int], turned: list[Ply], numbers: list[Decimal], bracket
     return bool(new or turned) and not brackets and not _ALIKE.search(whole) and not any(float(n) in angles for n in numbers)
 
 
-def _left_out(items: dict[str, Item], plies: bool, sentence: str, out: Form) -> None:
+def _left_out(items: dict[str, Item], plies: bool, sentence: str, of_plies: str, out: Form) -> None:
     """What the message says has changed and the form does not hold: told to the model once, then asked. The words are looked for only to
     doubt the form, never to read a value."""
     text = dp.OTHER_MOVED.sub(" ", _plain(sentence))
+    if of_plies and _REORDER.search(_plain(of_plies)):  # plies that change places are moved, not the damage
+        text = text.replace(_plain(of_plies), " ")
     if {"damage_depth", "damage_width"} & set(items):  # "one ply further down", "3 mm further out": how deep or how wide, which the form has; an amount it leaves out is asked
         text = re.sub(r"\b(?:further|farther)\s+(?:down|in|into|out|through)\b", " ", text)
     for what, words, given in (("damage_x", _ELSEWHERE, any(w in items for w in PLACE)),
@@ -1079,7 +1089,11 @@ def _read(args: dict[str, Any], sentence: str, offer: pp.Offer, stated: dict[str
     _patch(items, message, lengths, counts, sentence, offer, read_, out)
     if not out.reasons and not out.ask:
         _whose(items, sentence, offer, read_)
-        _left_out(items, bool(out.typed), sentence, out)
+        side = depth.get("from") or "side_a" if isinstance(depth, dict) else "side_a"
+        doubt, ask = damage_doubts.of(items, read_, message, sentence, known, (float(held["diameter_mm"]), [float(v) for v in held["at_mm"]], side, {"plies": depth["plies"]} if isinstance(depth, dict) and depth.get("plies") else depth), bool(out.typed))
+        out.reasons += [doubt] if doubt else []
+        out.ask = ask if not read_.asks else None
+        _left_out(items, bool(out.typed), sentence, str(args.get("plies_words") or "") if out.typed else "", out)
     read_.used = out.used
     out.damage = read_
     for tool, typed in out.typed:

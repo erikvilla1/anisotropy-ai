@@ -440,7 +440,7 @@ def _across(ident: str, offer: pp.Offer, wall: pp.Wall) -> tuple[int, int, float
 
 def wrong_edge(phrase: str, group: Any, offer: pp.Offer) -> str | None:
     """What the words measure from, where it is not the edge group planned for it: "the clamped end" for one no support holds, or an x or a y it does not stand at."""
-    for said, key in ((r"clamp\w*|fixed|held|built[\s-]?in|gripped|support\w*", "supports"), (r"load\w*|pulled", "loads")):
+    for said, key in ((r"clamp\w*|fixed|held|built[\s-]?in|gripped|support\w*", "supports"), (r"load\w*|pull\w*", "loads")):
         on = {(edge.get("wall"), edge.get("edge")) for one in offer.setup.get(key) or [] for edge in one.get("on") or [] if isinstance(edge, dict)}
         on = {pair for pair in on if pair[1]}
         if on and not re.search(r"\bboth\b", phrase) and re.search(rf"\b(?:{said})\b", phrase) and not re.search(r"\b(?:un|not)", phrase) and not on & {edge.key for edge in group.edges}:
