@@ -26,7 +26,9 @@ Option 3.
 - **Code decides the kind.** A patch on top, flush in steps, or a flush scarf, from what the words say was done. Steps alone say neither: then the card asks. A bolted patch or a joint is not of this form, and the page goes on as today.
 - **Set up by the repair's own tools.** The values go to `describe_repair` or `describe_scarf`, so every check they make is made. A size, a load over its width, a stress or a strain is turned by arithmetic that the card shows.
 - **Asked in one go, and only what the questions need.** The engine's own list of what is missing, made shorter or longer by the questions: a size needs no glue, a margin needs a load and a strength, and a size that is asked for is looked for and not asked back.
+- **Where the kind of repair is open,** the card asks for it and, in the same go, for what each kind would still need.
 - **What is assumed is shown** with its choice: the direction of 0°, a pull, one ply a step.
+- **Temperatures with no thermal expansion** give no strain, so they are left out, and the card and each answer say so. One expansion stated asks for the other.
 - **Published values** are taken for a ply material the message names, and for a glue only where the engineer asks or says yes on the card; never one chosen for them (ADR-0240).
 - **Every question has its answer or its reason,** in the order asked, each other value as a case of its own from the repair as it stands.
 - **Off.** No route and no page uses the reading yet. They come behind a switch that stays off until 20 sealed messages by another writer are passed and the founder says yes.
@@ -37,7 +39,8 @@ The marks, set before the run: at least 95 % of the values right; at least 18 of
 
 - The plate's reader after the move gives the same result as before it: every result of its judge and its check in the tests of the reader, its setup, its bank and its practice card is the same, 212 of 212 compared byte for byte, and so is the digest of its words and form.
 - `api/tests/test_repair_reader.py` and `test_repair_reading_bank.py` hold the judge, the setup and the answers with readings written by hand; the values of the answers are compared with the engine's own reports.
-- No evidence yet of how well the real model fills the form: the bank `repair-reading.json` has not been asked, and the sealed test has not been run.
+- The first try of the bank `repair-reading.json` with the real model, 2026-12-31, run 52868092348: 101 of 106 values right by its marks, and 10 of 14 messages with no miss. The misses that were faults of the code are mended here: a cut's flat bottom that was read and asked for again, expansions asked for because two temperatures were named, and too little asked for where the kind of repair is open.
+- The sealed test has not been run.
 
 ## Consequences
 

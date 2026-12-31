@@ -195,7 +195,9 @@ laminate given by one modulus, or the glue. Xt, Xc, Yt, Yc and S are a ply's str
 compressive_strength are of a laminate or a patch given as one material. For the glue, shear_modulus, shear_strength, also when it is called the glue's
 allowable, yield or strength alone, peel_strength, plastic_strain past its elastic limit, and total_strain to failure. load_force_per_width, load_force for a total force, load_stress and
 load_strain are the load carried by the laminate; the unit decides when the word is loose. width, of load, is the width a total force acts
-on. safety is a factor of safety. cure and service are temperatures, change a difference. energy is a fracture energy.
+on. safety is a factor of safety. cure and service are temperatures, change a difference. energy is a fracture energy. alpha is
+the thermal expansion of a laminate or a patch along the load, alpha1 and alpha2 a ply's along and across its fibres; the unit is copied with its power of ten and its
+degree. length, of damage, is its size along the load, also when it is the flat bottom of a cut.
 
 times_of names the size that a value multiplies when it is stated as a multiple or a share of another. lowered is by when the words take a share off a value,
 as in 15 % lower, and to when they leave a share of it, as in 85 % of; then value is the share, and of and what say which value it lowers. to is the upper end of a range. also_value and also_unit

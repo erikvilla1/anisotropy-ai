@@ -40,7 +40,7 @@ _THROUGH = {"E3": "stress", "G13": "stress", "G23": "stress", "nu13": None, "nu2
 _STRENGTHS = {"Xt": "F1t", "Xc": "F1c", "Yt": "F2t", "Yc": "F2c", "S": "F6"}
 _CONSTANTS = (*_PLY, *_THROUGH, "E", "nu", *_STRENGTHS, "strength", "compressive_strength", "alpha1", "alpha2", "alpha")
 # values that say one thing in different ways: a new one stands in place of the others
-INSTEAD = (("taper.slope", "taper.angle", "taper.taper_length", "taper.length_per_ply"), ("taper.steps", "taper.plies_per_step"), ("damage.diameter", "damage.radius"),
+INSTEAD = (("taper.slope", "taper.angle", "taper.taper_length", "taper.length_per_ply"), ("taper.steps", "taper.plies_per_step"), ("damage.diameter", "damage.radius", "damage.length"),
            ("patch.first_overlap", "patch.whole_overlap", "patch.overlap", "patch.outer_diameter"), ("taper.depth", "taper.plies_removed"),
            ("load.force_per_width", "load.force", "load.stress", "load.strain"), ("glue.shear_modulus", "glue.E"), ("glue.plastic_strain", "glue.total_strain"))
 FIELD = {"laminate": "laminate", "both": "laminate", "patch": "patch", "cover": "cover", "glue": "glue", "damage": "damage", "taper": "taper", "load": "loads", "panel": "damage"}
@@ -74,6 +74,7 @@ class Case:
     table: dict[str, Any] | None = None
     missing: list[str] = field(default_factory=list)
     problem: str | None = None
+    left_out: str = ""  # what the words name and the answers are without, said with each of them
     factor: float = 1.0
     looked: tuple[str, float, float] | None = None  # the size a question asks for and the range it is looked for in, where the words give no size of it
 
@@ -227,7 +228,7 @@ class _Work:
             if not stepped and self.kind != "flush":
                 return
             per = Decimal(1)
-            self.note("taper", "one_ply_a_step", "The words do not say how many plies end at each step. I take one.")
+            self.note("taper", "one_ply_a_step", "I take one ply ending at each step.")
         if per is not None:
             self.per = int(per)
         if steps is not None:
@@ -301,6 +302,9 @@ class _Work:
 
     def damage(self) -> Decimal | None:
         diameter, radius = self.one("damage.diameter"), self.one("damage.radius")
+        if diameter is None and radius is None and (length := self.one("damage.length")) is not None:
+            self.note("damage", "length_along", f"I take the damage's length, {self.write(length, 'length')}, as its size along the load.")
+            return length
         return diameter if diameter is not None else None if radius is None else 2 * radius
 
     def overlap(self) -> Decimal | None:
@@ -522,6 +526,11 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
     put("panel.width", work.one("panel.width") or (work.one("load.width") if work.one("load.force") is not None else None), "length")
     load = work.pull()
     put("applied.load", None if load is None else work.sign * load, "N")
+    if work.said["library"].get("glue") and "glue.thickness" not in work.values and "thickness" in glue:
+        work.note("glue", "bondline_as_tested", f"The words give no glue thickness. I take {work.write(glue['thickness'], 'length')}, the bond line of the published test.")
+    if not external and lengths and work.steps and work.steps > 1:
+        ledges = work.steps - 1
+        work.note("taper", "floor_is_a_step", f"The deepest step is the floor of the cut, as wide as the damage, so {work.steps} steps make {ledges} {'ledge' if ledges == 1 else 'ledges'} on each side.")
     _left_out(work, glue, scarf=False)
 
     wants, strength = _wants(asks), "shear_strength" in glue
@@ -615,8 +624,8 @@ def _left_out(work: _Work, glue: dict[str, Decimal], scarf: bool) -> None:
         return
     if "plastic_strain" in glue:
         work.note("glue", "plastic_not_used", "The hand calculation of steps stops where the glue first yields, so the strain past that is not used.")
-    if any(f"load.{key}" in work.values for key in ("cure", "service", "change")):
-        work.note("loads", "temperature_not_used", "The hand calculation of a stepped patch leaves the temperature out.")
+    if any(f"load.{key}" in work.values for key in ("cure", "service", "change")) or any(key.split(".")[1].startswith("alpha") for key in work.values):
+        work.note("loads", "temperature_not_used", "The hand calculation of a stepped patch leaves the temperature and the thermal expansions out.")
     if any(f"{member}.{key}" in work.values for member in ("laminate", "patch", "cover", "both") for key in (*_STRENGTHS, "strength", "compressive_strength")):
         work.note("laminate", "strengths_not_used", "The hand calculation of steps holds the glue to its strength, not the plies, so the plies' strengths are not used.")
 
@@ -630,6 +639,11 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
         if value is not None:
             unit, size = work.units[kind] if kind else (None, Decimal(1))
             entries.append({"path": path, "value": _number(value / size) if isinstance(value, Decimal) else value, "unit": unit})
+
+    def expansions(member: str, held: dict[str, Decimal]) -> None:
+        for key, name in (("alpha", "thermal_expansion"), ("alpha1", "alpha1"), ("alpha2", "alpha2")):
+            if key in held:
+                entries.append({"path": f"{member}.{name}", "value": _number(held[key]), "unit": "1/degC"})
 
     put("units", work.said["units"])
     for member in ("laminate", "patch"):
@@ -649,6 +663,7 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
                 put(f"{member}.layup", "[" + "/".join(f"{angle:g}" for angle in plies) + "]")
             if member == "patch" and not own:
                 continue
+            expansions(member, held)
             if record and "E1" not in held:
                 put(f"{member}.library", record)
                 listed = library_material(record).ply_thickness_m
@@ -665,6 +680,7 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
             put(f"{member}.modulus", held.get("E"), "stress")
             put(f"{member}.tension_strength", held.get("strength") or held.get("Xt"), "stress")
             put(f"{member}.compression_strength", held.get("compressive_strength") or held.get("Xc"), "stress")
+            expansions(member, held)
             whole = work.of(member, "thickness") if f"{member}.thickness" in work.values or member == "laminate" else None
             put(f"{member}.thickness", whole if whole is not None else work.thickness() if member == "laminate" else None, "length")
     find = any(one["what"] == "needed_size" and one.get("find") not in ("bondline", "cover_overlap") for one in asks) and not any(f"taper.{key}" in work.values for key in ("slope", "angle", "taper_length", "length_per_ply"))
@@ -717,6 +733,13 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
         out.table = {"size_only": _number((damage + 2 * run) / size), "unit": unit}
         return
     table = describe_scarf(None, entries)
+    if table.get("temperature") and not any(f"{member}.{key}" in work.values for member in ("laminate", "patch", "both") for key in ("alpha", "alpha1", "alpha2")) \
+            and any("thermal expansion" in words for words in scarf_left(table)):  # temperatures alone give no strain: with no expansion said at all, the rest is worked and the gap is told
+        entries[:] = [entry for entry in entries if not entry["path"].startswith("temperature.")]
+        table = describe_scarf(None, entries)
+        out.left_out = "The strain left by the change of temperature is not in it, because no thermal expansion is stated."
+        work.note("loads", "temperature_left_out", "The words give temperatures and no thermal expansion, so the strain the change of temperature leaves in the glue is not worked. "
+                  "To have it in, state the expansion of the laminate and of the patch along the load.")
     strength = "shear_strength" in glue
     missing = _also_needed(scarf_left(table), wants, load is not None, strength)
     if load is None and any(n.code == "force_no_width" for n in work.notes):
@@ -758,7 +781,14 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
                 why = held.problem or f"it still needs {'; '.join(held.missing)}"
                 made = _entry(f"this repair cannot be worked, {why[:1].lower()}{why[1:].rstrip('.')}." if lead else f"This repair cannot be worked: {why}")
             else:
-                made = _scarf_answer(held, one) if held.kind == "scarf" else _stepped_answer(held, one)
+                answer = _scarf_answer if held.kind == "scarf" else _stepped_answer
+                made = answer(held, one)
+                if changes and base.kind == held.kind and made["value"] is not None and made["words"] == answer(base, one)["words"]:  # said, so that it does not read as a change left out
+                    hole = held.kind != "scarf" and all(change["key"] in ("damage.diameter", "damage.radius", "damage.length") for change in changes)
+                    made = made | {"words": f"{made['words']} That is the same as without the change" + (
+                        ": the hand calculation follows one strip along the load, and the hole's size is not in it." if hole else ".")}
+                if held.left_out and made["value"] is not None and one["what"] != "size":
+                    made = made | {"words": f"{made['words']} {held.left_out}"}
                 for words in _limits(held):
                     if words not in out["limits"]:
                         out["limits"].append(words)
@@ -784,6 +814,14 @@ def _signed(value: float) -> str:
     return f"{'+' if value >= 0 else '−'}{abs(value):.2f}"
 
 
+def _at_the_load(limit: float, load: float, factor: float, force: str) -> str:
+    """Said with the load at which the glue first yields, wherever the message states a load that is past it."""
+    if abs(load) * factor <= limit * (1 + 1e-6):
+        return ""
+    by = "" if factor == 1 else f" times the factor of safety of {factor:g}"
+    return f" The {shown(abs(load))} {force} stated{by} is past that, so the glue has yielded there."
+
+
 def _nothing(one: dict[str, Any]) -> dict[str, Any]:
     return _entry(f"The repair's calculations have no answer for “{one['quote'].strip()}”, so I give none.")
 
@@ -800,6 +838,7 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
     force, stress = units["force"], units["stress"]
     limit = None if limit is None else abs(limit)
     by = "" if factor == 1 else f" times the factor of safety of {factor:g}"
+    at_load = "" if limit is None or not load else _at_the_load(limit, load, factor, force)
     if what in ("margin", "holds") and limit is not None and load:
         kept = factored(limit, load, factor)
         words = f"the glue starts to yield in shear at {shown(limit)} {force}, against the {shown(abs(load))} {force} asked{by}."
@@ -809,9 +848,9 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
     if what in ("load_carried", "elastic_limit_load") and limit is not None:
         allows = "" if factor == 1 else f" With the factor of safety of {factor:g} that allows {shown(limit / factor)} {force}."
         said = "The glue starts to yield in shear at" if what == "elastic_limit_load" else "By hand, the repair can be followed up to where its glue starts to yield in shear,"
-        return _entry(f"{said} {shown(limit)} {force}.{allows}", "elastic limit load", limit, force)
+        return _entry(f"{said} {shown(limit)} {force}.{allows}{at_load}", "elastic limit load", limit, force)
     if what == "first_failure":
-        return _entry(FIRST_BY_HAND + ("" if limit is None else f" The glue starts to yield in shear at {shown(limit)} {force}."), "elastic limit load", limit, force)
+        return _entry(FIRST_BY_HAND + ("" if limit is None else f" The glue starts to yield in shear at {shown(limit)} {force}.{at_load}"), "elastic limit load", limit, force)
     if what == "bond_shear" and lap.get("answer"):
         peak = answer["peak_shear"]
         name = lap["steps"][peak["step"] - 1]["name"]
@@ -873,10 +912,11 @@ def _scarf_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
             return _entry(f"{'No' if margin < -1e-6 else 'Yes, as far as it is checked' if unheld else 'Yes'}: {words}", "margin", margin)
         if what in ("load_carried", "first_failure"):
             allows = "" if factor == 1 else f" With the factor of safety of {factor:g} that allows {shown(strong['load'] / factor)} {force}."
-            return _entry(f"{against[:1].upper()}{against[1:]}.{allows}{but}", "load carried", strong["load"], force)
+            short = f" That is less than the {shown(load)} {force} stated{by}." if load and strong["load"] < load * factor * (1 - 1e-6) else ""
+            return _entry(f"{against[:1].upper()}{against[1:]}.{allows}{short}{but}", "load carried", strong["load"], force)
         if what == "elastic_limit_load":
             limit = report["bond"]["elastic_limit"]
-            return _entry(f"The glue reaches its elastic limit at {shown(limit)} {force}.", "elastic limit load", limit, force)
+            return _entry(f"The glue reaches its elastic limit at {shown(limit)} {force}.{_at_the_load(limit, load, factor, force) if load else ''}", "elastic limit load", limit, force)
         if what == "share_of_undamaged":
             share = strong["of_undamaged"]
             return _entry("The laminate's own strength is not stated, so there is no undamaged strength to take a share of." if share is None else

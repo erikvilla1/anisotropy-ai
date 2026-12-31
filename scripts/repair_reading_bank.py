@@ -50,14 +50,21 @@ def graded(want: dict[str, Any], got: dict[str, Any] | None) -> dict[str, list[s
     said = setup["said"]
     if "kind" in want and said["kind"] != want["kind"]:
         out["kind"].append(f"it is {said['kind']}, not {want['kind']}")
-    for key, size in values.items():
-        had = said["values"].get(key)
+    for key, size in values.items():  # a value the form has two right places for is wanted under "a|b", in either and not in both
+        had = next((said["values"][name] for name in key.split("|") if name in said["values"]), None)
         wanted = size if isinstance(size, list) else [size]
         if had is None or len(had) != len(wanted) or not all(_near(w, h) for w, h in zip(wanted, had, strict=True)):
             out[f"value {key}"].append(f"{key} is {had}, not {size}")
-    extra = sorted(set(said["values"]) - set(values) - set(want.get("may", [])))
-    if extra:
-        out["nothing else read"] = [f"{key} is read as {said['values'][key]}, and the bank has no such value" for key in extra]
+    extra = sorted(set(said["values"]) - {next((name for name in key.split("|") if name in said["values"]), key) for key in values})
+    may, more = want.get("may", {}), []  # values a right reading may hold or leave out, each with its size, so that a wrong one still counts
+    for key in extra:
+        held = said["values"][key]
+        if key not in may:
+            more.append(f"{key} is read as {held}, and the bank has no such value")
+        elif len(held) != 1 or not _near(may[key], held[0]):
+            more.append(f"{key} is {held}, not {may[key]}")
+    if more:
+        out["nothing else read"] = more
     for of, plies in want.get("layups", {}).items():
         had = "/".join(f"{angle:g}" for angle in said["layups"].get(of, []))
         if had != plies:
@@ -105,6 +112,7 @@ def shown(got: dict[str, Any] | None) -> str:
     out += [f"Not used: {words}" for words in got["reading"]["setup"]["not_used"]]
     worked = got["worked"] or {}
     out += [f"To settle: {words}" for words in got["settle"]] + [f"Answer {one['n']}: {one['words']}" for one in worked.get("answers", [])]
+    out += [f"Said beside the answers: {words}" for words in worked.get("limits", [])]
     return "\n".join(out + ([f"Not worked: {worked['problem']}"] if worked.get("problem") else []))
 
 

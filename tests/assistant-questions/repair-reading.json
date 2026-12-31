@@ -166,13 +166,13 @@
       "patch.thickness": 0.002032,
       "patch.E": 68947572931.68361,
       "patch.nu": 0.33,
-      "patch.whole_overlap": 0.03175,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.03175,
       "load.force": 40033.99453734449,
       "load.width": 0.15239999999999998
      },
-     "may": [
-      "panel.width"
-     ],
+     "may": {
+      "panel.width": 0.1524
+     },
      "layups": {
       "laminate": "0/45/-45/90/0/45/-45/90/90/-45/45/0/90/-45/45/0"
      },
@@ -230,7 +230,7 @@
       "taper.slope": 30,
       "laminate.ply_thickness": 0.00013969999999999998,
       "glue.thickness": 0.000127,
-      "damage.diameter": 0.0508,
+      "damage.length|damage.diameter": 0.0508,
       "laminate.E1": 148237281803.11975,
       "laminate.E2": 8963184481.11887,
       "laminate.G12": 4826330105.217853,
@@ -239,11 +239,11 @@
       "glue.shear_strength": 41368543.759010166,
       "load.force_per_width": 350253.67049295275
      },
-     "may": [
-      "taper.depth",
-      "taper.plies_removed",
-      "laminate.plies"
-     ],
+     "may": {
+      "taper.depth": 0.001397,
+      "taper.plies_removed": 10,
+      "laminate.plies": 20
+     },
      "sense": "compression",
      "through": false,
      "asks": [
@@ -273,14 +273,13 @@
       "glue.thickness": 0.0002,
       "glue.shear_modulus": 750000000.0,
       "glue.shear_strength": 40000000.0,
-      "load.strain": 0.0025
+      "load.strain": 0.0025,
+      "both.ply_thickness|laminate.ply_thickness": 0.000127
      },
-     "may": [
-      "both.ply_thickness",
-      "laminate.ply_thickness",
-      "patch.ply_thickness",
-      "taper.plies_per_step"
-     ],
+     "may": {
+      "patch.ply_thickness": 0.000127,
+      "taper.plies_per_step": 1
+     },
      "layups": {
       "patch": "45/0/-45/-45/0/45",
       "laminate": "45/0/-45/90/0/90/90/0/90/-45/0/45"
@@ -321,18 +320,16 @@
      "values": {
       "taper.plies_per_step": 2,
       "taper.step_length": 0.015,
-      "cover.overlap": 0.012,
+      "cover.overlap|cover.first_overlap|cover.whole_overlap": 0.012,
       "damage.diameter": 0.025,
-      "laminate.ply_thickness": 0.00013000000000000002,
+      "both.ply_thickness|laminate.ply_thickness": 0.00013000000000000002,
       "glue.thickness": 0.0001,
       "load.force_per_width": 400000.0
      },
-     "may": [
-      "both.ply_thickness",
-      "cover.first_overlap",
-      "cover.whole_overlap",
-      "cover.plies"
-     ],
+     "may": {
+      "cover.plies": 1,
+      "patch.ply_thickness": 0.00013
+     },
      "layups": {
       "laminate": "0/45/-45/90/0/45/-45/90/90/-45/45/0/90/-45/45/0",
       "cover": "0"
@@ -368,7 +365,15 @@
      "asks": [
       "holds"
      ],
-     "not_used": []
+     "not_used": [],
+     "settle": [
+      "on top or set in a cut",
+      "ply order",
+      "the laminate's material",
+      "shear modulus",
+      "shear strength",
+      "by which repair it is"
+     ]
     },
     "judge": "tapered alone does not say on top or cut in; quasi-isotropic gives no ply order; what is missing is asked for together"
    },
@@ -428,13 +433,12 @@
       "glue.shear_modulus": 400000000.0,
       "glue.shear_strength": 45000000.0,
       "load.force_per_width": 100000.0,
-      "load.safety": 2
+      "load.safety": 2,
+      "both.ply_thickness|laminate.ply_thickness": 0.0002
      },
-     "may": [
-      "both.ply_thickness",
-      "laminate.ply_thickness",
-      "patch.ply_thickness"
-     ],
+     "may": {
+      "patch.ply_thickness": 0.0002
+     },
      "sense": "tension",
      "asks": [
       "needed_size"
@@ -465,14 +469,12 @@
       "glue.thickness": 0.00015,
       "glue.shear_modulus": 700000000.0,
       "glue.shear_strength": 40000000.0,
-      "load.force_per_width": 120000.0
+      "load.force_per_width": 120000.0,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.025
      },
-     "may": [
-      "patch.overlap",
-      "patch.whole_overlap",
-      "patch.first_overlap",
-      "laminate.plies"
-     ],
+     "may": {
+      "laminate.plies": 4
+     },
      "sense": "compression",
      "asks": [
       "margin"
@@ -485,6 +487,40 @@
     "judge": "a sandwich: whether to work the face sheet alone is asked; no steps"
    },
    "source": "made up for ADR-0254, 2026-12-30"
+  },
+  {
+   "ask": "We bond a titanium patch into a 5 degree scarf that runs through a 3 mm carbon skin. Skin: 70 GPa along the load, expansion 2.5e-6 per °C. Patch: 114 GPa, 8.6e-6 per °C. The film cures at 175 °C and flies at -55 °C; it is 0.2 mm thick with a shear modulus of 0.8 GPa and a shear strength of 40 MPa. What tension will the glue take before it yields, per unit width?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "kind": "scarf",
+     "values": {
+      "taper.angle": 5,
+      "laminate.thickness": 0.003,
+      "laminate.E": 70000000000.0,
+      "laminate.alpha": 2.5e-06,
+      "patch.E": 114000000000.0,
+      "patch.alpha": 8.6e-06,
+      "load.cure": 175,
+      "load.service": -55,
+      "glue.thickness": 0.0002,
+      "glue.shear_modulus": 800000000.0,
+      "glue.shear_strength": 40000000.0
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "elastic_limit_load|load_carried"
+     ],
+     "settle": [],
+     "not_used": []
+    },
+    "judge": "each side has its own thermal expansion, so the strain the cure leaves is worked and nothing is asked; a metal patch in a scarf"
+   },
+   "source": "made up for ADR-0254, 2026-12-31"
   }
  ]
 }

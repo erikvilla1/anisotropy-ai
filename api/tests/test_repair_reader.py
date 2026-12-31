@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 
 import pytest
-from repair_readings import FLUSH, ON_TOP, SCARF, WHOLE, ask, flush, layup, member, on_top, reading, said, scarf, value, whole
+from repair_readings import FLUSH, ON_TOP, PLY, SCARF, WHOLE, ask, flush, layup, member, on_top, ply, reading, said, scarf, value, whole
 from schema_limits import assert_within_limits
 
 from anisotropy_api import repair_reader, repair_setup, specialists
@@ -224,3 +224,100 @@ def test_a_choice_never_changes_what_the_model_read():
     before = copy.deepcopy(raw)
     read(raw, ON_TOP, {"sense": "compression", "zero": "across"})
     assert raw == before
+
+
+POCKET = (f"A pocket was ground into a 16-ply laminate [45/0/-45/90]2s, 0.18 mm a ply, on a slope of 1:20 and to 0.5 of its depth, its flat bottom 60 mm long. {PLY}. The film is 0.2 mm thick with a shear "
+          "modulus of 0.6 GPa and a shear strength of 36 MPa. 350 N/mm in tension. What is the margin?")
+
+
+def test_the_damages_length_is_its_size_along_the_load():
+    raw = reading(place=said("cut_in", "ground into"), cut=said("slope", "a slope of 1:20"), held=said("bonded", "The film"), through=said("part", "0.5 of its depth"), sense=said("tension", "in tension"),
+                  layups=[layup("laminate", "[45/0/-45/90]2s", "[45/0/-45/90]_2s", count="16", count_quote="16-ply")],
+                  values=[value("laminate", "ply_thickness", "0.18", "mm"), value("taper", "slope", "20", "", "1:20"), value("damage", "length", "60", "mm", "flat bottom 60 mm long"), *ply(),
+                          value("taper", "depth", "0.5", "", "0.5 of its depth", times_of="laminate_thickness"), value("glue", "thickness", "0.2", "mm"), value("glue", "shear_modulus", "0.6", "GPa"),
+                          value("glue", "shear_strength", "36", "MPa"), value("load", "load_force_per_width", "350", "N/mm")], asks=[ask("margin", "What is the margin")])
+    shown = read(raw, POCKET)
+    assert repair_reader.to_settle(shown) == [] and "length_along" in codes(shown, "damage")
+    assert repair_setup.case(shown["setup"]["said"], shown["setup"]["asks"]).table["damage"]["length"] == 60
+
+
+WARM = ("Bonded scarf at 3 degrees through a 4 mm laminate of modulus 60 GPa; the patch has a modulus of 30 GPa. The paste is 0.25 mm thick, G = 1.1 GPa, shear strength 32 MPa. "
+        "Cured at 120 °C, used at 20 °C. What tension does it carry?")
+
+
+def warm(*more: dict) -> dict:
+    return reading(place=said("cut_in", "scarf"), cut=said("slope", "scarf at 3 degrees"), held=said("bonded", "Bonded scarf"), through=said("through", "through a 4 mm laminate"), sense=said("tension", "tension"),
+                   values=[value("taper", "angle", "3", "degrees"), value("laminate", "thickness", "4", "mm"), value("laminate", "E", "60", "GPa"), value("patch", "E", "30", "GPa"), value("glue", "thickness", "0.25", "mm"),
+                           value("glue", "shear_modulus", "1.1", "GPa", "G = 1.1 GPa"), value("glue", "shear_strength", "32", "MPa"), value("other", "cure", "120", "°C"), value("other", "service", "20", "°C"), *more],
+                   asks=[ask("load_carried", "What tension does it carry")])
+
+
+def test_temperatures_with_no_expansion_are_told_as_left_out_and_never_asked_about():
+    shown = read(warm(), WARM)
+    assert repair_reader.to_settle(shown) == [] and "temperature_left_out" in codes(shown, "loads")
+    assert "Cure temperature: 120 °C" in [line["text"] for line in shown["fields"]["loads"]["lines"]]
+    assert "no thermal expansion is stated" in repair_reader.worked(shown)["answers"][0]["words"]
+
+
+def test_expansions_that_are_stated_are_worked_with_and_one_alone_asks_for_the_other():
+    message = WARM + " Thermal expansion is 3e-6 /°C for the laminate and 12 ppm/°C for the patch."
+    both = [value("laminate", "alpha", "3e-6", "/°C"), value("patch", "alpha", "12", "ppm/°C")]
+    shown = read(warm(*both), message)
+    table = repair_setup.case(shown["setup"]["said"], shown["setup"]["asks"]).table
+    assert table["laminate"]["thermal_expansion"] == pytest.approx(3e-6) and table["patch"]["thermal_expansion"] == pytest.approx(12e-6)
+    got = repair_reader.worked(shown)["answers"][0]
+    assert got["value"] != pytest.approx(repair_reader.worked(read(warm(), WARM))["answers"][0]["value"]) and "no thermal expansion" not in got["words"]
+    alone = read(warm(both[0]), WARM + " Thermal expansion is 3e-6 /°C for the laminate.")
+    assert [words for words in repair_reader.to_settle(alone) if "expansion" in words] == ["Still needed: the patch's thermal expansion along the load."]
+
+
+@pytest.mark.parametrize(("size", "unit", "wanted"), [("23e-6", "1/K", 23e-6), ("23", "x 10^-6 /°C", 23e-6), ("23", "µm/m·°C", 23e-6), ("13", "ppm/°F", 23.4e-6), ("-0.5", "10⁻⁶/K", -0.5e-6),
+                                                      ("13", "µin/in/°F", 23.4e-6), ("2.3", "e-6 per degree C", 2.3e-6), ("23", "/°C", None), ("23e-6", "", None)])
+def test_an_expansion_is_taken_for_each_kelvin_or_not_at_all(size, unit, wanted):
+    got = repair_reader.per_degree(repair_reader.number(size), unit)
+    assert got is None if wanted is None else float(got) == pytest.approx(wanted)
+
+
+def test_where_the_kind_is_open_the_card_asks_for_what_each_kind_needs_in_the_same_go():
+    message = "Tapered patch on a 3 mm thick quasi-isotropic skin, hole 1 in. Bondline 0.2 mm. 150 kN/m. Is it OK?"
+    raw = reading(layups=[layup("laminate", "quasi-isotropic", form="class")], asks=[ask("holds", "Is it OK")],
+                  values=[value("laminate", "thickness", "3", "mm"), value("damage", "diameter", "1", "in"), value("glue", "thickness", "0.2", "mm"), value("load", "load_force_per_width", "150", "kN/m")])
+    settle = repair_reader.to_settle(read(raw, message))
+    assert any("the laminate's material" in words for words in settle) and not any("laminate's layup" in words or "laminate's ply thickness" in words for words in settle)
+    kinds = next(words for words in settle if words.startswith("Then, by which repair it is"))
+    assert "on top of the laminate, the patch's layup" in kinds and "the scarf's slope" in kinds and "the adhesive's shear modulus" not in kinds
+
+
+def test_a_smallest_size_says_why_none_smaller_was_worked():
+    said_ = {"kind": "external", "units": "mm-MPa", "values": {"both.ply_thickness": ["0.0002"], "taper.plies_per_step": ["1"], "damage.diameter": ["0.025"], "patch.first_overlap": ["0.01"],
+             "glue.thickness": ["0.0002"], "glue.shear_modulus": ["4e8"], "glue.shear_strength": ["4.5e7"], "load.force_per_width": ["1e5"]}, "layups": {"laminate": [0, 90, 90, 0]},
+             "library": {"laminate": "as4-3501"}, "names": {}, "same": {"patch": {"material": True, "layup": True}}, "lowered": [], "choices": {}, "sense": "tension", "cut": "steps"}
+    words = repair_setup.answers(said_, [{"what": "needed_size", "find": "step_length", "quote": "", "cases": []}])["answers"][0]["words"]
+    assert "At 0.2 mm: The bondline must be thinner than a step" in words and "was not tried" not in words
+
+
+def test_a_load_past_the_glues_first_yield_is_said_with_it_and_a_hole_that_changes_nothing_says_why():
+    raw, message = whole(), WHOLE.replace("180 N/mm", "480 N/mm").replace("What if the steps were 12 mm?", "What if the hole were 60 mm?")
+    raw["values"][-1] |= {"value": "480", "quote": "480 N/mm"}
+    raw["asks"] = [ask("elastic_limit_load", "What is the margin"), ask("elastic_limit_load", "What if the hole were 60 mm", value("damage", "diameter", "60", "mm", "60 mm")),
+                   ask("bond_shear", "the highest shear in the glue"), ask("share_of_undamaged", "How much of the undamaged strength do we get back")]
+    first, second = repair_reader.worked(read(raw, message))["answers"][:2]
+    assert first["value"] < 480 and "The 480 N/mm stated is past that" in first["words"]
+    assert second["value"] == first["value"] and "the hole's size is not in it" in second["words"]
+    raw["values"][-1] |= {"value": "180", "quote": "180 N/mm"}
+    assert "past that" not in repair_reader.worked(read(raw, message.replace("480", "180")))["answers"][0]["words"]
+
+
+def test_the_card_says_what_it_takes_for_the_glues_thickness_the_steps_and_the_direction_of_a_load():
+    raw = flush()
+    shown = read(raw, FLUSH)
+    flags = {flag["code"]: flag["words"] for flag in shown["fields"]["taper"]["flags"]}
+    assert "2 steps make 1 ledge on each side" in flags["floor_is_a_step"] and "past the cut's edge" in shown["fields"]["cover"]["lines"][0]["text"]
+    message = "Bonded patch, 5 plies in steps of 12 mm, over a 50 mm hole. What load can it carry?"
+    raw = reading(place=said("on_top", "over a 50 mm hole"), values=[value("taper", "step_length", "12", "mm"), value("patch", "plies", "5", "", "5 plies"), value("damage", "diameter", "50", "mm")],
+                  asks=[ask("load_carried", "What load can it carry")])
+    assert codes(read(raw, message), "loads") == ["sense_assumed"]
+    said_ = read(whole(), WHOLE)["setup"]["said"]
+    said_ = said_ | {"values": {k: v for k, v in said_["values"].items() if not k.startswith("glue.")}, "library": {"glue": "fm-300"}}
+    notes = {note.code: note.words for note in repair_setup.case(said_, [{"what": "margin", "find": "none", "quote": "", "cases": []}]).notes}
+    assert "the bond line of the published test" in notes["bondline_as_tested"]

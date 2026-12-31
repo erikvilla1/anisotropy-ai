@@ -42,12 +42,13 @@ WHAT = (*LENGTHS, *STRESSES, *PLAIN, *STRAINS, "angle", "alpha1", "alpha2", "alp
 MEASURES = {**dict.fromkeys(LENGTHS, "length"), **dict.fromkeys(STRESSES, "pressure"), "load_force_per_width": "force_per_length", "load_force": "force", "load_stress": "pressure",
             "load_strain": "share", **dict.fromkeys(DEGREES, "temperature")}
 COUNTS = ("plies", "plies_removed", "steps", "plies_per_step")
-WORDS_OF = {"both": "laminate and patch", "taper": "", "cover": "cover plies"}
+WORDS_OF = {"both": "laminate and patch", "taper": "", "cover": "cover plies", "other": ""}
+EXPANSIONS = ("alpha", "alpha1", "alpha2")
 NAMES = {"first_overlap": "reach of its shortest plies past the hole's edge", "whole_overlap": "reach of its longest plies past the hole's edge", "overlap": "reach past the hole's edge",
          "outer_diameter": "width across", "taper_length": "length of the slope", "length_per_ply": "length for each ply", "step_length": "step length", "plies_per_step": "plies in each step",
          "plies_removed": "plies removed", "steps": "steps", "slope": "slope", "safety": "factor of safety", "load_force_per_width": "for each unit of width", "load_force": "in all",
          "load_stress": "as a stress", "load_strain": "as a strain", "cure": "cure temperature", "service": "temperature in use", "change": "temperature change", "nu": "Poisson's ratio",
-         "nu12": "ν12", "nu13": "ν13", "nu23": "ν23", "E": "Young's modulus", "ply_thickness": "ply thickness", "plies": "number of plies"}
+         "alpha": "thermal expansion along the load", "alpha1": "thermal expansion along the fibres", "alpha2": "thermal expansion across the fibres", "nu12": "ν12", "nu13": "ν13", "nu23": "ν23", "E": "Young's modulus", "ply_thickness": "ply thickness", "plies": "number of plies"}
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
 SAME = ("none", "material", "layup", "all")
 SENSES = ("tension", "compression", "shear", "bending", "not_said")
@@ -173,6 +174,8 @@ class _Judge(Reading):
             self.refuse(f"{what} is a value only under what a question changes; a {what} goes under {'members' if what == 'material' else 'layups'}")
             return None
         name = f"{WORDS_OF.get(of, of)} {NAMES.get(what, what.replace('_', ' '))}".strip()
+        if of == "cover":  # a cover ply runs on from the edge of the widest cut, not from the hole's
+            name = name.replace("the hole's edge", "the cut's edge")
         self.quoted(entry["quote"], f"the {name}")
         if entry["value"].strip() and entry["quote"].strip() and not writes(entry["quote"], entry["value"].strip()):
             self.refuse(f"the {name}: its quote {entry['quote']!r} does not hold the number {entry['value']}; quote the words with the number in them")
@@ -187,7 +190,7 @@ class _Judge(Reading):
         si = self._size(got, entry, name)
         text = got.text
         if si is None:
-            if what in ("energy", "alpha", "alpha1", "alpha2", "other"):
+            if what in ("energy", "other"):
                 shown.line(f"{name.capitalize()} {got.text}", entry["quote"])
             return None
         if entry["lowered"] != "no":
@@ -234,6 +237,11 @@ class _Judge(Reading):
             if got.known.system == "US":
                 return (value - 32) * 5 / 9
             return value - Decimal("273.15") if re.fullmatch(r"\s*(?:deg\w*\s*)?k(?:elvin)?\s*", entry["unit"], re.I) else value
+        if what in EXPANSIONS:
+            size = per_degree(value, entry["unit"])
+            if size is None:
+                self.shown[self.about].flag("expansion_unit", f"The {name} is written {got.text}, and I cannot tell what it is for each degree. What is it, such as 23e-6 per °C?", "missing")
+            return size
         wanted = MEASURES.get(what)
         if wanted is None:
             return None
@@ -422,6 +430,10 @@ class _Judge(Reading):
             pick = self.choices.get("sense")
             self.said["sense"] = pick if pick in ("tension", "compression") else "tension"
             shown.flag("sense_assumed", "The words do not say whether the load pulls or pushes. I take a pull.", "assumed", key="sense", options=[("tension", "It pulls"), ("compression", "It pushes")])
+        elif any(entry["what"] not in ("size", "stiffness_match", "other") for entry in self.raw["asks"]):  # no load is stated, and a load it takes is one of a pull or of a push
+            pick = self.choices.get("sense")
+            self.said["sense"] = pick if pick in ("tension", "compression") else "tension"
+            shown.flag("sense_assumed", "The words name no load and no direction for it. I take a pull.", "assumed", key="sense", options=[("tension", "It pulls"), ("compression", "It pushes")])
         self.about = "laminate"
         if zero == "across_load" or self.choices.get("zero") == "across":
             self.said["across"] = True
@@ -570,8 +582,12 @@ class _Judge(Reading):
         """The repair made of what was read: what was worked out or assumed for it, and what is still missing, each on its own field."""
         self.setup |= {"said": self.said, "asks": self.asked, "typical": self.typical}
         if self.said["kind"] is None:  # what every kind it may be still needs is asked with it, all in one go
-            each = [case(self.said | {"kind": kind}, self.asked).missing for kind in self.kinds]
-            self._lacks([words for words in each[0] if all(words in other for other in each)])
+            each = {kind: self._unasked(case(self.said | {"kind": kind}, self.asked).missing) for kind in self.kinds}
+            shared = [words for words in each[self.kinds[0]] if all(_asked_in(words, other) for other in each.values())]
+            self._lacks(shared)
+            more = {kind: [words for words in lacks if not any(_asked_in(one, [words]) for one in shared)] for kind, lacks in each.items()}
+            if any(more.values()):
+                self.shown["taper"].flag("by_kind", "Then, by which repair it is: " + "; ".join(f"for {_first_small(KIND_WORDS[kind])}, {', '.join(lacks)}" for kind, lacks in more.items() if lacks) + ".", "missing")
             return
         made = case(self.said, self.asked)
         for note in made.notes:
@@ -586,12 +602,45 @@ class _Judge(Reading):
             self.shown["kind"].flag("cannot_be_worked", made.problem)
 
 
+    def _unasked(self, missing: list[str]) -> list[str]:
+        """What is missing less what the card asks already in words of its own: a ply order it could not list, and with it the thickness of a ply
+        where the whole thickness is stated."""
+        codes = {name: {flag["code"] for flag in self.shown[name].flags} & {"class_only", "layup_not_read"} for name in ("laminate", "patch")}
+        whole = "laminate.thickness" in self.said["values"] and codes["laminate"]
+        return [words for words in missing if not (any(held and words.startswith(f"the {name}'s layup") for name, held in codes.items()) or whole and words in (
+            "the laminate's ply thickness", "the laminate's thickness"))]
+
     def _lacks(self, missing: list[str]) -> None:
         offered = {name for name in ("glue", "laminate") for flag in self.shown[name].flags if flag["code"] == "library"}  # a record offered holds them
-        missing = [words for words in missing if not ("glue" in offered and words.startswith("the adhesive's") or "laminate" in offered and words.startswith("the laminate's material"))]
+        missing = [words for words in self._unasked(missing) if not ("glue" in offered and words.startswith("the adhesive's") or "laminate" in offered and words.startswith("the laminate's material"))]
         self.setup["missing"] = missing
         for words in missing:
             self.shown[field_of(words)].flag("missing", f"Still needed: {words}.", "missing")
+
+
+def _first_small(words: str) -> str:
+    return words[:1].lower() + words[1:]
+
+
+def _asked_in(words: str, others: list[str]) -> bool:
+    """Whether a kind of repair that lacks `others` needs `words` too: named the same, or its laminate's material or plies, which each kind's
+    calculation asks for in its own words."""
+    return words in others or words.startswith("the laminate's") and any(other.startswith("the laminate's modulus along the load") for other in others)
+
+
+_DEGREE = re.compile(r"(?:deg(?:ree)?s?\s*)?°?\s*(kelvin|celsius|centigrade|fahrenheit|[ckf])\b", re.I)
+_MILLIONTHS = re.compile(r"ppm|micro|[µμu](?=\s*(?:m\b|in\b|ε|e\b|strain))|(?:x|×|·|\*)?\s*10\s*(?:\^|\*\*)?\s*(?:[-−–]\s*6|⁻⁶)|\be\s*[-−–]\s*0?6", re.I)
+_LARGEST_EXPANSION = Decimal("0.001")  # for one degree: ten times what a soft polymer grows, so a larger one has lost its power of ten
+
+
+def per_degree(value: Decimal, unit: str) -> Decimal | None:
+    """A thermal expansion for each kelvin, from its number and the unit as printed; None where the unit names no degree or the size cannot be one."""
+    rest = _MILLIONTHS.sub(" ", unit)
+    scaled = value.scaleb(-6) if rest != unit else value
+    degree = _DEGREE.search(rest)
+    if degree is None or abs(scaled) >= _LARGEST_EXPANSION:
+        return None
+    return scaled * Decimal("1.8") if degree.group(1)[0].lower() == "f" else scaled
 
 
 _ASK_WORDS = {"margin": "The margin", "load_carried": "The load the repair carries", "elastic_limit_load": "The load where the glue first yields", "first_failure": "What fails first",

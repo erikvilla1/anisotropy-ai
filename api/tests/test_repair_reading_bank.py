@@ -42,6 +42,15 @@ def test_a_question_wants_only_what_a_reading_holds(question):
     assert set(want) <= {"kind", "values", "may", "layups", "sense", "through", "across", "asks", "settle", "not_used"}
     assert all(what in ASKS for one in want.get("asks", []) for what in one.partition(" x")[0].split("|"))
     assert all(words in question["ask"] for words in want.get("not_used", []))
+    assert all(isinstance(size, int | float) for size in want.get("may", {}).values())  # a value that may be read is graded too
+
+
+def test_a_value_with_two_right_places_or_none_needed_is_still_graded_for_its_size():
+    want = {"values": {"laminate.ply_thickness|both.ply_thickness": 0.00019, "damage.diameter": 0.03, "taper.step_length": 0.00762, "glue.thickness": 0.00015}, "may": {"load.force_per_width": 240000}}
+    held = got(on_top(), ON_TOP)
+    assert bank.faults(want, held) == []
+    assert any("ply_thickness" in why for why in bank.faults({"values": want["values"] | {"laminate.ply_thickness|both.ply_thickness": 0.0002}, "may": want["may"]}, held))
+    assert any("load.force_per_width" in why for why in bank.faults({"values": want["values"], "may": {"load.force_per_width": 1}}, held))
 
 
 @pytest.mark.parametrize(("start", "raw", "message"), [("Our skin", on_top, ON_TOP), ("Flush repair of a 16", scarf, SCARF)])
