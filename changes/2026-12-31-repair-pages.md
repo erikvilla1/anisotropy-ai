@@ -1,1 +1,2 @@
 Added: behind the same setting, still off, the repair's and the scarf's own pages read a whole first message on the card and answer it there, take a repair confirmed in the main chat, and name what was not used under the answers (ADR-0254 amendment 2).
+Changed: the reader of whole repair messages, still switched off, asks only for what the questions need, works the sizes offered to compare, holds the yes until values that disagree are settled, and answers each question in full (ADR-0254 amendment 3).

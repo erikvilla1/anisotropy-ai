@@ -202,7 +202,7 @@ degree. length, of damage, is its size along the load, also when it is the flat 
 times_of names the size that a value multiplies when it is stated as a multiple or a share of another. lowered is by when the words take a share off a value,
 as in 15 % lower, and to when they leave a share of it, as in 85 % of; then value is the share, and of and what say which value it lowers. to is the upper end of a range. also_value and also_unit
 hold the same quantity printed again in another unit. only_for quotes which step, ply or side a value belongs to when several of its kind
-are given.
+are given. A list with a length for each step is an entry for each step in the order printed, those that are equal too.
 
 members holds one entry for each of laminate, patch, cover and glue whose material the words name or speak of. name is the material's own name as
 printed, a product, a fibre and resin, or a metal, and empty for a loose word such as carbon, epoxy or film. given is words when its values stand in the
@@ -221,12 +221,13 @@ when they are listed from the damage outward.
 
 asks holds every question and every thing the engineer wants found, checked or advised, in the order of the message, one entry each,
 also when two stand in one sentence. what is margin for a margin or a factor of safety to be found; load_carried for the load, strength or capacity of the repair;
-elastic_limit_load for where the glue first yields; first_failure for what fails first or how it fails; bond_shear and peel for those stresses in the glue; needed_size for a size the repair has to have, with
+elastic_limit_load for where the glue first yields; first_failure for what fails first or how it fails; bond_shear and peel for those stresses in the glue; needed_size for a size the repair has to have to carry its load, with
 find saying which: scarf for a scarf's length, slope or angle, step_length, overlap, cover_overlap, bondline for the glue's thickness, or steps for how many; holds for whether it carries the load or is good enough; share_of_undamaged for how much of the undamaged strength
-comes back; size for how large the patch or the cut is; stiffness_match for whether the patch is as stiff as what it replaces; advice for what would make it better;
+comes back; size for how large or how long the patch, the cut or the slope is as it is described, which needs no load; stiffness_match for whether the patch is as stiff as what it replaces; advice for what would make it better;
 reliability for how far an answer can be trusted; other for anything else. changed holds what the question would have otherwise than the repair as it stands, each as a value with its quote: a
 question that asks again with another value, or with several, is an entry of its own with the same what as the question it repeats. In changed alone, what may be material, with the
-name in value, or layup, with its code in value. A value given only inside such a question never goes into values.
+name in value, or layup, with its code in value. A value given only inside such a question never goes into values. Several sizes offered to choose between or to
+compare, with none of them said to be the repair's, are such values too: the question they are offered for holds them all in changed, and values none.
 
 aside quotes each passage that holds a number and is no part of the repair or its questions: a date, a drawing's or a job's number, the age or the history of the part.
 A name that holds a number belongs to its member. elsewhere holds each thing the message needs and leaves to a figure, a table or another

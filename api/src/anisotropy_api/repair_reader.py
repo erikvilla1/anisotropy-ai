@@ -20,7 +20,7 @@ from .layup_code import NotACode, Stack, expanded, same_code
 from .planner import Checked, Planned
 from .planner_kinds import _step
 from .reading_core import TAPE, WHY, WHY_WORDS, WOVEN, Quantity, Reading, _many, _of, _one, _plain, _stack_words, left_over, library_named
-from .repair_setup import ASKS, KIND_WORDS, answers, case, field_of
+from .repair_setup import ASKS, KIND_WORDS, answers, field_of, plan
 from .statement_words import number, says, writes
 
 SCHEMA = "anisotropy.repair-reading.v1"
@@ -84,8 +84,19 @@ def _field(of: str) -> str:
     return {"both": "laminate", "panel": "damage", "load": "loads", "other": "loads"}.get(of, of)
 
 
+# a size said of a thing under a name the setup has another word for: read so, it is not asked for again
+_ALSO = {("damage", "width"): "damage.diameter", ("damage", "outer_diameter"): "damage.diameter", ("taper", "diameter"): "damage.diameter", ("taper", "radius"): "damage.radius",
+         ("patch", "diameter"): "patch.outer_diameter", ("patch", "length"): "patch.outer_diameter", ("patch", "width"): "patch.outer_diameter", ("taper", "length"): "taper.taper_length",
+         ("taper", "thickness"): "taper.depth", ("damage", "thickness"): "taper.depth", ("panel", "thickness"): "laminate.thickness", ("panel", "ply_thickness"): "laminate.ply_thickness", ("panel", "plies"): "laminate.plies",
+         ("taper", "plies"): "taper.plies_removed", ("damage", "plies"): "taper.plies_removed", ("laminate", "width"): "panel.width", ("laminate", "length"): "panel.length",
+         ("glue", "strength"): "glue.shear_strength", ("glue", "S"): "glue.shear_strength", ("glue", "G12"): "glue.shear_modulus", ("glue", "nu12"): "glue.nu", ("glue", "ply_thickness"): "glue.thickness",
+         ("panel", "E"): "laminate.E", ("panel", "strength"): "laminate.strength", ("panel", "nu"): "laminate.nu"}
+
+
 def _key(of: str, what: str) -> str:
     """Where a value stands in the setup: a load's and the cut's by their own names, whatever they are said of."""
+    if (of, what) in _ALSO:
+        return _ALSO[of, what]
     if what.startswith("load_"):
         return f"load.{what[5:]}"
     if what in (*DEGREES, "safety"):
@@ -119,7 +130,7 @@ class _Judge(Reading):
 
     def run(self) -> None:
         self.quoted(self.raw["part"], "part", needed=False)
-        for name in ("values", "members", "layups", "words", "kind", "asks", "marks", "units", "unused", "work"):
+        for name in ("values", "members", "layups", "shared", "words", "kind", "asks", "marks", "units", "unused", "work"):
             getattr(self, f"_{name}")()
 
     def fact(self, name: str) -> str:
@@ -147,9 +158,10 @@ class _Judge(Reading):
             self.about = "taper" if key.startswith("taper.") else _field(key.split(".")[0])
             shown = self.shown[self.about]
             sizes = list(dict.fromkeys(si for si, _, _ in many))
-            if key == "taper.step_length" and len(many) > 1 and all(entry["only_for"].strip() for _, entry, _ in many):
+            if key == "taper.step_length" and len(many) > 1 and self._each_step(many):
                 self.said["values"][key] = [str(si) for si, _, _ in many]
-                if self.said["steps_from"] == "not_said":
+                shown.line(f"Step lengths in the order given: {', '.join(text for _, _, text in many)}")
+                if self.said["steps_from"] == "not_said" and len(sizes) > 1:
                     pick = self.choices.get("steps_from")
                     if pick in ("inside", "outside"):
                         self.said["steps_from"] = pick
@@ -166,6 +178,14 @@ class _Judge(Reading):
                     shown.flag("several", f"The words give more than one {NAMES.get(many[0][1]['what'], many[0][1]['what'].replace('_', ' '))}: {', '.join(text for _, _, text in many)}. "
                                "Which one should I set up?", key=key, options=[(str(n), text) for n, (_, _, text) in enumerate(many)])
             self.said["values"][key] = [str(many[0][0])]
+
+    def _each_step(self, many: list[tuple[Decimal, dict[str, Any], str]]) -> bool:
+        """Whether several step lengths are one for each step: said to be of a step each, or as many as the steps or the ledges between them."""
+        held = {e["what"]: number(e["value"]) for e in self.raw["values"] if e["what"] in ("steps", "plies_removed", "plies_per_step", "plies")}
+        counted = next((number(e["count"]) for e in self.raw["layups"] if e["of"] in ("laminate", "both") and e["count"].strip()), None)
+        plies = held.get("plies_removed") or (held.get("plies") or counted if self.raw["through"]["is"] == "through" else None)
+        steps = held.get("steps") or (plies / held["plies_per_step"] if plies and held.get("plies_per_step") else None)
+        return self.said["steps_from"] != "not_said" or all(entry["only_for"].strip() for _, entry, _ in many) or steps is not None and len(many) in (steps, steps - 1)
 
     def _value(self, entry: dict[str, Any], case_of: bool = False) -> tuple[str, Decimal, str] | None:
         """One value checked against the words: where it stands, its size in SI and how it is written; None where it cannot stand."""
@@ -186,7 +206,13 @@ class _Judge(Reading):
         self.taken += [(entry["value"], entry["unit"]), (entry["to"], entry["unit"]), (entry["also_value"], entry["also_unit"])]
         shown, key = self.shown[self.about], _key(of, what)
         if got.to is not None and not case_of:
-            shown.flag("several", f"The {name} runs from {entry['value']} to {entry['to']} {entry['unit']}. Which value should I set up?")
+            pick = self.choices.get(f"{key}.range")
+            if pick in ("low", "high"):
+                got = got if pick == "low" else Quantity(f"{entry['to']} {entry['unit']}".strip(), got.to, got.unit, got.known)
+                shown.line(f"Set up with {got.text}")
+            else:
+                shown.flag("several", f"The {name} runs from {entry['value']} to {f"{entry['to']} {entry['unit']}".strip()}. Which value should I set up?", key=f"{key}.range",
+                           options=[("low", f"{entry['value']} {entry['unit']}".strip()), ("high", f"{entry['to']} {entry['unit']}".strip())])
         si = self._size(got, entry, name)
         text = got.text
         if si is None:
@@ -320,6 +346,8 @@ class _Judge(Reading):
         def bare(text: str) -> str:
             return re.sub(r"[^a-z0-9]", "", text.lower())
         rows = [(row["id"], row["name"]) for row in list_adhesives() if name and (bare(row["name"]) in bare(name) or len(bare(name)) > 3 and bare(name) in bare(row["name"]))]
+        longest = max((len(bare(row[1])) for row in rows if bare(row[1]) in bare(name)), default=0)
+        rows = [row for row in rows if len(bare(row[1])) == longest and bare(row[1]) in bare(name)] or rows  # the record whose whole name is written, before one it only begins like
         if not name and asked:
             rows = [(row["id"], row["name"]) for row in list_adhesives() if entry["form"] == "not_said" or entry["form"] in row["form"].lower()]
         self._pick("glue", rows, name, asked, "adhesive", ask=not asked)
@@ -357,7 +385,7 @@ class _Judge(Reading):
                     shown.line(f"{_plain(count)} plies", entry["count_quote"])
                 continue
             if count is not None and int(count) != len(stack.plies):
-                shown.flag("count_differs", f"The words say {_plain(count)} plies and {entry['written'] or 'the list'} has {len(stack.plies)}. Which is right?")
+                shown.flag("count_differs", f"The words say {_plain(count)} plies and {entry['written'] or 'the list'} has {len(stack.plies)}. Which is right?", "missing")
             first = entry["first"]
             if first != "not_said":
                 self.quoted(entry["first_quote"], f"the face {what} starts from")
@@ -393,8 +421,19 @@ class _Judge(Reading):
                 shown.flag("layup_not_read", f"I cannot list the plies of {written}: {why}. What is the ply order?", "missing")
                 return None
         if stack is not None and any(stack.of) and len(set(stack.of)) > 1:
-            shown.flag("two_materials", f"The plies of {written or 'the list'} are of more than one material, and this repair takes one. Which should I use for all of them?")
+            shown.flag("two_materials", f"The plies of {written or 'the list'} are of more than one material, and this repair takes one. Which should I use for all of them?", "missing")
         return stack
+
+    def _shared(self) -> None:
+        """A material or a layup said to be the same of both is both's, whichever of the two the words give it for."""
+        said = self.said
+        if said["same"].get("patch", {}).get("material") and "laminate" not in said["library"] and "both" not in said["library"] and not self._stated("laminate"):
+            if "patch" in said["library"]:
+                said["library"]["laminate"] = said["library"].pop("patch")
+            for key in [key for key in said["values"] if key.startswith("patch.") and key.split(".")[1] in (*STRESSES, "nu12", "nu", *EXPANSIONS, "ply_thickness")]:
+                said["values"].setdefault(f"laminate.{key.split('.')[1]}", said["values"].pop(key))
+        if said["same"].get("patch", {}).get("layup") and "patch" in said["layups"] and not {"laminate", "both"} & set(said["layups"]):
+            said["layups"]["laminate"] = said["layups"]["patch"]
 
     def _thickness(self) -> None:
         """A member's thickness against its plies: said in three ways, the three have to agree."""
@@ -403,9 +442,11 @@ class _Judge(Reading):
             count = len(self.said["layups"].get(of, [])) or int(Decimal((self.said["values"].get(f"{of}.plies") or ["0"])[0]))
             if all(held) and count:
                 whole, ply = (Decimal(v[0]) for v in held)
-                if abs(ply * count / whole - 1) > Decimal("0.03"):
+                if self.choices.get(f"agree_{of}") in (f"{of}.ply_thickness", f"{of}.thickness"):
+                    self.shown[_field(of)].line(f"Set up with {'plies of ' + _plain(ply * 1000) if self.choices[f'agree_{of}'].endswith('ply_thickness') else 'a thickness of ' + _plain(whole * 1000)} mm")
+                elif abs(ply * count / whole - 1) > Decimal("0.03"):
                     self.shown[_field(of)].flag("thickness_differs", f"{count} plies of {_plain(ply * 1000)} mm make {_plain(ply * count * 1000)} mm, and the words say {_plain(whole * 1000)} mm. "
-                                                "Which is right?")
+                                                "Which is right?", key=f"agree_{of}", options=[(f"{of}.ply_thickness", f"Plies of {_plain(ply * 1000)} mm"), (f"{of}.thickness", f"{_plain(whole * 1000)} mm in all")])
                 else:
                     self.shown[_field(of)].line(f"{count} plies make {_plain(ply * count * 1000)} mm: the count agrees with the thickness")
 
@@ -452,11 +493,7 @@ class _Judge(Reading):
             self.setup["cannot"] = "The repair is bonded on both sides, and what is worked here is a patch on one side."
             self.shown["kind"].flag("both_sides", self.setup["cannot"])
         if self.fact("core") == "sandwich":
-            if self.choices.get("core") == "face":
-                self.shown["laminate"].line("One face sheet is worked on its own, without the core")
-            else:
-                self.shown["laminate"].flag("sandwich", "The part is a sandwich. I can work the repair of one face sheet on its own, held flat by the core. Shall I?", key="core",
-                                            options=[("face", "Yes, the face sheet alone")])
+            self.shown["laminate"].flag("sandwich", "The part is a sandwich. I work the repaired face sheet on its own, held flat by the core.", "assumed")
         self.fact("steps_from")
 
     def _kind(self) -> None:
@@ -469,6 +506,9 @@ class _Judge(Reading):
             sloped = any(f"taper.{key}" in values for key in ("slope", "angle", "taper_length"))
             cut = "steps" if stepped and not sloped else "slope" if sloped and not stepped else cut
         quote = self.raw["place"]["quote"] or self.raw["cut"]["quote"]
+        guessed = place == "not_said" and self.choices.get("kind") is None
+        place = self._placed(cut) if guessed else place
+        guessed = guessed and place != "not_said"
         kind = "external" if place == "on_top" else {"steps": "flush", "slope": "scarf"}.get(cut) if place == "cut_in" else None
         options = ("flush", "scarf") if place == "cut_in" else KIND_OPTIONS[cut]
         if self.choices.get("kind") in options:
@@ -476,10 +516,22 @@ class _Judge(Reading):
         self.said["cut"] = cut
         self.said["kind"], self.kinds = kind, options
         if kind:
-            shown.line(KIND_WORDS[kind], quote)
+            if guessed:
+                shown.flag("kind_follows", f"{KIND_WORDS[kind]}: the words do not say it outright, and the sizes they give are of that kind.", "assumed", key="kind", options=[(k, KIND_WORDS[k]) for k in KIND_OPTIONS[cut]])
+            else:
+                shown.line(KIND_WORDS[kind], quote)
             return
         words = "Is the patch set in a stepped cut, or in a sloped one?" if place == "cut_in" else "The words do not say whether the patch is bonded on top or set in a cut. Which is it?"
         shown.flag("kind", words, "missing", key="kind", options=[(k, KIND_WORDS[k]) for k in options])
+
+    def _placed(self, cut: str) -> str:
+        """Where the patch lies, from sizes that only one kind has: a reach past the hole's edge is of a patch on top; plies taken out, a depth or cover plies past
+        the cut are of one set in. Two parts bonded along a slope have it cut into them."""
+        values = self.said["values"]
+        on_top = any(f"patch.{key}" in values for key in ("first_overlap", "whole_overlap", "overlap"))
+        cut_in = any(key in values for key in ("taper.depth", "taper.plies_removed")) or any(key.startswith("cover.") for key in values) or "cover" in self.said["layups"] \
+            or self.raw["about"] == "bonded_joint" and cut == "slope"
+        return "on_top" if on_top and not cut_in else "cut_in" if cut_in and not on_top else "not_said"
 
     # ---- the questions
 
@@ -502,7 +554,7 @@ class _Judge(Reading):
             with_ = f", with {' and then '.join(' and '.join(one['words'] for one in each) for each in cases)}" if cases else ""
             shown.line(f"{len(self.asked)}. {_ask_words(entry)}{with_}", entry["quote"])
         if not self.asked:
-            shown.flag("nothing_asked", "The message asks no question. I will work the load the repair carries." if self.raw["about"] == "repair" else "", "assumed")
+            shown.flag("nothing_asked", "The message asks no question. I will work the load the repair carries.", "assumed")
             self.asked = [{"what": "load_carried", "find": "none", "quote": "", "cases": []}]
 
     def _change(self, entry: dict[str, Any]) -> dict[str, Any] | None:
@@ -549,7 +601,8 @@ class _Judge(Reading):
             self.about = entry["field"]
             self.quoted(entry["quote"], "a doubt")
             other = f" Is it {entry['other']}?" if entry["other"].strip() else ""
-            self.shown[entry["field"]].flag("doubt", f"“{entry['quote']}”: {WHY_WORDS[entry['why']]}.{other}")
+            state = "missing" if entry["why"] == "two_values" and not self.shown[entry["field"]].state == "check" else "check"  # nothing is confirmed on one of two values without saying which
+            self.shown[entry["field"]].flag("doubt", f"“{entry['quote']}”: {WHY_WORDS[entry['why']]}.{other or (' Which one is right?' if state == 'missing' else ' I use it as printed.')}", state)
 
     def _units(self) -> None:
         self.about = "units"
@@ -582,14 +635,14 @@ class _Judge(Reading):
         """The repair made of what was read: what was worked out or assumed for it, and what is still missing, each on its own field."""
         self.setup |= {"said": self.said, "asks": self.asked, "typical": self.typical}
         if self.said["kind"] is None:  # what every kind it may be still needs is asked with it, all in one go
-            each = {kind: self._unasked(case(self.said | {"kind": kind}, self.asked).missing) for kind in self.kinds}
+            each = {kind: self._unasked(plan(self.said | {"kind": kind}, self.asked).missing) for kind in self.kinds}
             shared = [words for words in each[self.kinds[0]] if all(_asked_in(words, other) for other in each.values())]
             self._lacks(shared)
             more = {kind: [words for words in lacks if not any(_asked_in(one, [words]) for one in shared)] for kind, lacks in each.items()}
             if any(more.values()):
                 self.shown["taper"].flag("by_kind", "Then, by which repair it is: " + "; ".join(f"for {_first_small(KIND_WORDS[kind])}, {', '.join(lacks)}" for kind, lacks in more.items() if lacks) + ".", "missing")
             return
-        made = case(self.said, self.asked)
+        made = plan(self.said, self.asked)
         for note in made.notes:
             choice = {} if note.choice is None else {"key": note.choice[0], "options": list(note.choice[1])}
             if note.state == "read":
@@ -693,8 +746,10 @@ SYSTEM = specialists.agent(AGENT).words[CALL]
 
 
 def this_form(raw: dict[str, Any]) -> bool:
-    """Whether the message is of a repair this form sets up: bonded, of a laminate."""
-    return raw["about"] == "repair" and raw["held"]["is"] in ("bonded", "not_said")
+    """Whether the message is of a repair this form sets up: bonded, of a laminate. A bonded joint is one where it is a scarf, or where a part is bonded on
+    or into another as a patch is: the calculation is the same, whatever the message calls it."""
+    joint = raw["about"] == "bonded_joint" and (raw["cut"]["is"] == "slope" or raw["place"]["is"] != "not_said")
+    return (raw["about"] == "repair" or joint) and raw["held"]["is"] in ("bonded", "not_said")
 
 
 def check(raw: dict[str, Any], statement: str, last: bool = False) -> Checked:

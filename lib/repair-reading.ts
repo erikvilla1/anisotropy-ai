@@ -52,13 +52,15 @@ export function readRepairConfirmed(payload: unknown): RepairConfirmed | null {
     notUsed: Array.isArray(payload.not_used) ? payload.not_used.filter((l): l is string => typeof l === "string") : [] };
 }
 
-const MENDED = /\b(?:repair(?:s|ed|ing)?|patch(?:es|ed|ing)?|scarf(?:s|ed|ing)?|mend(?:s|ed|ing)?)\b/i;
+const MENDED = /\b(?:repair(?:s|ed|ing)?|patch(?:es|ed|ing)?|scarf(?:s|ed|ing)?|mend(?:s|ed|ing)?|doublers?|inlays?|inlaid)\b/i;
+/** A part glued over or into an opening is a patch, whatever the message calls it. */
+const GLUED = /\b(?:bonded|glued?|adhesives?|co-?cured)\b/i, OPENING = /\b(?:holes?|damaged?|crack(?:s|ed)?|cut-?outs?)\b/i;
 
 const NUMBERS = /\d+(?:[.,]\d+)*/g;
 
 /** Whether a message goes to the reader: it gives at least three numbers and speaks of something mended. No more is judged here: the reader takes the whole message,
  * and one that is of no bonded repair goes on as before. */
-export const readsAsRepair = (message: string): boolean => (message.match(NUMBERS) ?? []).length >= 3 && MENDED.test(message) && !readBolted(message);
+export const readsAsRepair = (message: string): boolean => (message.match(NUMBERS) ?? []).length >= 3 && (MENDED.test(message) || (GLUED.test(message) && OPENING.test(message))) && !readBolted(message);
 
 /** Whether a reading is shown as a card, or the message goes on as before (no model, the day's requests used, or no repair). */
 export const showsRepair = (reading: RepairReading | null): reading is RepairReading & { card: RepairReadingCardData } =>

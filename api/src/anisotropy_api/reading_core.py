@@ -229,6 +229,12 @@ def _places(statement: str, quote: str) -> list[tuple[int, int]]:
     return [found.span() for found in re.finditer(r"\s+".join(parts), statement, re.I)] if parts else []
 
 
+def _in_words(after: str) -> Any:
+    """A unit for each length or area written in words, "pounds per inch of width", which its first word alone would make another."""
+    said = re.match(r"[^\W\d]+\.?\s+(?:per|a)\s+(?:square\s+|linear\s+)?[^\W\d]+", after)
+    return unit(said.group()) if said else None
+
+
 def left_over(statement: str, taken: list[tuple[str, str]], quotes: list[str]) -> list[str]:
     """The numbers a statement writes that the form did not take, each with the words around it. `taken` is every value the form holds with
     its unit; `quotes` the words that are held whole: a name, a layup, what is said to be put aside. A number that repeats a value taken is
@@ -242,7 +248,7 @@ def left_over(statement: str, taken: list[tuple[str, str]], quotes: list[str]) -
             continue
         value = number(token.group())
         after = _UNIT_AFTER.match(statement, end)
-        own = None if after is None else unit(after.group(1)) or unit(re.split(r"[\s-]", after.group(1))[0])
+        own = None if after is None else _in_words(statement[after.start(1):]) or unit(after.group(1)) or unit(re.split(r"[\s-]", after.group(1))[0])
         if value is None or any(abs(value) == abs(held) and (own is None or known is None or own.measures == known.measures) for held, known in values):
             continue
         around = re.compile(r"(?:\S+\s+){0,3}\S*$"), re.compile(r"\S*(?:\s+\S+){0,3}")

@@ -41,7 +41,7 @@
    "n": 2,
    "what": "load_carried",
    "quote": "What load does it carry",
-   "words": "The repair carries 1,365 N/mm, where the glue reaches its elastic limit first. With the factor of safety of 1.5 that allows 909.8 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
+   "words": "The repair carries 1,365 N/mm, where the glue reaches its elastic limit first. That is 473.8 MPa over the laminate's thickness. With the factor of safety of 1.5 that allows 909.8 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
    "name": "load carried",
    "value": 1364.6692889938633,
    "unit": "N/mm"
@@ -50,7 +50,7 @@
    "n": 3,
    "what": "load_carried",
    "quote": "what if we ground it at 40:1",
-   "words": "With slope 40: the repair carries 1,868 N/mm, where the glue reaches its elastic limit first. With the factor of safety of 1.5 that allows 1,246 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
+   "words": "With slope 40: the repair carries 1,868 N/mm, where the glue reaches its elastic limit first. That is 648.7 MPa over the laminate's thickness. With the factor of safety of 1.5 that allows 1,246 N/mm. The laminate's and the patch's own strengths are not stated, so they are not checked.",
    "name": "load carried",
    "value": 1868.3420777187637,
    "unit": "N/mm"
