@@ -1,4 +1,5 @@
-# Every pull request to main needs the founder's approval (ADR-0057 amendment 1).
+# The founder is asked to review every pull request to main. Which ones wait for his yes, and which the merge desk merges
+# once every check is green, is in AGENTS.md, Changes (ADR-0047 amendment 7).
 * @erikvilla1
 
 # The shared brain has no owner, so a pull request that touches only docs/brain/ merges without an approval.

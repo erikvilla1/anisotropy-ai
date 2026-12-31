@@ -429,7 +429,8 @@ def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer
     assert describe["line"] == (
         "The laminate: glass-epoxy, isotropic in its plane: E 20 GPa (20,000 MPa), ν 0.25, G12 8,000 MPa worked as E / 2 (1 + ν), 0.2 mm thick; "
         "six plies at 0°, an isotropic ply's angle changing nothing. Three steps of one ply, each 10 mm wider all round than the one below it. "
-        "The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 4,500 psi (31.03 MPa), Poisson's ratio 0.35, peel strength 40 MPa.")
+        "The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 4,500 psi (31.03 MPa), Poisson's ratio 0.35, peel strength 40 MPa. "
+        "Not used, as given for the material before: the laminate, nu23 0.45, fibre tension energy 80 N/mm, fibre compression energy 80 N/mm, matrix tension energy 0.3 N/mm, matrix shear energy 0.8 N/mm.")
     change = RepairChange(**describe["change"])
     assert change.action == "describe" and change.stated[-1] == Stated(path="adhesive.shear_strength", value=4500.0, unit="psi")
     left = preview_repair_change(repair(), change)["repair"]
@@ -507,15 +508,14 @@ def test_a_repair_in_a_laminate_that_shears_as_it_is_pulled_is_asked_back_and_ne
         assert "a balanced laminate, with as many plies at each angle as at its opposite" in asked.question
 
 
-def test_a_plies_run_on_a_new_laminate_asks_back_for_what_the_run_needs_in_the_engines_words():
-    # a laminate described in words has no strengths or fracture energies: the run needs them, so the plan asks for them in the engine's
-    # words (as it asks for a Poisson's ratio), never carrying another material's values over
+def test_a_plies_run_on_a_new_laminate_waits_for_its_strengths_and_the_laminate_is_made():
+    # a laminate described in words has no strengths or fracture energies, and no message states them: the laminate is made, the run left out and
+    # said so (ADR-0136 amendment 19), never carrying another material's values over
     ask = DESCRIBE_ASK.replace(", and what load does it stay elastic to?", ", then carry it until it cannot hold the load")
     described = repair_step("describe", "Make the laminate glass-epoxy plies 0.2 mm thick", stated=DESCRIBED)
     asked = kinds.check_repair_plan(plan(described, repair_step("plies", "carry it until it cannot hold the load")), ask, repair())
-    assert asked.question is not None and asked.question.startswith("To carry the repair until its plies and its bond cannot hold the load it needs: ")
-    assert "strengths, all of F1t, F1c, F2t, F2c, F6" in asked.question and asked.question.endswith("which the sentence does not give. What are they?")
-    assert [step["tool"] for step in asked.steps] == ["describe"], "the steps read are kept beside the question"
+    assert asked.ok and asked.question is None, asked.reasons
+    assert [step["tool"] for step in asked.steps] == ["describe"] and asked.unread[-1] == {"quote": "carry it until it cannot hold the load", "reason": kinds.NO_STRENGTHS}
 
 
 def test_a_question_back_may_name_a_plys_thickness_the_repair_was_shown_with():

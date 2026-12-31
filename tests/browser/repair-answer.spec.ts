@@ -447,3 +447,22 @@ test("a load keeps its unit: the page changes the load to what was written, or a
   expect(small.unit).toBe("lb/in");
   expect(small.value).toBeCloseTo(2 / 12, 4);
 });
+
+test("a ply given another material: what was taken out stands over the box with its numbers, and the load to failure asked for is said not to be worked (ADR-0136 amendment 19)", async ({ page }) => {
+  const change = "Change the laminate's E1 to 43 GPa", asks = "What load does it carry until it fails?", stated = TALK.stated, approved = stated.approved as { plan: { steps: object[] } };
+  const before = EXAMPLE.repair as { parent: Record<string, unknown> }, unread = [{ quote: asks, reason: "no_strengths" }];
+  const parent = { layup: before.parent.layup, name: "The laminate ply as described", E1: 43000, E2: 9000, G12: 5000, nu12: 0.3, ply_thickness: 0.18, nu23: 0.45 };
+  const steps = [{ ...approved.plan.steps[0], quote: change, change: { action: "describe", stated: [{ path: "parent.E1", value: 43, text: null, unit: "GPa" }] } }];
+  const plan = { ...stated.plan, ask: `${change}. ${asks}`, unread, steps };
+  await play(page, [{ plan, approved: { ...approved, plan: { ...approved.plan, ask: plan.ask, unread, steps }, repair: { ...before, parent } } } as unknown as Turn]);
+  await open(page);
+  await page.getByTestId("repair-example-chat").click();
+  await expect(page.getByTestId("repair-card")).toHaveCount(1);
+  await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+  await say(page, plan.ask);
+  await expect(page.getByTestId("old-values-warning")).toContainText("The material of the laminate changed, so the fibre tension energy (80 N/mm)");
+  await expect(page.getByTestId("not-answered")).toContainText("not worked until the strengths and fracture energies of the plies' material are stated");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.getByTestId("repair-undo-change").click();
+  await expect(page.getByTestId("old-values-warning")).toHaveCount(0);
+});

@@ -23,6 +23,7 @@ FIGURES = 7  # more than the mesh's own four, so a load moved many times gathers
 
 FIRST_WORDS = {"adhesive": "the adhesive reaches its elastic limit in shear", "peel": "the bondline's peel stress reaches the peel strength",
                "ply": "a ply reaches a strength"}
+PLIES_OF = {"parent": "the laminate's plies", "patch": "the patch's plies", "cover": "the cover plies"}
 
 
 class ScaleError(ValueError):
@@ -42,6 +43,9 @@ def headline(report: dict) -> str:
                  f"{gauge['modulus']:.4g} {gauge['modulus_unit']} from {gauge['from']:.1%} to {gauge['to']:.1%}")
     if report["first"] is not None:
         line += f"; first, {FIRST_WORDS[report['first']['what']]} at {report['first']['load']:.4g} {u['force']}"
+        whose = [words for kind, words in PLIES_OF.items() if any(ply.get("kind") == kind and ply["strength_ratio"] is None for ply in report["plies"])]
+        if whose:
+            line += f", with no strength stated to check {' or '.join(whose)} against"
     return line
 
 
