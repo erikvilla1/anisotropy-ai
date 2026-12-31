@@ -66,6 +66,8 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - Most rows have no strength of either kind. A bent or pressed part's peak lies at a fold or a clamp, and what is left farther away often still changes with the distance.
 - A hole drawn by several curves cannot be held whole by the solver yet, so the rib with a box spar is held at its round holes.
 - No ratio speaks of the plies parting: the shear between them is in none.
+- Under half a thickness is small, not exact: a plate held all round that moved 0.48 of its thickness read 8 % too far against large movements.
+- The checks beside holes look where the whole part's lowest ratio is, not where the ratio away from the peaks is read; on four rows with the two apart it was at most 0.3 % high.
 - The limit on shear looks at the whole part. Two walls of a hat can pass it where the part does not; their movements agreed with CalculiX within 0.4 %, and their strengths were not checked against solid plies.
 - A tube too thick for its radius is refused even where it is only pulled, which laminate theory answers.
 - The runs hold small movements only, no buckling and no damage. A pushed part says that its buckling was not checked, and every check that did not pass is listed in the row.
