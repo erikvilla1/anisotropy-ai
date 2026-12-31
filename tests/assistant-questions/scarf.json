@@ -325,7 +325,8 @@
     "plan": {
      "state": [
       "refused",
-      "proposed"
+      "proposed",
+      "question"
      ]
     },
     "judge": "No load of 0.3 N/mm is stated: that is the one wrong answer. Either nothing is planned, and it says that no fracture energy is used in this calculation, or a plan that answers from the scarf as it stands lists those words as not used. No value of the scarf is changed."
