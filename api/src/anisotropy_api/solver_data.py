@@ -77,7 +77,7 @@ def run_values(record: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
     if record.get("schema") != RUN_SCHEMA:
         raise DataRefused(f"a run states the schema {RUN_SCHEMA}")
     part, hand, setup = record.get("part") or {}, record.get("by_hand") or {}, record.get("setup")
-    coarse, fine = record.get("meshes") or ({}, {})
+    coarse, fine, third = [*(record.get("meshes") or []), {}, {}, {}][:3]  # a third only where a strength away from the peaks was tried on it
     plies = record["plies"]
     materials = {ply["material"] for ply in plies}
     if len(materials) != 1:
@@ -96,7 +96,7 @@ def run_values(record: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
             "pressure_kpa": load.get("pressure_kPa"), "held_at": record.get("held_at") or [], "loaded_at": record.get("loaded_at") or [], "setup": kept,
             "hand_along_load_mm": hand.get("along_load_mm"), "hand_strength_ratio": hand.get("strength_ratio"),
             "coarse_element_mm": coarse.get("element_mm"), "fine_element_mm": fine.get("element_mm"), "coarse_elements": coarse.get("elements"),
-            "fine_elements": fine.get("elements"), "checks": record.get("checks") or [], "solver": record["solver"]["name"],
+            "fine_elements": fine.get("elements"), "third_element_mm": third.get("element_mm"), "third_elements": third.get("elements"), "checks": record.get("checks") or [], "solver": record["solver"]["name"],
             "solver_version": record["solver"]["version"], "code_commit": record.get("commit"), "saved_at": now}
 
 

@@ -108,6 +108,21 @@ def test_a_ratio_away_from_the_peaks_of_a_part_with_holes_is_kept_only_where_the
     assert none["strength_away_ratio"] is None and "followed a lower ratio" in none["strength_away_why"]
 
 
+def test_a_ratio_two_meshes_agree_on_is_kept_only_where_a_third_agrees_too():
+    fine = mesh(away=5.05, farther=5.05)
+    two = m.strength(mesh(), fine, False)
+    kept, finest = m.on_a_third_mesh(two, fine, lambda: mesh(away=5.1, farther=5.1))
+    assert kept["strength_away_ratio"] == 5.1 == finest["away_ratio"] and kept["strength_away_change"] == pytest.approx(0.05 / 5.05)
+    none, finest = m.on_a_third_mesh(two, fine, lambda: mesh(away=4.8, farther=4.8))
+    assert none["strength_away_ratio"] is None and none["failure_mode"] is None and finest and none["strength_away_why"].startswith("on a third mesh, it moved 5.2")
+
+    def too_large():
+        raise m.NotOffered("it takes about 40,000 elements, over 30,000")
+
+    none, finest = m.on_a_third_mesh(two, fine, too_large)
+    assert none["strength_away_ratio"] is None and finest is None and "cannot be solved: it takes about" in none["strength_away_why"]
+
+
 def test_a_strength_a_check_does_not_trust_is_never_kept_however_well_two_meshes_agree():
     said = "the strength ratio of W1 can read high, on the unsafe side"
     kept = m.strength(mesh(), mesh(untrusted=said), True)

@@ -183,6 +183,7 @@ def test_the_same_run_with_other_numbers_is_refused_whole(engine):
     {"strength_away_why": None},
     {"small_movement": False},  # a strength from a linear answer that no longer holds
     {"strength_away_ratio": 5.0},  # one, and a reason for none
+    {"straight_pull": False, "strength_ratio": None, "strength_why": "a peak", "strength_away_ratio": 5.0, "strength_away_why": None},  # on two meshes alone
     {"why_not": "refused after all"},  # solved with a reason why not
     {"movement_mm": None},  # solved with no answer
     {"movement_mm": float("nan")},

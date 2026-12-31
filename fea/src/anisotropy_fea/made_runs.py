@@ -14,7 +14,7 @@ What a record may say:
   lowest ratio may lie at a held edge, a joint or a corner, where a shell's stress has no settled value and two meshes that agree do not
   show it. `strength_why` says why there is none.
 - `strength_away_ratio` is the lowest ratio away from all of those (`read_away`), and never the part's strength. It is kept where it does
-  not change with how far away is (`AWAY`, `FARTHER`), the two meshes agree within `SETTLED`, and no check of the finer answer leaves a
+  not change with how far away is (`AWAY`, `FARTHER`), three meshes agree within `SETTLED` one after the other (`on_a_third_mesh`), and no check of the finer answer leaves a
   wall's ratio untrusted (`untrusted`); else `strength_away_why` says why. The finer answer of a part with holes is the end of the
   solver's own study of the rings round them (`part_hole_study.settle`): one read too early reads the strength high. That study follows
   one value, the lowest of the walls with holes (`at_holes_ratio`), so a ratio away from the peaks that lies above it is not kept: it may
@@ -79,12 +79,13 @@ HOLE_OVER_THICKNESS = 10.0
 # under this many times its thickness, a rule of thumb: at 3.2 the bricks CalculiX makes of its shells turned inside out (ADR-0252).
 SHEAR_MOST = 0.15
 RADIUS_OVER_THICKNESS = 5.0
-# Beside a held edge, a joint of walls or an inward corner a shell's stress has no finite value, or one that depends on how the hold is
+# Beside a held or loaded edge, a joint of walls or an inward corner, sharp or rounded, a shell's stress has no finite value, or one that depends on how the hold is
 # modelled, and it reaches the lowest ratio one mesh late: a hat's read 78.1 and 77.9 on two meshes and 67.5 on a third, at its clamp. So
 # the lowest ratio is read farther than `AWAY` wall thicknesses from every such place, and kept where the lowest farther than `FARTHER`
 # agrees within `EVEN`: one that does not is still riding on the peak.
 AWAY, FARTHER = 3.0, 6.0
 INWARD_DEGREES = (210.0, 330.0)  # what a wall's elements turn through about a node of its edge where the outline has an inward corner
+THIRD_MOST = 30_000  # the most elements of the third mesh, the ceiling the study of holes keeps too (`part_hole_study.STUDY_MOST`)
 SAME_VALUE = 1e-4  # two readings of one value, each rounded its own way
 EVEN = 0.01
 SMALL = 0.02  # a movement past this share of the part's longest size is outside the small-movement solve
@@ -409,12 +410,15 @@ def inward_corners(nodes: np.ndarray, elements: np.ndarray, wall_of: np.ndarray)
 
 
 def read_away(solved, part_map: dict) -> dict:
-    """The lowest ratio farther than `AWAY` wall thicknesses from every held edge, every place the solver calls singular and every inward
-    corner, how it fails, and the lowest farther than `FARTHER`; None where no ply is read that far away."""
+    """The lowest ratio farther than `AWAY` wall thicknesses from every held or loaded edge, every place the solver calls singular, every
+    inward corner and the rim of every hole that is not round (the study of the rings refines round ones alone), how it fails, and the
+    lowest farther than `FARTHER`; None where no ply is read that far away."""
     from .part_solve import held_nodes, singular_places
 
     mesh = solved.model.mesh
     held = [np.asarray(nodes, dtype=int) for nodes in held_nodes(solved.model, solved.setup)[0].values()]
+    held += [solved.model.edge_lines[pair].ravel() for load in solved.setup.loads for pair in load.on if pair in solved.model.edge_lines]
+    held += [np.asarray(hole["nodes"], dtype=int) for hole in solved.model.holes if hole["is"] != "round"]
     singular, _ = singular_places(solved.model, solved.setup, part_map)
     places = np.concatenate([*(mesh.nodes[nodes] for nodes in held), np.reshape(singular, (-1, 3)),
                              mesh.nodes[inward_corners(mesh.nodes, mesh.elements, solved.model.wall_of)]])
@@ -537,9 +541,9 @@ def strength(coarse: dict, fine: dict, straight_pull: bool, small_movement: bool
     elif fine["untrusted"]:
         away_why = fine["untrusted"]
     elif coarse["farther_ratio"] is None or fine["farther_ratio"] is None:
-        away_why = f"no ply is read farther than {FARTHER:g} wall thicknesses from every held edge, joint and inward corner"
+        away_why = f"no ply is read farther than {FARTHER:g} wall thicknesses from every held or loaded edge, joint and inward corner"
     elif not all(even(mesh["away_ratio"], mesh["farther_ratio"]) for mesh in (coarse, fine)):
-        away_why = (f"the lowest ratio still changes with the distance from a held edge, a joint or an inward corner, between {AWAY:g} and "
+        away_why = (f"the lowest ratio still changes with the distance from a held or loaded edge, a joint or an inward corner, between {AWAY:g} and "
                     f"{FARTHER:g} wall thicknesses")
     elif changed is None or changed > SETTLED:
         away_why = between(changed)
@@ -565,9 +569,7 @@ def between(moved: float | None) -> str:
 
 def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
     """The part on the rule's mesh, and on one `RATIO` times finer, its holes' rings refined there until the solver's study of them ends."""
-    from . import part_hole_study
     from .part_solve import ACROSS_OURS, TURN_A_CURVE_DEG, default_element_size, expected_elements, narrow_floor, solve
-    from .part_settle import rows_at
 
     size, _ = default_element_size(part_map)
     count = expected_elements(part_map, size)
@@ -582,15 +584,43 @@ def solve_twice(step: Path, part_map: dict, setup: dict) -> tuple:
         size = min(size, float(f"{0.999 * RATIO * min(tightest) * math.radians(TURN_A_CURVE_DEG):.4g}"))
     rows = narrow_floor(part_map, size, max(0.0, COARSE_MOST - count), most_rows=ACROSS_OURS)  # rows across narrow walls, as the solve lays them
     coarse = solve(step, part_map, setup, element_size_mm=size, across=rows, size_rule="the first of a made run's two meshes")
-    rows = rows_at(size / RATIO, size, coarse.model.across)
-    rule = f"the first mesh's {size:g} mm over {RATIO:g}"
+    return coarse, finer_than(step, part_map, setup, coarse, RATIO)
+
+
+def finer_than(step: Path, part_map: dict, setup: dict, coarse, times: float):
+    """The part on a mesh so many times finer than the first, its holes' rings refined there until the solver's study of them ends."""
+    from . import part_hole_study
+    from .part_settle import rows_at
+    from .part_solve import solve
+
+    size = coarse.model.element_size_mm
+    rows = rows_at(size / times, size, coarse.model.across)
+    rule = f"the first mesh's {size:g} mm over {times:g}"
 
     def finer(*args, **kwargs):
         return solve(*args, **{"across": rows, "size_rule": rule, **kwargs})
 
     if any(wall.get("holes") for wall in part_map["walls"]):
-        return coarse, part_hole_study.settle(step, part_map, setup, float(f"{size / RATIO:.6g}"), solve_at=finer)
-    return coarse, finer(step, part_map, setup, float(f"{size / RATIO:.6g}"))
+        return part_hole_study.settle(step, part_map, setup, float(f"{size / times:.6g}"), solve_at=finer)
+    return finer(step, part_map, setup, float(f"{size / times:.6g}"))
+
+
+def on_a_third_mesh(kept: dict, fine: dict, third) -> tuple[dict, dict | None]:
+    """What `strength` kept of two meshes, `kept`, held to a third `RATIO` times finer again, which `third` answers with its reading: its
+    own ratio where the last two agree by the same rules, else none and why. Two that agree are not enough: of 278 kept on two meshes,
+    four moved by 3 to 9 % on the third."""
+    from .part_setup import PartSetupRefused
+    from .wing_shape import ShapeError
+
+    try:
+        finest = third()
+    except (ShapeError, PartSetupRefused, NotOffered) as refusal:
+        return {**kept, "strength_away_ratio": None, "failure_mode": None, "strength_away_why": f"a third mesh cannot be solved: {refusal}"}, None
+    last = strength(fine, finest, False)
+    if last["strength_away_why"]:
+        last["strength_away_why"] = "on a third mesh, " + last["strength_away_why"]
+    changes = [change for change in (kept["strength_away_change"], last["strength_away_change"]) if change is not None]
+    return {**last, "strength_away_change": max(changes)}, finest
 
 
 def commit() -> str | None:
@@ -648,7 +678,12 @@ def make(seed: int, number: int) -> dict:
             record |= {"state": "solved", "meshes": [coarse, fine], "movement_mm": fine["movement_mm"], "along_load_mm": fine["along_load_mm"], "movement_change": moved,
                        "settled": moved is not None and moved <= SETTLED, "small_movement": is_small,
                        "buckling_not_checked": any(c["name"] == "buckling" and not c.get("passed") for c in solved[1].answer["checks"]),
-                       "checks": [{"name": c["name"], "passed": c.get("passed")} for c in solved[1].answer["checks"]], **strength(coarse, fine, record["straight_pull"], is_small)}
+                       "checks": [{"name": c["name"], "passed": c.get("passed")} for c in solved[1].answer["checks"]]}
+            strengths = strength(coarse, fine, record["straight_pull"], is_small)
+            if strengths["strength_away_ratio"] is not None and not record["straight_pull"]:  # a straight pull has laminate theory beside it
+                strengths, third = on_a_third_mesh(strengths, fine, lambda: third_reading(step, part_map, setup, solved[0]))
+                record["meshes"] += [third] if third else []
+            record |= strengths
             if (kept := record["strength_ratio"] or record["strength_away_ratio"]) is not None:
                 record["small_at_strength"] = small(kept * fine["movement_mm"], way, record["part"]["longest_mm"], thick)
     except (ShapeError, PartSetupRefused, NotOffered) as refusal:
@@ -656,6 +691,15 @@ def make(seed: int, number: int) -> dict:
     record["seconds"] = round(time.perf_counter() - began, 1)
     record["id"] = digest(record)
     return record
+
+
+def third_reading(step: Path, part_map: dict, setup: dict, coarse) -> dict:
+    from .part_solve import expected_elements
+
+    count = expected_elements(part_map, coarse.model.element_size_mm / RATIO**2)
+    if count > THIRD_MOST:
+        raise NotOffered(f"it takes about {count:,.0f} elements, over {THIRD_MOST:,}")
+    return read(finer_than(step, part_map, setup, coarse, RATIO**2), part_map)
 
 
 def shape(part_map: dict) -> dict:

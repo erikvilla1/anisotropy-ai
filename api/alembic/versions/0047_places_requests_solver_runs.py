@@ -27,7 +27,7 @@ depends_on = None
 
 FINITE = "('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)"
 NUMBERS = ("longest_mm", "area_mm2", "laminate_mm", "force_x_n", "force_y_n", "force_z_n", "pressure_kpa", "movement_mm", "movement_change", "along_load_mm",
-           "strength_ratio", "strength_away_ratio", "strength_away_change", "hand_along_load_mm", "hand_strength_ratio", "coarse_element_mm", "fine_element_mm", "seconds")
+           "strength_ratio", "strength_away_ratio", "strength_away_change", "hand_along_load_mm", "hand_strength_ratio", "coarse_element_mm", "fine_element_mm", "third_element_mm", "seconds")
 
 
 def _numbers(*names: str) -> list[sa.Column]:
@@ -119,9 +119,10 @@ def upgrade() -> None:
         sa.Column("buckling_not_checked", sa.Boolean),
         *_numbers("hand_along_load_mm", "hand_strength_ratio"),
         # what answered
-        *_numbers("coarse_element_mm", "fine_element_mm"),
+        *_numbers("coarse_element_mm", "fine_element_mm", "third_element_mm"),
         sa.Column("coarse_elements", sa.Integer),
         sa.Column("fine_elements", sa.Integer),
+        sa.Column("third_elements", sa.Integer),
         sa.Column("checks", JSONB, nullable=False),
         sa.Column("solver", sa.String(40), nullable=False),
         sa.Column("solver_version", sa.String(40), nullable=False),
@@ -137,6 +138,7 @@ def upgrade() -> None:
         sa.CheckConstraint("state <> 'solved' OR (strength_ratio IS NULL) = (strength_why IS NOT NULL)", name="solver_runs_strength_why"),
         sa.CheckConstraint("state <> 'solved' OR (strength_away_ratio IS NULL) = (strength_away_why IS NOT NULL)", name="solver_runs_strength_away_why"),
         sa.CheckConstraint("strength_ratio IS NULL OR straight_pull", name="solver_runs_strength_of_a_straight_pull"),
+        sa.CheckConstraint("strength_away_ratio IS NULL OR straight_pull OR third_elements IS NOT NULL", name="solver_runs_strength_on_a_third_mesh"),
         sa.CheckConstraint("small_movement OR (strength_ratio IS NULL AND strength_away_ratio IS NULL)", name="solver_runs_strength_small"),
         sa.CheckConstraint(" AND ".join(f"({name} IS NULL OR {name} NOT IN {FINITE})" for name in NUMBERS), name="solver_runs_finite"),
     )
