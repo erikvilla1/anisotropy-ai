@@ -346,6 +346,10 @@ Code holds the form to the message and the part, and never reads a value out of 
 
 One that fails is told to the model once. If it fails again, the engineer is asked about that one point. A number with no unit, a width that may be the damage's or the patch's, plies whose place is not said and a place measured from something the part does not have are asked at once. The card gives the new value, the one before and the working: "34 mm (24 mm before; 24 mm + 10 mm) across".
 
+A question back may name the part's own holes, by size and place, and its plies by number, so it asks for the missing point alone ("the 10 mm hole at x = 50 mm or the 16 mm hole at x = 150 mm?"). Plies of the wall that change places are listed in their new order, and the words must say so.
+
+**Tried.** 110 messages with an answer each are kept as tests (`tests/fixtures/part-page/damage-changes.json`), held to values worked by hand: the 35 of the unseen checks already scored, and 75 more. They show the code on answers as a model gives them, not what a model answers.
+
 The run, its request, its answer and every other step are as before. A part's first damage, stated with none held, is still read by the `damage` step. The rules of amendment 9 that read a change of a held damage out of the words are taken out (`_changes`, `_by_shift` and their patterns); some of their words are still looked for, only to doubt a form that leaves a change out.
 
 **Evidence.** `api/tests/test_damage_form.py`: each way a value can follow from another, the kinds of message the three checks missed, and wrong forms, which are refused or asked. The questions of `tests/assistant-questions/part-agent.json` that name this amendment. No solver file is changed.
