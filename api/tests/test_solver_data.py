@@ -170,6 +170,7 @@ def test_runs_are_written_once_refused_ones_too(engine):
 def test_the_same_run_with_other_numbers_is_refused_whole(engine):
     record = made()
     solver_data.write_runs(engine, [record], NOW)
+    assert solver_data.write_runs(engine, [{**record, "movement_mm": record["movement_mm"] * 1.00005}], NOW) == 0  # the last digits of another machine
     with pytest.raises(solver_data.DataRefused, match="answered twice differently"):
         solver_data.write_runs(engine, [{**record, "movement_mm": 0.6}, made(number=8)], NOW)
     assert held(engine, SolverRunRow) == 1

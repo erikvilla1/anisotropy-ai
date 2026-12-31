@@ -194,8 +194,10 @@ def test_a_tubes_finer_mesh_follows_its_curve_as_closely_as_the_solver_asks():
 
 @needs_gmsh
 @pytest.mark.skipif(not m.same_addresses(), reason="this machine cannot lay a process's memory out alike each time")
-def test_a_run_made_twice_apart_is_the_same_to_its_last_digit():
-    first, second = (m.apart(["--seed", "1", "--one", "12"], 300) for _ in range(2))
+def test_a_run_made_twice_apart_is_the_same_to_its_last_digit_whatever_shell_starts_it(monkeypatch):
+    first = m.apart(["--seed", "20261236", "--one", "962"], 300)
+    monkeypatch.setenv("SOMETHING_ELSE", "x" * 5000)
+    second = m.apart(["--seed", "20261236", "--one", "962"], 300)
     assert first["state"] == "solved"
     timed = ("seconds", "meshes")
     assert {k: v for k, v in first.items() if k not in timed} == {k: v for k, v in second.items() if k not in timed}

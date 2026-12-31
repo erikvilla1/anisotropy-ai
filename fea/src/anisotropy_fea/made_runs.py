@@ -680,12 +680,14 @@ def same_addresses() -> tuple[str, ...]:
 
 def apart(arguments: list[str], limit_s: float) -> dict:
     """One run in a process of its own on one thread, so a run can neither stop another nor change its last digits. The mesher numbers a
-    part's nodes by where they fall in memory, so the process's memory is laid out alike each time (`same_addresses`): without it the
-    same run ended apart in its ninth digit, and one value of ten runs' was rounded the other way."""
-    threads = {**{f"{name}_NUM_THREADS": "1" for name in ("OMP", "OPENBLAS", "MKL")}, "PYTHONHASHSEED": "0"}
+    part's nodes by where they fall in memory, so the process's memory is laid out alike each time (`same_addresses`), and it is given the
+    same few variables whatever shell it was started from, as those lie in its memory too: with one more of them, a strength read
+    55.2309 in place of 55.2313."""
+    variables = {**{f"{name}_NUM_THREADS": "1" for name in ("OMP", "OPENBLAS", "MKL")}, "PYTHONHASHSEED": "0", "PATH": "/usr/local/bin:/usr/bin:/bin",
+                 "PYTHONPATH": os.environ.get("PYTHONPATH", "")}
     try:
         done = subprocess.run([*same_addresses(), sys.executable, "-m", "anisotropy_fea.made_runs", *arguments], capture_output=True, text=True, timeout=limit_s,
-                              env={**os.environ, **threads})
+                              env=variables)
     except subprocess.TimeoutExpired:
         return {"why_not": f"not finished in {limit_s:g} s"}
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]

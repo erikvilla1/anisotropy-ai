@@ -4,7 +4,7 @@
 - `keep_request` saves what an engineer wrote with the places they clicked. Only our own team's, or a customer's whose yes is recorded with
   its time: without one it saves nothing and answers None, and the table refuses such a row too. No route calls it yet.
 - `write_runs` saves the records `anisotropy_fea.made_runs` makes. A run already held is left as it is; one of the same id with other
-  numbers is refused, since the same request to the same code must answer the same.
+  numbers, past their last digits, is refused, since the same request to the same code must answer the same.
 
 `main` loads files of places and runs into a database whose host is named on the command line, so that no set lands in another one."""
 
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import uuid
 from pathlib import Path
@@ -29,6 +30,7 @@ from .settings import DATABASE_VARIABLE, sqlalchemy_url
 RUN_SCHEMA = "anisotropy.made-run.v1"
 PLACE_KEYS = {"is", "wall", "id", "size", "centre_mm"}
 SAME = ("state", "movement_mm", "along_load_mm", "strength_ratio", "strength_away_ratio", "settled")  # what two makings of one run must agree on
+LAST_DIGITS = 1e-4  # and how near, of the value: another machine or shell numbers the mesh otherwise, which moved a strength by 0.004 %
 AT_ONCE = 100
 
 
@@ -98,6 +100,12 @@ def run_values(record: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
             "solver_version": record["solver"]["version"], "code_commit": record.get("commit"), "saved_at": now}
 
 
+def _alike(held: Any, made: Any) -> bool:
+    if isinstance(held, float) and isinstance(made, (int, float)):
+        return math.isclose(held, made, rel_tol=LAST_DIGITS)
+    return held == made
+
+
 def write_runs(engine: Engine, records: list[dict], now: dt.datetime) -> int:
     """The runs saved that the table did not hold yet, all of them or none; how many."""
     rows = [run_values(record, now) for record in records]
@@ -105,7 +113,7 @@ def write_runs(engine: Engine, records: list[dict], now: dt.datetime) -> int:
         held = {row.id: row for row in session.scalars(select(SolverRunRow).where(SolverRunRow.id.in_([row["id"] for row in rows])))}
         for row in rows:
             other = held.get(row["id"])
-            if other is not None and any(getattr(other, key) != row[key] for key in SAME):
+            if other is not None and any(not _alike(getattr(other, key), row[key]) for key in SAME):
                 raise DataRefused(f"run {row['number']} is held with other numbers under the same id: the same request answered twice differently")
         fresh = [row for row in rows if row["id"] not in held]
         for start in range(0, len(fresh), AT_ONCE):
