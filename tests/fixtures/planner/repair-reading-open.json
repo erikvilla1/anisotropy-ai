@@ -80,7 +80,7 @@
     "flags": [
      {
       "code": "one_ply_a_step",
-      "words": "The words do not say how many plies end at each step. I take one.",
+      "words": "I take one ply ending at each step.",
       "state": "assumed"
      }
     ]
