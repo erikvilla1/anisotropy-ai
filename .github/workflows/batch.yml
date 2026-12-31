@@ -68,13 +68,20 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: One long conversation
+      - name: The problems, all at once
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: npx tsx scripts/batch/journey.ts "scripts/batch/$SET" journey-out "$AI"
-      - name: What it saw, encrypted
-        if: always()
         run: |
-          tar cJf - -C journey-out . | openssl cms -encrypt -binary -aes-256-cbc -outform DER scripts/batch/journey-to.pem > j.der
-          echo "JBEGIN"; base64 -w 8000 j.der | sed 's/^/J:/'; echo "JEND"
+          npx tsx scripts/batch/run.ts --problems "scripts/batch/$SET" --at-once "$AT_ONCE" --ai "$AI" --minutes "$MINUTES" --out batch-out \
+            ${MISSED:+--missed before/results.json}
+      - name: The list of faults
+        if: always()
+        run: cat batch-out/faults.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: batch
+          path: batch-out
+          if-no-files-found: ignore
+          retention-days: 30
