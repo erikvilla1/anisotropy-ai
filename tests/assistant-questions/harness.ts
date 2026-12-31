@@ -5,6 +5,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
+import { clickedPlace, type ClickedPlace } from "../../lib/part-clicks";
+import type { PartDrawing, PartMap } from "../../lib/studio-api";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords, unusedLine } from "../../lib/chat-about";
@@ -238,6 +240,9 @@ export type Question = {
   /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
    * the last damaged part it worked and sends them with a sentence (ADR-0237). */
   damaged?: true;
+  /** On page "part": the places clicked for the sentence, in the order clicked (ADR-0255), each as the model names it: "W1 E2", "W1 H1", a
+   * corner "W1 E1/E2", a face "W3", or a face where the pointer was, "W1 @ 100,40,3". They go with it as `lib/part-clicks.ts` sends them. */
+  clicked?: string[];
   /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
    * shows them where memory at the start is on (ADR-0222 amendment 5): the made-up ones tests/fixtures/past-jobs/at-start.json keeps
    * for the question's part. The right plan follows the sentence, whatever a past job had (the exam against blind copying). */
@@ -466,6 +471,29 @@ export function partDamaged(question: Question): { damaged?: Record<string, unkn
   const asked = question.setup ? JSON.parse(readFileSync(`tests/fixtures/part-page/${question.setup}.json`, "utf8")).asked : null;
   if (!asked) throw new Error(`“${question.ask}” is asked of a damaged part and names no fixture of one in tests/fixtures/part-page/`);
   return { damaged: asked };
+}
+/** The places clicked for a sentence (`Question.clicked`), as the page sends them with it. A corner's place is where the map's two edges meet. */
+export function partPicks(question: Question): { picks?: ClickedPlace[]; since?: number } {
+  if (!question.clicked) return {};
+  const map = partMap(question) as unknown as PartMap;
+  const picks = question.clicked.map((said) => {
+    const [name, at] = said.split(" @ "), [wall, own] = name.split(" "), corner = own?.includes("/") ? own.split("/") as [string, string] : null;
+    const pick = corner ? { wall, corner } : own?.startsWith("H") ? { wall, hole: own } : own ? { wall, edge: own } : { wall };
+    const drawing = corner ? { corners: [{ wall, edges: corner, at_mm: meeting(map, wall, corner), angle_degrees: 90 }] } as unknown as PartDrawing : null;
+    const place = clickedPlace(map, drawing, pick, at ? at.split(",").map(Number) : null);
+    if (!place) throw new Error(`“${question.ask}”: ${said} is no place of the part ${question.part}`);
+    return place;
+  });
+  return { picks, since: 0 };
+}
+/** The point two edges of a wall share, from the ends of the outline's pieces. */
+function meeting(map: PartMap, wall: string, edges: [string, string]): number[] {
+  type Piece = { edge?: string; from_mm?: number[]; to_mm?: number[] };
+  const loops = (map.walls.find((w) => w.id === wall) as unknown as { loops?: { pieces?: Piece[] }[] })?.loops ?? [];
+  const ends = edges.map((edge) => loops.flatMap((l) => l.pieces ?? []).filter((p) => p.edge === edge).flatMap((p) => [p.from_mm, p.to_mm]).filter((p): p is number[] => !!p));
+  const at = ends[0]?.find((a) => ends[1]?.some((b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6)));
+  if (!at) throw new Error(`${edges.join(" and ")} of ${wall} meet nowhere`);
+  return at;
 }
 /** A part solved (`Question.solved`): the result of the setup's fixture, its last poll's, and the map it was solved on. */
 export function partSolved(question: Question): { result: PartResult; map: Record<string, unknown> } {
@@ -1020,7 +1048,7 @@ const inThePlan = (part: ProposalAnswer["unread"][number]) => part.reason === "f
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
- * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237), or on the repair the page holds
+ * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171, with the `damaged` part it holds, ADR-0237, and the places clicked, ADR-0255), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
 export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "bolted-plans" | "scarf-plans";
   body: Record<string, unknown> };
@@ -1045,7 +1073,7 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     // with `past`, the jobs the API itself would find and show the planner go with it (ADR-0222 amendment 5): the reader has no database
-    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question), ...partDamaged(question),
+    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question), ...partDamaged(question), ...partPicks(question),
       ...(question.past ? { past_jobs: pastJobs(question) } : {}) } }];
     // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
     const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;

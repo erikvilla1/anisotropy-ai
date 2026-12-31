@@ -2903,6 +2903,37 @@ class StepReport(Contract):
         return note_within(note) if isinstance(note, str) else note
 
 
+class PartPick(Contract):
+    """One place clicked on the model of a part (ADR-0255): a wall, or an edge, a hole or a corner of one, with its `id` in the part map
+    (a corner's is its two edges, `E1/E2`), its size as the map writes it (an edge's length, a round hole's diameter or a cutout's larger
+    size, a wall's area in mm2, a corner's angle in degrees), its position (`centre_mm`), and where the pointer was (`at_mm`). A number
+    alone is never taken: the place is matched by its size and position too (`part_clicks.found`)."""
+
+    is_: Annotated[Literal["wall", "edge", "hole", "corner"], Field(alias="is")]
+    wall: Annotated[str, Field(pattern=r"^W\d{1,4}$")]
+    id: Annotated[str | None, Field(pattern=r"^(?:E\d{1,5}(?:/E\d{1,5})?|H\d{1,5})$")] = None
+    size: float
+    centre_mm: Annotated[list[float], Field(min_length=3, max_length=3)]
+    at_mm: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None
+
+    @model_validator(mode="after")
+    def named(self) -> Self:
+        shape = {"wall": self.id is None, "edge": bool(self.id) and self.id[0] == "E" and "/" not in self.id,
+                 "hole": bool(self.id) and self.id[0] == "H", "corner": bool(self.id) and "/" in self.id}
+        if not shape[self.is_]:
+            raise ValueError(f"a clicked {self.is_} has {'no id of its own' if self.is_ == 'wall' else 'an id of its kind'}")
+        return self
+
+
+# the places clicked for a message, in the order clicked (ADR-0255); null from a page that sends none
+PartPicks = Annotated[list[PartPick], Field(max_length=60)] | None  # a message's 12 at most, with those of the messages it answers
+
+
+def picks_sent(picks: list[PartPick] | None) -> list[dict[str, Any]] | None:
+    """The clicks as `part_clicks` reads them."""
+    return None if picks is None else [pick.model_dump(by_alias=True) for pick in picks]
+
+
 class PartPlanRequest(PlanRequest):
     """An engineer's sentence on a part read from a STEP file (ADR-0171), with its part map as `/v1/part-maps` answered it and its setup
     as the page holds it (`anisotropy.part-setup.v1`, ADR-0168): a part is not a kept project, so both come with the sentence, and the
@@ -2912,6 +2943,9 @@ class PartPlanRequest(PlanRequest):
     setup: dict[str, Any]
     # the damage and the patch of the damaged part the page last ran (ADR-0237): a sentence that changes one value keeps the others
     damaged: dict[str, Any] | None = None
+    picks: PartPicks = None
+    # where this message's words begin after an earlier one's it answers, whose clicked places are written out already
+    since: Annotated[int, Field(ge=0, le=100_000)] = 0
 
 
 def _map_with_setup(part_map: Any, setup: Any) -> None:
@@ -2951,6 +2985,9 @@ class PartRequestIn(PlanRequest):
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
     damaged: dict[str, Any] | None = None  # the damaged part the page last ran, as a part's plan takes it (ADR-0237)
+    picks: PartPicks = None
+    # where this message's words begin after an earlier one's it answers, whose clicked places are written out already
+    since: Annotated[int, Field(ge=0, le=100_000)] = 0
 
     @model_validator(mode="after")
     def held(self) -> Self:
@@ -2975,6 +3012,7 @@ class PartAdvanceIn(Contract):
     # the part's latest done solve, as the page holds it (ADR-0221 amendment 1): what a Verification stage reads when no earlier
     # stage of the request solved the part
     job_id: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")] = None
+    picks: PartPicks = None  # the places clicked for the request's sentence, and for a change of its stage, as clicked
 
     @model_validator(mode="after")
     def held(self) -> Self:
