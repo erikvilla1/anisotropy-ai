@@ -585,6 +585,8 @@ def run() -> int:
     (args.store / "spend.json").unlink(missing_ok=True)  # the last run's, which the downloaded answers carry, is kept already
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
+    questions = [q for q in questions if q["id"] in ['scarf#17', 'scarf#18', 'scarf#19', 'scarf#20', 'scarf#21', 'scarf#22']]
+    print("ids", [q["id"] for q in questions])
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
     reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
     starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
