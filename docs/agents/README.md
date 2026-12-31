@@ -12,6 +12,7 @@ The `docs/` folder is also the Obsidian vault, so these files can be read and ed
 | Skills | `skills/<name>/SKILL.md` | How one kind of task is done | When that task comes up |
 | Roles | `subagents/<name>.md` | Who the session is: its job, what it reads first, its rules, how its work leaves, what it does not do | When a session is given that role |
 | Loops | `loops/<name>.md` | How work moves from one role to the next, and when it stops | With the role, before the first step |
+| Threads | `threads.md` | How a request becomes a thread, who holds which part, and how a thread ends | Before starting a thread, or when one ends |
 | Shared brain | `docs/brain/` | What every agent should know about the company (ADR-0057) | First, in every session |
 
 `AGENTS.md` is the authority. A role adds to it for one job and never overrides it; if a role or a skill disagrees with `AGENTS.md`, `AGENTS.md` wins and the disagreement is reported.
@@ -60,16 +61,16 @@ Each role's frontmatter states the model and the reasoning effort the founder ch
 | `benchmark-researcher` | `fable` | `medium` |
 | `benchmark-runner` | `opus` | `medium` |
 | `report-writer` | `sonnet` | `medium` |
-| `fea-solver-developer` | `opus` | `high` |
-| `cad-developer` | `opus` | `high` |
-| `agent-developer` | `opus` | `high` |
+| `fea-solver-developer` | `opus` | `medium` |
+| `cad-developer` | `opus` | `medium` |
+| `agent-developer` | `opus` | `medium` |
 | `answer-checker` | `sonnet` | `medium` |
-| `solver-reviewer` | `opus` | `high` |
-| `test-breaker` | `opus` | `high` |
-| `mistake-collector` | `opus` | `high` |
-| `librarian` | `opus` | `high` |
+| `solver-reviewer` | `opus` | `medium` |
+| `test-breaker` | `opus` | `medium` |
+| `mistake-collector` | `opus` | `medium` |
+| `librarian` | `opus` | `medium` |
 | `merge-desk` | `sonnet` | `medium` |
-| `document-reviewer` | `opus` | the session's |
+| `document-reviewer` | `opus` | `medium` |
 
 Claude Code applies both lines when it starts the role (`claude --agent <name>`, or a task handed to it). A session that is started some other way and only reads the file is not switched by it: whoever starts that session sets its model and effort to match the file. `effort` takes `low`, `medium`, `high`, `xhigh` or `max`. The roles do not limit tools, except `document-reviewer`, which is read-only.
 
@@ -95,6 +96,10 @@ A loop names the roles that take part, the steps in order, when it stops, and th
 | `loops/benchmark-to-general-fix.md` | A benchmark the product's AI cannot solve becomes a general ability, built for every customer's part, and is examined again. Holds the rule that nothing is hard-coded. |
 | `loops/build-and-ship.md` | A slice of work goes from a building role to the merge desk to the live site, and building never waits. |
 | `loops/answer-check.md` | A change to what a model is shown is held to the question banks, at the lowest cost that answers the question. |
+
+## Threads
+
+The work is done in threads, one long session for one goal, started by a coordinator from a brief the founder has approved. `threads.md` says how one starts, runs, hands over and ends.
 
 ## Many problems are given at once
 

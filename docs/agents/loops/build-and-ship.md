@@ -27,7 +27,10 @@ How a piece of work goes from a role that builds to the live site. Its point is 
 
 ## When the loop stops
 
-When the plan's last slice is live and its lesson is written. It pauses for one thing only: a decision that changes the goal or cannot be undone, which is put to the founder once, with a recommendation, while work that does not depend on it goes on.
+When the plan's last slice is live and its lesson is written. It pauses for two things only, each put to the founder once, with a recommendation, while work that does not depend on it goes on:
+
+- a decision that changes the goal or cannot be undone;
+- a failure that three fixes did not mend: a test, a gate or a review that still fails for the same cause after the third. The founder is told what was tried and what each try showed. A fourth try needs his word.
 
 ## Rules that hold throughout
 

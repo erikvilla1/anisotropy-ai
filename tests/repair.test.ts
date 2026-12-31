@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   LONG_FOR_CRACK_SHORT, meshGives, middleBreakWords, MIDDLE_BREAK, OLD_BREAK, OLD_BREAK_OTHER,
-  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
+  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesNotChecked, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, panelSlipWords, pliesWords, wholeWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairRows, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type PliesReport, type RepairPliesJob, type RepairSolve,
@@ -753,4 +753,15 @@ test("a pushed repair's load is judged by its size, says its buckling was not ch
   assert.doesNotMatch(answerWords(at(limit)).detail, /push/);
   const pull = "a pull, since this run follows a pull alone and the load stated is a push, under which plies can crush and the panel can buckle first";
   assert.equal(bondNeedsWords([{ path: "applied.load", words: pull }]), `To follow the bond until it lets go, the repair still needs ${pull}.`);
+});
+
+test("a slice that held only some plies to a strength says which it did not, beside the first limit it gives", () => {
+  assert.equal(pliesNotChecked(SOLVE.report), ""); // the library's ply has its strengths
+  const some = { ...SOLVE.report, plies: SOLVE.report.plies.map((p) => (p.kind === "patch" || p.kind === "cover" ? { ...p, strength_ratio: null, mode: null } : p)) };
+  const line = "The patch's plies and the cover plies were not checked, as no strengths are stated for them, so one may reach its strength sooner.";
+  assert.equal(pliesNotChecked(some), line);
+  assert.ok(sliceWords(some).ply.endsWith(line) && repairVerdict(ANSWER.report, { slice: some }).after.includes(line));
+  assert.equal(repairVerdict(ANSWER.report, { slice: SOLVE.report }).after.includes("not checked"), false);
+  const none = { ...some, plies: some.plies.map((p) => ({ ...p, strength_ratio: null })), first_ply: null };
+  assert.equal(sliceWords(none).ply, "No ply is checked: the materials state no strengths.");
 });

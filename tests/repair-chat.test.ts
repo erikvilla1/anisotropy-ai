@@ -8,8 +8,10 @@ import {
 import {
   BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
+  plyBefore,
 } from "../lib/repair";
 import { NO_FACTOR } from "../lib/repair-safety";
+import { atLevel, levelOf } from "../lib/repair-level";
 import { bannedIn } from "../lib/studio-copy";
 import { elasticSentence } from "../lib/repair-card";
 
@@ -896,4 +898,42 @@ test("a part said to change with no value, one left out and one joined to a load
   ]) assert.ok(refused(question), question);
   // the repair shown, asked about from place to place, or with a word more behind "no"
   for (const question of ["Show the shear as the thickness changes along the patch", "What is the shear at the edge, as the thickness drops off?", "What is the largest shear, no patch bending?", "What is the largest shear, no adhesive data given?", "Does it stay elastic at 200 N/mm or so?"]) assert.ok(!refused(question), question);
+});
+
+test("what comes first in the slice says which plies were not held to a strength (ADR-0136 amendment 19)", () => {
+  const report = { ...SOLVE.report, first: { what: "adhesive" as const, load: SOLVE.report.elastic_limit_load! }, plies: SOLVE.report.plies.map((p) => (p.kind === "parent" ? { ...p, strength_ratio: null } : p)) };
+  for (const question of ["What reaches its limit first?", "Is the adhesive still elastic?"]) {
+    const said = repairAnswer(readRepairAsk(question) as Extract<RepairAsk, { route: "repair-result" }>, { ...HAND, slice: report });
+    assert.match(said.lines.join(" "), /The laminate's plies were not checked, as no strengths are stated for them/, question);
+  }
+});
+
+test("the bond is not said to go before the plies while a ply was held to no strength (ADR-0136 amendment 19)", () => {
+  const bond = { ...BOND.report, let_go: { ...BOND.report.let_go!, load: 465 } }; // between the laminate's 460.3 N/mm and the patch's 469.1
+  const patch = SOLVE.report.plies.filter((p) => p.kind === "patch").sort((a, b) => a.strength_ratio! - b.strength_ratio!)[0];
+  const load = patch.strength_ratio! * SOLVE.report.load, open = { ...SOLVE.report, first: { what: "ply" as const, load }, first_ply: { ...SOLVE.report.first_ply!, ...patch, load } as typeof SOLVE.report.first_ply,
+    plies: SOLVE.report.plies.map((p) => (p.kind === "parent" ? { ...p, strength_ratio: null, mode: null } : p)) };
+  const say = (question: string, slice: typeof SOLVE.report, followed: typeof BOND.report = bond) => repairAnswer(readRepairAsk(question, "flush") as Extract<RepairAsk, { route: "repair-result" }>, { ...HAND, slice, bond: followed, bondNeeds: [] });
+  const line = /The laminate's plies were not checked, as no strengths are stated for them/;
+  for (const question of ["Does the bond fail before the plies?", "Which fails first, the bond or the plies?"]) {
+    assert.match(say(question, SOLVE.report).heading, /ply reaches a strength first, at 460\.3/i, question);
+    const said = say(question, open);
+    assert.equal(said.heading, "Which comes first is not known: not every ply was checked", question);
+    assert.match(said.lines[0], line);
+    const later = say(question, open, BOND.report); // the bond lets go long after a ply that was checked: that still stands, with what was left out
+    assert.match(later.heading, /ply reaches a strength first, at 469\.1/i);
+    assert.match(later.lines.join(" "), line);
+  }
+  assert.match(plyBefore(bond, open), line);
+  assert.match(plyBefore(bond, open), /^Whether a ply fails before that load is not known\. /);
+  assert.match(plyBefore(BOND.report, open), /reaches a strength at 469\.1.*were not checked/);
+  const held: RepairHeld = { ...HAND, slice: open, bond, bondNeeds: [] }, at = (question: string, over = held) => {
+    const ask = { ...readRepairAsk(question, "flush"), level: { question, before: [] } } as unknown as RepairAsk;
+    return atLevel(ask, repairAnswer(ask, over), over, levelOf(ask, over));
+  };
+  const asked = "What is the first ply to reach its strength at 465 N/mm?";
+  const said = at(asked), full = [said.heading, ...said.lines].join(" ");
+  assert.match(full, /no ply that was checked reaches a strength at 465 N\/mm/i);
+  assert.match(full, line);
+  assert.match(repairAnswer(readRepairAsk("What does fails first mean?", "flush") as RepairAsk, { ...HAND, slice: open }).lines.join(" "), line);
 });

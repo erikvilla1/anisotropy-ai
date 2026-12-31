@@ -482,7 +482,8 @@ def test_a_typed_isotropic_laminate_its_plies_a_patch_and_an_adhesive_are_the_fi
     words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25),
                                                                             said("parent.ply_thickness", 0.2, "mm"), said("parent.plies", 8))))["words"]
     assert words == ("The laminate: a typed ply, isotropic in its plane: E 20 GPa (20,000 MPa), ν 0.25, G12 8,000 MPa worked as "
-                     "E / 2 (1 + ν), 0.2 mm thick; eight plies at 0°, an isotropic ply's angle changing nothing."), "a value written in another unit first"
+                     "E / 2 (1 + ν), 0.2 mm thick; eight plies at 0°, an isotropic ply's angle changing nothing. Not used, as given for the material before: the laminate, nu23 0.45, "
+                     "fibre tension energy 80 N/mm, fibre compression energy 80 N/mm, matrix tension energy 0.3 N/mm, matrix shear energy 0.8 N/mm."), "a value written in another unit first"
     words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("adhesive.shear_strength", 4500.0, "psi"),
                                                                             said("adhesive.thickness", 0.12, "mm"), said("damage.diameter", 1.0, "in"))))["words"]
     assert words == ("The deepest cut 1 in (25.4 mm). The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 4,500 psi (31.03 MPa), "
@@ -603,7 +604,7 @@ def test_a_range_is_converted_with_its_value_and_goes_when_a_change_leaves_it_be
     assert us["range"]["delamination.shear_strength"] == [tidy(40e6 / PSI), tidy(70e6 / PSI)]
     assert us["range"]["adhesive.shear_energy"] == [tidy(800.0 / (LBF / INCH)), tidy(2000.0 / (LBF / INCH))]
     repair_from_dict(us)
-    assert set(described(said("patch.library", text="im7-8552"), data=ranged())["range"]) == set(RANGES) - {"patch.F1t"}, "a new ply"
+    assert set(described(said("patch.library", text="im7-8552"), data=ranged())["range"]) == set(RANGES) - {"patch.F1t", "delamination.shear_strength"}, "a new ply, and the law between two of them"
     thin = {**ranged({"adhesive.thickness": [0.1, 0.2]})}
     assert "range" not in described(said("adhesive.thickness", 0.3, "mm"), data=thin) and "range" in described(said("adhesive.thickness", 0.15, "mm"), data=thin)
     assert "range" in thin, "the repair changed is a copy"

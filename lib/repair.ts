@@ -789,6 +789,7 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   }
   const { slice = null, bond = null, plies = null } = runs;
   const plyFirst = (name: string) => `${upperFirst(inSentence(name))} reaches its strength first, at `;
+  const ahead = (line: string) => (line ? ` ${line}` : "");
   let first: { load: number; text: string; after: string; whole: boolean } | null = null;
   if (plies) {
     const o = plies.onset;
@@ -802,10 +803,10 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
       : { load: early, text: plies.range?.onset === early ? "Over the low and the high stated, the earliest it starts to soften is at "
         : `With the patch's plies ${o.beside ? PLIES_RUN_WORDS[o.beside.plies] : "whole"} it starts to soften first, at `, after: ".", whole: true };
   } else if (bond) {
-    const ply = slice?.first_ply ?? null;
+    const ply = slice?.first_ply ?? null, open = slice ? ahead(pliesNotChecked(slice)) : "";
     first = ply && slice?.units.force === bond.units.force && ply.load < bond.onset.load
-      ? { load: ply.load, text: plyFirst(ply.name), after: " on the solved slice.", whole: true }
-      : { load: bond.onset.load, text: "The bond starts to soften first, at ", after: ".", whole: true };
+      ? { load: ply.load, text: plyFirst(ply.name), after: ` on the solved slice.${open}`, whole: true }
+      : { load: bond.onset.load, text: "The bond starts to soften first, at ", after: `.${open}`, whole: true };
   } else if (slice?.first) {
     const f = slice.first;
     const text = f.what === "ply" && slice.first_ply ? plyFirst(slice.first_ply.name)
@@ -813,7 +814,7 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     // the hand calculation's own limit beside the slice's when the two differ, so the card never names one answer as if it were the only one
     const hand = slice.hand.elastic_limit_load;
     const byHand = f.what === "adhesive" && hand !== null && slice.units.force === report.units.force && apart(hand, f.load) ? `; by hand, ${shown(hand)} ${force}` : "";
-    first = { load: f.load, text, after: ` on the linear slice${byHand}.`, whole: true };
+    first = { load: f.load, text, after: ` on the linear slice${byHand}.${ahead(pliesNotChecked(slice))}`, whole: true };
   } else if (answer.elastic_limit_load !== undefined) {
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
   }
@@ -1556,11 +1557,13 @@ export function bondWords(report: BondReport): { headline: string; short: string
 
 /** What the solved slice says comes before the load at which a followed bond lets go (ADR-0140): the run leaves the plies' damage out,
  * so where the elastic slice has a ply at a strength at a lower load, the page says so beside the bond's load. Empty when there is no
- * such ply, no solved slice or no load at which the bond lets go. Both loads are the solver's; this only sets them side by side. */
+ * such ply and every ply was checked, no solved slice or no load at which the bond lets go. Both loads are the solver's; this only sets them side by side. */
 export function plyBefore(bond: BondReport, slice: SliceReport | null): string {
   const fell = bond.let_go, ply = slice?.first_ply ?? null;
-  if (!fell || !ply || bond.units.force !== slice?.units.force || !(ply.load < fell.load)) return "";
-  return `Before that load, in the solved slice, ${inSentence(ply.name)} reaches a strength at ${shown(ply.load)} ${unitText(bond.units.force)}: from there the plies' damage, which this run leaves out, would change the answer.`;
+  if (!fell || !slice || bond.units.force !== slice.units.force) return "";
+  const open = pliesNotChecked(slice), before = ply && ply.load < fell.load
+    ? `Before that load, in the solved slice, ${inSentence(ply.name)} reaches a strength at ${shown(ply.load)} ${unitText(bond.units.force)}: from there the plies' damage, which this run leaves out, would change the answer.` : "";
+  return [before, open && `${before ? "" : "Whether a ply fails before that load is not known. "}${open}`].filter(Boolean).join(" ");
 }
 
 /** What a solve of the slice still needs, as one sentence, or empty when it can be solved. */
@@ -1602,6 +1605,16 @@ export function repairRows(report: RepairReport, slice: SliceReport | null = nul
   return rows;
 }
 
+/** The plies a solved slice held to no strength, their materials stating none, as a sentence to stand beside its first limit: one of them may reach
+ * its strength before it (ADR-0136 amendment 19). Empty where every ply was checked. */
+export function pliesNotChecked(report: SliceReport): string {
+  const left = report.plies.filter((p) => p.strength_ratio === null).map((p) => p.kind), whose = (["parent", "patch", "cover"] as const).filter((kind) => left.includes(kind));
+  if (!whose.length) return "";
+  if (!report.plies.some((p) => p.strength_ratio !== null)) return "No ply is checked: the materials state no strengths.";
+  const names = whose.map((kind) => (kind === "cover" ? "the cover plies" : kind === "parent" ? "the laminate's plies" : "the patch's plies"));
+  return `${upperFirst(names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0])} were not checked, as no strengths are stated for them, so one may reach its strength sooner.`;
+}
+
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of
  * adhesive (ADR-0132), the three limit loads there are, and what comes first. */
 export function sliceWords(report: SliceReport): { shear: string; peel: string; limit: string; ply: string; first: string; gauge: string } {
@@ -1616,7 +1629,7 @@ export function sliceWords(report: SliceReport): { shear: string; peel: string; 
       : `The adhesive reaches its elastic limit in shear at ${shown(report.elastic_limit_load)} ${force}; by hand ${shown(report.hand.elastic_limit_load)} ${force}. ${NOT_THE_STRENGTH}`,
     ply: report.first_ply === null ? "No ply is checked: the materials state no strengths."
       : `First ply by ${CRITERION_WORDS[report.criterion] ?? report.criterion}: ${inSentence(report.first_ply.name)}, ${report.first_ply.mode ?? ""}, at ${shown(report.first_ply.load)} ${force}`
-        + (report.first_ply.r !== null ? `, ${shown(report.first_ply.r)} ${length} from the middle.` : "."),
+        + (report.first_ply.r !== null ? `, ${shown(report.first_ply.r)} ${length} from the middle.` : ".") + (pliesNotChecked(report) ? ` ${pliesNotChecked(report)}` : ""),
     first: report.first === null ? "" : `First, ${FIRST_WORDS[report.first.what]}, at ${shown(report.first.load)} ${force}${overStrip(report.first.load, report.model.strip_width, u)}.`,
     gauge: gaugeWords(report),
   };

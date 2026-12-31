@@ -151,7 +151,7 @@ export function RepairAnswerCard({ worked, answers, prose, old, read, actions }:
  * hand calculation's shear. */
 export function SliceCard({ solve, of, worked, check, actions, factor, held }: { /** the repair the slice was solved for */ of?: RepairDescription | null; /** the factor of safety stated up to it (ADR-0136 amendment 14) */ factor?: FactorSaid; /** what the page holds with this slice in it, null once its repair has changed */ held: RepairHeld | null; solve: { report: SliceReport; headline: string }; worked: RepairWorked | null; check?: { words: string[]; holds: boolean | null; close?: boolean } | null; actions?: ReactNode }) {
   const words = sliceWords(solve.report), stress = unitText(solve.report.units.stress);
-  const lead = (words.first || solve.headline).replace(/\.$/, ""), rest = [...(check?.words.length ? [words.shear] : []), words.peel, ...(solve.report.first_ply ? [words.ply] : [])].slice(0, 4);
+  const lead = (words.first || solve.headline).replace(/\.$/, ""), rest = [...(check?.words.length ? [words.shear] : []), words.peel, words.ply].slice(0, 4);
   const line = useRunFactor(factor, held, lead, [...rest, words.limit]);
   return (
     <AnswerCard testId="repair-slice-card" answers={[{ lead, second: check?.words.join(" ") || words.shear, rest: [...rest, line] }]}
