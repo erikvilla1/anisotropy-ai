@@ -3,7 +3,11 @@ import { WorkspaceOpening } from "@/components/workspace/opening";
 import "../studio/studio.css";
 import "./workspace.css";
 import "./canvas.css";
+import "./repair.css";
+import "./answer-card.css";
 import "./frame.css";
+import "./bolted.css";
+import "./scarf.css";
 
 export const metadata: Metadata = {
   title: "Workspace",

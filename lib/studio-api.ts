@@ -19,6 +19,7 @@ import { keptRuns, readRuns, type DamageRun } from "./part-changes";
 import { readDamagedPart, readKeptDamage, type DamagedStateName, type PartDamageAsk, type PartDamageJob , type KeptDamage } from "./part-damage";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
+import { readRepairConfirmed, readRepairReading, type RepairConfirmed, type RepairReading } from "./repair-reading";
 import { readReading, type Reading } from "./reading";
 import { readQARecord, type QARecord } from "./qa";
 import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-shape";
@@ -1412,7 +1413,9 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
    * the three sections are offered as before */
   start_on_model?: boolean;
   /** whether a stated plate problem is read into fields the engineer confirms before it is set up (ADR-0233) */
-  readings?: boolean };
+  readings?: boolean;
+  /** whether a whole repair written in one message is read into fields the engineer confirms (ADR-0254) */
+  repair_readings?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1793,6 +1796,31 @@ export async function confirmReading(apiBase: string, id: string, signal?: Abort
   const payload = await call(`${base(apiBase)}/v1/workspace/readings/${encodeURIComponent(id)}/confirm`, { method: "POST", headers, body: "{}", signal }, "confirming the reading");
   if (!isObject(payload) || !isText(payload.project) || !isText(payload.plan) || !isText(payload.base)) throw unreadable("the confirmed reading");
   return { project: payload.project, plan: payload.plan, base: payload.base };
+}
+
+const REPAIR_READINGS = "/v1/workspace/repair-readings";
+
+/** A whole repair message read into fields for the engineer to confirm (ADR-0254), with what they added after a reading of it. */
+export async function readRepairMessage(apiBase: string, statement: string, added: readonly string[] = [], signal?: AbortSignal): Promise<RepairReading> {
+  return knownRepair(await call(`${base(apiBase)}${REPAIR_READINGS}`, { method: "POST", headers, body: JSON.stringify({ statement, added }), signal }, "the reading"));
+}
+
+/** The engineer's pick among a repair reading's own choices, taken by the server's code with no model. */
+export async function chooseInRepairReading(apiBase: string, id: string, choices: Record<string, string>, signal?: AbortSignal): Promise<RepairReading> {
+  return knownRepair(await call(`${base(apiBase)}${REPAIR_READINGS}/${encodeURIComponent(id)}/choices`, { method: "POST", headers, body: JSON.stringify({ choices }), signal }, "the reading"));
+}
+
+/** A repair reading confirmed: worked by the server's code, with the table its page opens on and every question answered. */
+export async function confirmRepairReading(apiBase: string, id: string, signal?: AbortSignal): Promise<RepairConfirmed> {
+  const done = readRepairConfirmed(await call(`${base(apiBase)}${REPAIR_READINGS}/${encodeURIComponent(id)}/confirm`, { method: "POST", headers, body: "{}", signal }, "confirming the repair"));
+  if (!done) throw unreadable("the confirmed repair");
+  return done;
+}
+
+function knownRepair(payload: unknown): RepairReading {
+  const reading = readRepairReading(payload);
+  if (!reading) throw unreadable("the reading");
+  return reading;
 }
 
 function knownReading(payload: unknown): Reading {

@@ -421,6 +421,19 @@
 .rd-card[data-ready="false"] .rd-head p { color: var(--rd-unsure); }
 .rd-body { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); }
 .rd-body > .rd-fields:only-child { grid-column: 1 / -1; }
+/* a repair is long and thin: drawn over its fields, not beside them (ADR-0254) */
+.rd-body[data-over] { grid-template-columns: minmax(0, 1fr); }
+.rd-body[data-over] .rd-picture { border-right: 0; border-bottom: 1px solid var(--line); }
+.rd-picture-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.rd-waiting { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.rd-answers { margin: 0; padding: 0; list-style: none; }
+.rd-answers li { padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.rd-answers p { margin: 0; font-size: 14px; line-height: 1.5; }
+.rd-answers .rd-quote { margin-bottom: 3px; font-size: 12px; color: var(--muted); }
+.rd-limits { padding: 10px 18px; font-size: 13px; color: var(--muted); }
+.rd-limits summary { cursor: pointer; }
+.rd-limits ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; }
+.rd-foot-end { justify-content: flex-end; }
 .rd-picture { margin: 0; padding: 14px; border-right: 1px solid var(--line); background: #101010; }
 .rd-picture svg { display: block; width: 100%; height: auto; }
 .rd-plate { fill: #1d1f22; stroke: none; }

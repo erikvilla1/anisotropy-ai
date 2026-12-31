@@ -54,6 +54,7 @@ export const CONTAINER_VARIABLES = [
   // the model tree's settings (ADR-0206): a part's working stage planned by its agents alone (amendment 11), a plate with its sizes
   // started on the one model (amendment 16), a statement that names no section started there with no pick (amendment 33)
   "ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL",
+  "ANISOTROPY_REPAIR_READINGS", // a whole repair message read into fields to confirm: off until its test passes (ADR-0254 amendment 1)
   "ANISOTROPY_GIT_COMMIT",
   "ANISOTROPY_SOLVER_MEMORY_GIB", // the memory of a solver container: the setup check and the run both bound the second solver by it (ADR-0064 amendment 5)
   "ANISOTROPY_REUSE_SOLVES", // "on": an identical solve is made once; the API files the key and the solvers keep and take solves by it (ADR-0234)
@@ -111,6 +112,7 @@ const NOT_FOR_SOLVERS: readonly ContainerVariable[] = [
   "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_FEATURE_MODELS", "ANISOTROPY_FAST_FEATURES",
   "ANISOTROPY_REVIEWER_EMAILS",
   "ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL",
+  "ANISOTROPY_REPAIR_READINGS",
 ];
 
 /** How long a solver's server waits for its open connections once its host stops it, before it shuts down anyway (uvicorn reads

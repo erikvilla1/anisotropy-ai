@@ -1213,6 +1213,12 @@ def fetch_reading(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
     return row if row is not None and [step.get("tool") for step in row.steps] == ["read_statement"] else None
 
 
+def fetch_repair_reading(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A read repair message by its id (ADR-0254), kept as a draft whose one step is the reading; None as `fetch_reading` says."""
+    row = _projectless_plan(engine, plan_id, "draft")
+    return row if row is not None and [step.get("tool") for step in row.steps] == ["read_repair"] else None
+
+
 def fetch_joint_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
     """A bonded joint's plan by its id (ADR-0184 amendment 2); None when there is none or the plan is of another kind. Whose it is
     (`owns_plan`) is the caller's to check."""

@@ -1,0 +1,217 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "proposed",
+ "statement": "Our skin is 8 plies, [0/45/-45/90]s, 0.19 mm each. We covered a 30 mm round hole with a patch of the same material bonded over it, its plies stepped by 0.3 in, and the film is 0.15 mm thick. It is pulled with 240 kN/m. What margin does it have, and what would it be with 0.6 in steps? The skin was painted in 2019.",
+ "card": {
+  "schema": "anisotropy.repair-reading.v1",
+  "kind": "repair",
+  "repair": "external",
+  "fields": {
+   "kind": {
+    "shown_as": "Repair",
+    "state": "read",
+    "lines": [
+     {
+      "text": "A patch bonded on top of the laminate",
+      "quote": "bonded over it"
+     }
+    ],
+    "flags": []
+   },
+   "laminate": {
+    "shown_as": "Laminate",
+    "state": "missing",
+    "lines": [
+     {
+      "text": "Laminate ply thickness: 0.19 mm",
+      "quote": "0.19 mm each"
+     },
+     {
+      "text": "[0/45/-45/90]s: 8 plies, 0/45/-45/90/90/-45/45/0",
+      "quote": "[0/45/-45/90]s"
+     }
+    ],
+    "flags": [
+     {
+      "code": "zero_assumed",
+      "words": "The words do not say what 0° is measured from. I take the load's direction.",
+      "state": "assumed",
+      "choice": {
+       "key": "zero",
+       "options": [
+        {
+         "value": "along",
+         "words": "Along the load"
+        },
+        {
+         "value": "across",
+         "words": "Across it"
+        }
+       ]
+      }
+     },
+     {
+      "code": "missing",
+      "words": "Still needed: the laminate's material (one of the library by name, or its E1, E2, G12 and ν12).",
+      "state": "missing"
+     }
+    ]
+   },
+   "damage": {
+    "shown_as": "Damage",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Damage diameter: 30 mm",
+      "quote": "30 mm round hole"
+     }
+    ],
+    "flags": []
+   },
+   "taper": {
+    "shown_as": "Steps or slope",
+    "state": "assumed",
+    "lines": [
+     {
+      "text": "Step length: 0.3 in",
+      "quote": "stepped by 0.3 in"
+     }
+    ],
+    "flags": [
+     {
+      "code": "one_ply_a_step",
+      "words": "I take one ply ending at each step.",
+      "state": "assumed"
+     }
+    ]
+   },
+   "patch": {
+    "shown_as": "Patch",
+    "state": "missing",
+    "lines": [
+     {
+      "text": "The laminate's material",
+      "quote": "of the same material"
+     }
+    ],
+    "flags": [
+     {
+      "code": "missing",
+      "words": "Still needed: the patch's layup, from the ply on the laminate upward.",
+      "state": "missing"
+     },
+     {
+      "code": "missing",
+      "words": "Still needed: how far the shortest patch plies reach past the hole's edge.",
+      "state": "missing"
+     }
+    ]
+   },
+   "cover": {
+    "shown_as": "Cover plies",
+    "state": "read",
+    "lines": [],
+    "flags": []
+   },
+   "glue": {
+    "shown_as": "Glue",
+    "state": "missing",
+    "lines": [
+     {
+      "text": "Glue thickness: 0.15 mm",
+      "quote": "0.15 mm thick"
+     }
+    ],
+    "flags": [
+     {
+      "code": "missing",
+      "words": "Still needed: the adhesive's shear modulus.",
+      "state": "missing"
+     },
+     {
+      "code": "missing",
+      "words": "Still needed: the adhesive's shear strength.",
+      "state": "missing"
+     }
+    ]
+   },
+   "loads": {
+    "shown_as": "Load",
+    "state": "read",
+    "lines": [
+     {
+      "text": "Load for each unit of width: 240 kN/m",
+      "quote": "pulled with 240 kN/m"
+     },
+     {
+      "text": "Pulled",
+      "quote": "pulled"
+     }
+    ],
+    "flags": []
+   },
+   "asks": {
+    "shown_as": "Asked",
+    "state": "read",
+    "lines": [
+     {
+      "text": "1. The margin",
+      "quote": "What margin does it have"
+     },
+     {
+      "text": "2. The margin, with 0.6 in steps",
+      "quote": "what would it be with 0.6 in steps"
+     }
+    ],
+    "flags": []
+   },
+   "units": {
+    "shown_as": "Units",
+    "state": "read",
+    "lines": [
+     {
+      "text": "The words mix two unit systems. Each value is converted; answers are in millimetres and newtons.",
+      "quote": ""
+     }
+    ],
+    "flags": []
+   }
+  },
+  "drawing": null,
+  "ready": false,
+  "needs": [
+   {
+    "field": "laminate",
+    "words": "Still needed: the laminate's material (one of the library by name, or its E1, E2, G12 and ν12)."
+   },
+   {
+    "field": "patch",
+    "words": "Still needed: the patch's layup, from the ply on the laminate upward."
+   },
+   {
+    "field": "patch",
+    "words": "Still needed: how far the shortest patch plies reach past the hole's edge."
+   },
+   {
+    "field": "glue",
+    "words": "Still needed: the adhesive's shear modulus."
+   },
+   {
+    "field": "glue",
+    "words": "Still needed: the adhesive's shear strength."
+   }
+  ],
+  "cannot": [],
+  "left": [],
+  "choices": {},
+  "answers": [
+   "The margin",
+   "The margin"
+  ]
+ },
+ "reason": null,
+ "writer": "anthropic",
+ "model": "claude-opus-5-5",
+ "requests_left": 29,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002"
+}

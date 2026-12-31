@@ -8,9 +8,10 @@
   "api/src/anisotropy_api/repair_reader.py",
   "api/src/anisotropy_api/repair_setup.py",
   "api/src/anisotropy_api/reading_core.py",
+  "api/src/anisotropy_api/repair_card.py",
   "api/specialists/reader/specialist.md"
  ],
- "waiting": "No page shows this reading yet (its switch comes with the repair page's card); it is graded value by value, not by the page's check. The questions are held to the grader by api/tests/test_repair_reading_bank.py and asked of the real model by scripts/assistant-live.py --features repair-reading.",
+ "waiting": "The main chat shows this reading on a card where its switch is on, and it is off (ADR-0254 amendment 1); tests/browser/repair-reading.spec.ts plays the card. The reading is graded value by value, not by the page's check. The questions are held to the grader by api/tests/test_repair_reading_bank.py and asked of the real model by scripts/assistant-live.py --features repair-reading.",
  "questions": [
   {
    "ask": "Our skin is 8 plies, [0/45/-45/90]s, 0.19 mm each. We covered a 30 mm round hole with a patch of the same material bonded over it, its plies stepped by 0.3 in, and the film is 0.15 mm thick. It is pulled with 240 kN/m. What margin does it have, and what would it be with 0.6 in steps? The skin was painted in 2019.",
