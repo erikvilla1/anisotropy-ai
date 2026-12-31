@@ -29,6 +29,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import named_plies, size_changes, whole_message
 from . import part_planner as pp
 from .planner import change_words, decimal_points, shown
 from .planner_kinds import _count
@@ -50,7 +51,7 @@ SAYS = {"damage": re.compile(r"\b(?:holes?|damag\w*|dents?|cracks?|impact\w*|del
         "patch_width": re.compile(r"\b(?:patch\w*|repair\w*|across|wide|width|widen\w*|enlarg\w*|diam(?:eter)?)\b"),
         "step_length": re.compile(r"\b(?:steps?|long|length|overlap\w*)\b"),
         "shear_modulus": re.compile(r"\bmodul\w*|(?<![a-z0-9])g\s*="), "shear_strength": re.compile(r"\bstrength\w*|\ballowable\w*|τ|\btau\b"),
-        "adhesive_thickness": re.compile(r"\bthick\w*|\b(?:bond|glue)[\s-]?lines?\b"), "cover_overlap": re.compile(r"\boverlap\w*|\bpast\b|\bbeyond\b")}
+        "adhesive_thickness": re.compile(r"\bthick\w*|\bof\s+(?:glue|adhesive|film)\b|\b(?:bond|glue)[\s-]?lines?\b"), "cover_overlap": re.compile(r"\boverlap\w*|\bpast\b|\bbeyond\b")}
 TABLES = {**{what: pp.LENGTH_UNITS for what in ("damage", "patch_width", "step_length", "adhesive_thickness", "cover_overlap")},
           "shear_modulus": pp.STRESS_UNITS, "shear_strength": pp.STRESS_UNITS}
 # Sizes of the patch written so that no word in them can mean another: read by the server itself, whether or not the step copied them.
@@ -78,7 +79,7 @@ NOT_THROUGH = re.compile(r"\b(?:not|n't|never|without)\s+(?:\w+\s+){0,3}through\
 THROUGH = re.compile(r"\bthrough\b|\bfull[\s-]+(?:depth|thickness)\b|\ball\s+(?:the\s+|of\s+the\s+|its\s+)?(?:\d+\s+)?plies\b|\bpunctur\w*|\bpenetrat\w*|\bcut[\s-]?outs?\b")
 # How deep, told by what is left sound: "all but the last 4 plies", "5 plies are still good", "leaving 1 mm of sound laminate", "a third of the
 # thickness is intact". The depth is the wall's own less that, once its plies are known (`_plies_deep`); a side beside it is the sound plies'.
-_LEFT = r"(?:(?<!the )left(?!\s+(?:side|edge|end|hand|half|of)\b)|remain\w*|intact|sound|good|undamaged|untouched|unbroken|unharmed|surviv\w*|healthy|spared|ok(?:ay)?|fine)"
+_LEFT = r"(?:(?<!the )left(?!\s+(?:side|edge|end|hand|half|of|it|a|an)\b)|remain\w*|intact|sound|good|undamaged|untouched|unbroken|unharmed|surviv\w*|healthy|spared|ok(?:ay)?|fine)"
 _STAY = (r"(?:(?:are|is|was|were|be|being|been|have|has|should|will|still|stays?|stayed|just|only|now|all|that|which|look\w*|seem\w*|came\s+out|under\w*|beneath|below|behind|it|"
          r"on|at|by|near(?:est)?|next\s+to|the|this|side\s+[ab]|top|bottom|side|face|damage|hole)\s+)")
 _OUTER = r"(?:(?:the|its|only|just|last|final|other|top|bottom|upper|lower|outer(?:most)?|inner(?:most)?|far|back|about|some)\s+){0,5}"
@@ -114,29 +115,24 @@ HALF_SAID = (re.compile(rf"{_N}{_U}[\s-]+(?:in\s+)?radius\b"), re.compile(rf"(?<
              re.compile(rf"\b(?:edge|rim)\s+(?:(?!\d)[\w']+\s+){{0,4}}{_N}{_U}\s+(?:(?:out|away)\s+)*from\s+{_OWN_MID}"))
 HALF = re.compile(rf"\bradi(?:us|i)\b|\bfrom\s+(?:its|the)\s+(?:own\s+)?(?:\w+(?:'s)?\s+)?{_MID}\b|\b{_ALL_ROUND}(?![a-z])")  # beside a width copied, with no half read: asked
 # A value told by how much it changes ("10 mm wider", "2 plies deeper", "twice as wide"), never read as the value itself: worked out from
-# the damage held where that is one sum, else the new value is asked.
+# the damage and the patch held (`size_changes`), else the new value is asked.
 _MORE = r"(?:wider|larger|bigger|broader|greater)"
 _LESS = r"(?:narrower|smaller|tighter)"
 _GREW = r"(?:grow\w*|grew|widen\w*|spread\w*|increas\w*|enlarg\w*|expand\w*|extend\w*|open(?:s|ed|ing)?)"
 _SHRANK = r"(?:shr[aiu]nk\w*|reduc\w*|decreas\w*|narrow\w*|clos(?:e|ed|es|ing))"
-_THAN_ANOTHER = r"(?!\s+than\s+(?:the|its|a|your)\s+(?:\w+\s+)?(?:damage|hole|patch|repair|cut))(?!\s+(?:on|all|each|either|every|(?:in|to)\s+(?:every|each|all|either|both))\b)"
-WIDER_BY = (re.compile(rf"{_N}{_U}\s+(?:(?P<more>{_MORE})|(?P<less>{_LESS})){_THAN_ANOTHER}\b"),
-            re.compile(rf"\b(?:(?P<more>{_GREW}|{_MORE})|(?P<less>{_SHRANK}|{_LESS}))\s+(?:(?!\bto\b|\d)[\w']+\s+){{0,5}}?by\s+(?:about\s+)?{_N}{_U}(?!\s*(?:deep|in\s+depth)){_THAN_ANOTHER}"))
-_TIMES = r"(?P<times>twice|double|half|(?:two|three|four|2|3|4)\s+times)"
-WIDER_TIMES = re.compile(rf"\b{_TIMES}\s+(?:as|the|its)\s+(?:wide|large|big|width|diameter|size)\b")
-DEEPER_TIMES = re.compile(rf"\b{_TIMES}\s+(?:as|the|its)\s+(?:deep|depth)\b")
 DEEPER_BY = (re.compile(rf"(?<![\w.]){_COUNT}\s+(?:more\s+)?(?:plies|ply|layers?)\s+(?:(?P<more>deeper|further(?:\s+(?:in|down|deep))?|more)|(?P<less>shallower|less(?:\s+deep)?))\b"),
              re.compile(rf"(?<![\w.])(?:(?P<more>another)\s+)?{_COUNT}\s+(?:(?:more|extra|further|additional)\s+)?(?:plies|ply|layers?)\s+(?:are|is|was|were)\s+(?:also\s+)(?:damaged|gone|broken|cut|lost)\b"),
              re.compile(rf"(?<![\w.]){_COUNT}\s+(?P<more>more|extra|further|additional)\s+(?:plies|ply|layers?)\s+(?:(?:are|is|was|were|also)\s+)*(?:damaged|gone|broken|cut|lost|deep)\b"),
              re.compile(rf"\b(?P<more>deeper)\s+by\s+{_COUNT}\s+(?:plies|ply|layers?)\b"), re.compile(rf"\b(?P<less>shallower)\s+by\s+{_COUNT}\s+(?:plies|ply|layers?)\b"))
 # Any other change told without the new value; the first for the damage's width, the second its depth, the third a size of the patch.
-CHANGED_WIDTH = re.compile(rf"\b(?:{_MORE}|{_LESS}|doubl\w*|halv\w*|{_GREW}\s+(?:[\w']+\s+){{0,5}}?by|{_SHRANK}\s+(?:[\w']+\s+){{0,5}}?by|further\s+out|{_TIMES.replace('?P<times>', '?:')}\s+(?:as|the|its)\s+(?:wide|large|big|width|diameter|size))\b")
-CHANGED_DEPTH = re.compile(rf"\b(?:deeper|shallower|{_TIMES.replace('?P<times>', '?:')}\s+(?:as|the|its)\s+(?:deep|depth))\b|\b(?:more|extra|another|additional)\s+(?:\w+\s+)?(?:plies|ply|layers?)\s+(?:(?:are|is|was|were|also)\s+)*(?:damaged|gone|broken|cut|lost|deep)\b")
+_TIMES = r"(?:twice|double|half|(?:two|three|four|2|3|4)\s+times)"
+CHANGED_WIDTH = re.compile(rf"\b(?:{_MORE}|{_LESS}|doubl(?:e[ds]?|ing)|halv\w*|{_GREW}\s+(?:[\w']+\s+){{0,5}}?by|{_SHRANK}\s+(?:[\w']+\s+){{0,5}}?by|further\s+out|{_TIMES}\s+(?:as|the|its)\s+(?:wide|large|big|width|diameter|size))\b")
+CHANGED_DEPTH = re.compile(rf"\b(?:deeper|shallower|{_TIMES}\s+(?:as|the|its)\s+(?:deep|depth))\b|\b(?:more|extra|another|additional)\s+(?:\w+\s+)?(?:plies|ply|layers?)\s+(?:(?:are|is|was|were|also)\s+)*(?:damaged|gone|broken|cut|lost|deep)\b")
 CHANGED_PATCH = re.compile(rf"(?:{_N}{_U}\s+(?:{_MORE}|{_LESS}|longer|shorter)|\b(?:{_GREW}|{_SHRANK}|lengthen\w*|shorten\w*|longer|shorter|{_MORE}|{_LESS})\s+(?:[\w']+\s+){{0,5}}?by\s+\d"
                            rf"|(?<![\w.]){_COUNT}\s+(?:more|fewer|less|extra|additional)\s+(?:\w+\s+)?steps?|\badd\s+{_COUNT}\s+steps?|\banother\s+(?:{_COUNT}\s+)?steps?"
                            rf"|(?<![\w.]){_COUNT}\s+(?:more|fewer|extra|additional)\s+(?:plies|ply)\s+(?:a|per|to\s+(?:a|each)|each)\s+step)\b")
 HOLE = re.compile(r"\bholes?\b")
-THE_HOLE = re.compile(r"\b(?:the|this|that|its)\s+(?:[\w.]+\s+){0,3}?hole\b")  # the damage held, said as a hole: as deep as it is
+THE_HOLE = re.compile(r"\b(?:the|same|this|that|its)\s+(?:[\w.]+\s+){0,3}?hole\b")  # the damage held, said as a hole: as deep as it is
 MIDDLE = re.compile(r"\b(?:middle|cent(?:re|er|red|ered)|mid[\s-]*(?:span|point|panel|dle))\b")
 FROM = re.compile(rf"{_N}{_U}\s*(?:in\s+)?(?:(?:away|up|down|along|across|inboard|over)\s+)*(?:from|off|to)\b")
 # The damage held moved by so much from where it is ("shift it 20 mm towards the loaded end", "2 in further from the clamped end"), never
@@ -148,11 +144,21 @@ SHIFT_AWAY = re.compile(rf"\b(?:move|moved|shift|shifted|slide|slid)\b(?:(?!\bto
 OTHER_MOVED = re.compile(r"\b(?:move|shift|slide)\s+(?:the\s+)?(?:patch|repair|load|force|support|clamp)\w*[^.;]*")  # another thing moved
 MOVED = re.compile(r"\b(?:mov(?:e|ed|ing)|shift(?:ed|ing)?|slid(?:e|ing)?|relocat\w*|nearer|closer|further|farther|towards?|off[\s-]?cent(?:re|er)|elsewhere)\b"
                    r"|\b(?:wrong|different|another|other)\s+(?:place|spot|position|location)\b|\bnot\s+where\b")
+NEW_PLACE = re.compile(r"\b(?:is|it's|sits|lies|found|located|now)\s+(?:(?!not\b)\w+\s+){0,2}?(?:next\s+to|beside|near|close\s+to|alongside|by|under|behind|above|below|between)\s+(?:the|a|an|two)\b"
+                       r"|\b(?:in|on|at|to|into)\s+(?:the|its)\s+(?:\w+\s+)?(?:left|right|clamped|pulled|loaded|fixed|free)(?:\s+\w+)?\s+(?:side|half|end|edge|corner|third|quarter)\b|\b(?:in|at)\s+(?:the|a)\s+(?:\w+\s+){0,2}corner\b")
 TWO = {axis: re.compile(rf"(?<![a-z0-9]){axis}\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)){_U}") for axis in "xyz"}
 TOP = re.compile(r"\b(?:top|upper)\s+(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+top|above)\b|\bon\s+(?:the\s+)?top\b")
 BOTTOM = re.compile(r"\b(?:bottom|lower|under)\s*(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+bottom|below|underneath)\b")
 LISTED_FROM = re.compile(r"\b(?:listed|written|read|given|stacked|counted|laid\s+up|starting|layup|stack)\s+(?:\w+\s+)?from\s+(?:the\s+)?(?:top|bottom)(?:\s+(?:down|up|ply|to\s+(?:the\s+)?(?:top|bottom)))?")
 NO_PATCH = re.compile(r"\b(?:no|without\s+(?:a|any|the)?|not|don't|do\s+not)\s*(?:\w+\s+){0,2}(?:patch|repair)\w*\b|\bunrepaired\b|\bas\s+(?:it\s+)?is\b")
+AREA = re.compile(r"\d\s*(?:mm|cm|m|in|inch(?:es)?)\s*(?:\^?\s*2|\u00b2)(?!\d)|\d\s*(?:sq(?:uare)?\.?)\s*(?:mm|cm|m|in|inch(?:es)?|millimet\w+)\b")
+# A side said by where it is seen from, which only the damage held can make A or B: "the other side" is the one across from it; the back or the front is asked.
+_ON_THE = r"\b(?:(?<!to )(?<!through )on|(?<!away )from|in|is|it's|was|damages?|affects?)\s+(?:the|its)\s+"
+OTHER_SIDE = re.compile(_ON_THE + r"(?:other|opposite|reverse|far)\s+(?:side|face|surface|skin)\b")
+SOME_SIDE = re.compile(_ON_THE + r"(?:back|front|rear|inner|outer|outside|inside|near|hidden|visible)\s+(?:side|face|surface|skin)\b")
+OF_ALL = re.compile(r"(?<![\w.])(\d+)\s+of\s+(?:the|its|all)\s+(?:\w+\s+)?(\d+)\s+(?=(?:plies|layers)\b)")
+AS_IS = re.compile(r"\bas\s+(?:it\s+)?is\b")
+KEPT_AS_IS = re.compile(r"\b(?:else|rest|others?|keep\w*|leave|leaving|stays?)\b[^.;]*?\bas\s+(?:it\s+)?is\b")
 THE_DAMAGE = re.compile(r"\b(?:holes?|damag\w*|dents?|cracks?|impact\w*|delaminat\w*|disbond\w*|punctur\w*|cut[\s-]?outs?|goug\w*|scratch\w*|burn\w*|lightning|dropp?ed|hit|struck|strike)\b")
 THE_PATCH = re.compile(r"\b(?:patch\w*|repair\w*|scarf\w*|steps?|stepped|cover\s+pl(?:y|ies))\b")
 A_PATCH = re.compile(r"\b(?:patch|repair)\w*\b")
@@ -232,12 +238,17 @@ class DamageRead:
     depth_words: str = ""
     side: str | None = None  # the side a partial damage is on, or a patch is cut from, when the sentence says it
     side_words: str = ""
+    patch_new: dict[str, tuple[Any, str]] = field(default_factory=dict)  # a size of the patch told against the one it had: the new one, and its words
     patch_half: tuple[Decimal, str] | None = None  # how wide the patch is, when its words give it from its middle to its edge
     patch: dict[str, Any] = field(default_factory=dict)
     patch_words: dict[str, str] = field(default_factory=dict)
     repaired: bool = True
     kept: bool = False  # some of it was kept from the run before
     held_side: str | None = None  # the side the partial damage of the run before is on
+    at_from: str = ""  # what the words measure the damage's place from, where it is no end or edge of the part
+    no_unit: tuple[str, str] | None = None  # a number written with no unit, and what it is of
+    used: list[Decimal] = field(default_factory=list)  # the numbers a change of a size was worked out with (`whole_message.unused`)
+    last_ply: str = ""  # the ply the damage goes "down to", which may be cut or not: asked
     whose: tuple[str, str, str] | None = None  # a width that may be the damage's or the patch's, and how wide each is now
     asks: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
@@ -273,6 +284,11 @@ def _said(patterns: tuple[re.Pattern, ...], text: str) -> list[tuple[Decimal, st
     return found
 
 
+def standing(sentence: str) -> str:
+    """The sentence without the values it says are replaced ("not 3.5 in", "from 8 steps to 6")."""
+    return REPLACED.sub(" ", FROM_TO.sub(r"\3\2", _plain(decimal_points(sentence))))
+
+
 def _now(read, text: str) -> list:
     """What the words say as they now stand: an engineer's change of a waiting plan before the words it was planned from, and a value
     they say is replaced ("instead of 8 steps", "from 8 steps to 6") left out."""
@@ -290,9 +306,29 @@ def _value(what: str, given: dict[str, str], text: str, out: DamageRead, said: l
     it reads stands though the step left it out. In the table's first unit, with its words."""
     table = TABLES[what]
     copied = given.get(what)
+    if copied is not None and what in ("damage", "patch_width") and (AREA.search(_plain(copied)) or AREA.search(text[max(0, text.find(_plain(copied))):][:len(copied) + 6])):
+        out.asks.append(what)  # so much area is no width
+        return None, ""
     if copied is not None:
         plain = _plain(copied)
         measured = _measures(plain, table)
+        if len(measured) == 2 and re.search(rf"\bfrom\s+(?:about\s+)?{re.escape(plain[measured[0][0]:measured[0][1]].strip())}\s+(?:up\s+|down\s+)?to\s", plain):  # "from 24 mm to 30 mm": the one it is now
+            out.used.append(measured[0][2])
+            measured = measured[1:]
+        if len(measured) > 1 and " by " in plain or len(measured) > 1 and " x " in plain:  # "28 mm by 28 mm" is as wide as it is long; "28 mm by 20 mm" is no one width
+            if len({number * table[unit] for _, _, number, unit in measured}) > 1:
+                out.asks.append(what if what in ("damage", "patch_width") else "change")
+                return None, ""
+            measured = measured[:1]
+        if not measured and (bare := re.findall(_N, plain)) and len(bare) == 1:  # no unit in the copy: the one beside it in the sentence, else asked
+            beside = [m for m in re.finditer(rf"(?<![\w.]){re.escape(bare[0])}{_U}", text)]
+            if beside and len({m.group(1) for m in beside}) == 1:
+                unit = pp.unit_named(beside[0].group(1))
+                measured = [(0, 0, Decimal(bare[0]), unit)] if unit in table else []
+            elif re.search(rf"(?<![\w.]){re.escape(bare[0])}(?![\w.]*\d)(?!\s*(?:[a-z]*pa|psi|[km]si|%|°|deg))", text):
+                out.no_unit = (bare[0], WORDS[what])
+                out.asks.append("unit")
+                return None, ""
         if len(measured) != 1:
             out.reasons.append(f"its copy of {WORDS[what]} is not one number with its unit ({', '.join(table)})")
             return None, ""
@@ -449,6 +485,30 @@ def _across(ident: str, offer: pp.Offer, wall: pp.Wall) -> tuple[int, int, float
     return k, -1 if side[0] == "+" else 1, edges[0].centre_mm[k]
 
 
+def _not_an_edge(words: str, text: str, args: dict[str, Any], offer: pp.Offer) -> str | None:
+    """What a distance of the copied words is measured from, where it is no end or edge of the part, or is not the one the step names for it: a rivet row, or
+    "the clamped end" for one that no support holds. Read from the sentence, which may go on after the copy. None where every distance is told from an edge."""
+    whole = whole_message.measured_from(text)
+    groups = args.get("edges") or []
+    copied = whole_message.measured_from(words)
+    for n, (number, unit, phrase) in enumerate(copied):
+        phrase = next((p for a, u, p in whole if (a, u) == (number, unit) and p.startswith(phrase)), phrase)
+        if not whole_message.an_edge(phrase):
+            return phrase
+        group = offer.groups.get(groups[n]) if len(groups) == len(copied) else None
+        if group is None:
+            continue
+        for said, key in ((r"clamp\w*|fixed|held|built[\s-]?in|gripped|support\w*", "supports"), (r"load\w*|pulled", "loads")):
+            on = {(edge.get("wall"), edge.get("edge")) for one in offer.setup.get(key) or [] for edge in one.get("on") or [] if isinstance(edge, dict)}
+            on = {pair for pair in on if pair[1]}
+            if on and re.search(rf"\b(?:{said})\b", phrase) and not re.search(r"\b(?:un|not)", phrase) and not on & {edge.key for edge in group.edges}:
+                return f"{phrase}, and the edge planned for it is {group.words}"
+        at = re.search(r"\b([xyz])\s*=\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\b", phrase)
+        if at is not None and group.end is not None and ("xyz".index(at[1]) != group.end[0] or abs(float(at[2]) * float(pp.LENGTH_UNITS[at[3] or "mm"]) - group.end[2]) > 0.5):
+            return f"{phrase}, and the edge planned for it is {group.words}"
+    return None
+
+
 def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Offer, before: dict[str, Any] | None, out: DamageRead) -> None:
     """Where the damage is on its wall (see the module)."""
     wall = offer.walls[out.wall]
@@ -458,6 +518,10 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
     copied = given.get("at")
     words = _plain(copied) if copied is not None else ""
     holes = [g for g in args.get("edges") or [] if g.startswith("hole-")]
+    if holes and whole_message.measured_from(words):  # so far from a hole, not at it
+        out.at_from = whole_message.measured_from(words)[0][2]
+        out.asks.append("at")
+        return
     if holes:
         hole = next((h for h in wall.holes if f"hole-{wall.id}-{h.id}" == holes[0]), None)
         if hole is None or len(holes) > 1 or hole.centre_mm is None:
@@ -482,6 +546,11 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
         named = ", ".join(f"{'xyz'[k]} = {_written(number)} {unit}" for k, (number, unit) in numbers.items())
         out.at, out.at_words = found, f"at {named}" + ("" if all(unit == "mm" for _, unit in numbers.values()) else f" ({_point_words(found)})")
         return
+    stray = _not_an_edge(words, text, args, offer)
+    if stray is not None:
+        out.at_from = stray
+        out.asks.append("at")
+        return
     held_here = before is not None and before["damage"]["wall"] == out.wall
     others_moved = OTHER_MOVED.sub(" ", text)
     if held_here and _by_shift(args, words or others_moved, others_moved, offer, wall, [float(v) for v in before["damage"]["at_mm"]], out):
@@ -491,12 +560,13 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
         return
     if copied is not None and _by_distances(args, text, copied, offer, wall, out):
         return
-    if copied is not None and MIDDLE.search(words):
+    whole = text[text.find(words):] if words and words in text else words  # "the middle" of what, where the sentence goes on after the copy
+    if copied is not None and MIDDLE.search(words) and whole_message.a_middle(re.split(r"[,;:?!]|\.(?!\d)|\b(?:and|is|was|with|what|how)\b", whole[len(words):], maxsplit=1)[0].join([words, ""])):
         middle, said = middle_of(next(w for w in offer.part_map["walls"] if w.get("id") == wall.id))
         if middle is not None:
             out.at, out.at_words = middle, f"at {said} ({_point_words(middle)})"
             return
-    if copied is None and held_here and not (MOVED.search(others_moved) and SAYS["damage"].search(text)):
+    if copied is None and held_here and not NEW_PLACE.search(others_moved) and not (MOVED.search(others_moved) and SAYS["damage"].search(text)):
         out.at = [float(v) for v in before["damage"]["at_mm"]]
         out.at_words, out.kept = f"at {_point_words(out.at)}", True
         return
@@ -514,15 +584,24 @@ def _sides(text: str, wall: pp.Wall) -> set[str]:
     return sides
 
 
-def _side(args: dict[str, Any], text: str, offer: pp.Offer, out: DamageRead) -> None:
+def _side(args: dict[str, Any], text: str, offer: pp.Offer, before: dict[str, Any] | None, out: DamageRead) -> None:
     """The side the damage is on, or the patch is cut from, when the sentence says it: side A or B, the outer or inner side of a curved
     wall, or the top or bottom of a wall that lies across the part's up axis. The side of the plies left sound is the other one: "all but
     the bottom 4 plies" is damage from the top. None when it says none."""
     wall = offer.walls[out.wall]
+    text = whole_message.without_distances(text)
     sound = [m.group(0) for pattern in (*LEFT_PLIES, *LEFT_LENGTH, *LEFT_SHARE) for m in pattern.finditer(text)]
     beside = set().union(*(_sides(words, wall) for words in sound)) if sound else set()
     for pattern in (*LEFT_PLIES, *LEFT_LENGTH, *LEFT_SHARE):
         text = pattern.sub(" ", text)
+    now = before["damage"]["depth"].get("from") if before is not None and isinstance(before["damage"]["depth"], dict) else None
+    if not beside and not _sides(text, wall):
+        if OTHER_SIDE.search(text) and now is not None and out.depth is None and _about(text, *OTHER_SIDE.search(text).span()) != "patch":
+            out.side = "side_a" if now == "side_b" else "side_b"
+            return
+        if OTHER_SIDE.search(text) and (now is not None or before is None) or SOME_SIDE.search(text):
+            out.asks.append("side")
+            return
     sides = _sides(text, wall) | {"side_b" if side == "side_a" else "side_a" for side in beside}
     given = args.get("side") if not beside else None
     if len(sides) > 1:
@@ -573,7 +652,17 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
     before_side = before["damage"]["depth"].get("from") if before is not None and isinstance(before["damage"]["depth"], dict) else None
     out.held_side = before_side
     scope = change if re.search(NOT_ALL, change) or _left_sound(change) else text
-    left = _left_sound(scope)
+    named = named_plies.read(change) or named_plies.read(text)
+    left = _left_sound(scope) if named is None else None
+    if named is not None:
+        out.used += [Decimal(n) for words in (change, text) for n in re.findall(r"\d+", words[slice(*named.span)])] if named.span[1] else []
+    if named is not None:  # told by which plies are cut: settled against the wall's own plies (`_plies_deep`)
+        if named.ask is None:
+            out.depth, out.depth_words = {"named": named, "counted": named_plies.counted_from(text)}, named.words
+        else:
+            out.asks.append(named.ask)
+            out.last_ply = named.words
+        return
     if left is None and NOT_ALL.search(scope) and not any(p.search(scope) for p in PLIES_DEEP) and not _said(LENGTH_DEEP, scope):
         out.asks.append("depth")
         return
@@ -614,12 +703,20 @@ def _depth(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
     if NOT_THROUGH.search(words):
         out.asks.append("depth")
         return
-    named_again = before is not None and THE_HOLE.search(text) is not None  # "the hole is 30 mm now": the damage held, no deeper than it was
+    named_again = before is not None and (THE_HOLE.search(text) is not None or out.diameter_words.endswith(" before)"))  # "the hole is 30 mm now": the damage held, no deeper than it was
     if THROUGH.search(words) if copied is not None else (THROUGH.search(text) or (HOLE.search(text) and not named_again)):
         out.depth, out.depth_words = "through", "right through the wall"
         return
     if copied is not None and HOLE.search(copied):
         out.depth, out.depth_words = "through", "right through the wall"
+        return
+    if before is not None and copied is not None and not (named_again and HOLE.search(copied)):
+        bare = re.findall(_N, copied)  # words for a depth that nothing here reads: never the old depth without a word
+        if len(bare) == 1 and not re.search(rf"{re.escape(bare[0])}{_U}", text):
+            out.no_unit = (bare[0], WORDS["depth"])
+            out.asks.append("unit")
+        else:
+            out.asks.append("depth")
         return
     if before is not None:
         out.depth = before["damage"]["depth"]
@@ -666,6 +763,11 @@ def _patch(given: dict[str, str], text: str, sentence: str, before: dict[str, An
     per = _counted("plies_per_step", pp.PLIES_PER_STEP, given, text, sentence, out)
     width, width_words = _value("patch_width", given, text, out, [out.patch_half] if out.patch_half else _now(lambda words: _said(WIDTH_SAID, words), text))
     length, length_words = _value("step_length", given, text, out, _now(lambda words: _said(LENGTH_SAID, words), text))
+    if "across_mm" in out.patch_new:
+        width, width_words = out.patch_new["across_mm"]
+    if "step_length_mm" in out.patch_new:
+        length, length_words = out.patch_new["step_length_mm"]
+    steps, per = (out.patch_new[key][0] if key in out.patch_new else value for key, value in (("steps", steps), ("plies_per_step", per)))
     # Of two values that fix each other, the one an engineer's change of the plan states stands (see the module).
     now = {"steps": _changed(lambda words: pp._counts_said(words, pp.STEPS_SAID)), "per": _changed(lambda words: pp._counts_said(words, pp.PLIES_PER_STEP)),
            "width": _changed(lambda words: _said(WIDTH_SAID, words)), "length": _changed(lambda words: _said(LENGTH_SAID, words))}
@@ -794,6 +896,7 @@ def _halves(given: dict[str, str], text: str, out: DamageRead) -> str:
         else:
             out.patch_half = (number * 2, unit)
             given.pop(what, None)
+    out.used += [number for number, _ in spans.values()]
     for start, end in sorted(spans, reverse=True):
         text = f"{text[:start]} {text[end:]}"
     return re.sub(r"\s+", " ", text).strip()
@@ -811,63 +914,99 @@ def _about(text: str, start: int, end: int) -> str | None:
     return None
 
 
-_FACTORS = {"twice": Decimal(2), "double": Decimal(2), "half": Decimal("0.5"), "two": Decimal(2), "three": Decimal(3), "four": Decimal(4), "2": Decimal(2), "3": Decimal(3), "4": Decimal(4)}
-
-
-def _changes(given: dict[str, str], text: str, before: dict[str, Any] | None, out: DamageRead) -> str:
-    """A size told by how much it changes: "10 mm wider" and "2 plies deeper" are worked out from the damage held, and any other such words ask
-    for the new value. None of them is read as the value itself, and the damage is not worked again as it was. The words read are taken
-    out of the text returned."""
+def _changes(given: dict[str, str], text: str, before: dict[str, Any] | None, offer: pp.Offer, out: DamageRead) -> str:
+    """A size told by how much it changes: "10 mm wider", "half again as wide", "2 plies deeper" and "two more steps" are worked out from the damage
+    and the patch held, and any other such words ask for the new value. None of them is read as the value itself, and the damage is not worked
+    again as it was. The words read are taken out of the text returned."""
     if before is None:
         return text
     was, depth = Decimal(repr(float(before["damage"]["diameter_mm"]))), before["damage"]["depth"]
-    wide = [(m, Decimal(m.group(m.lastindex - 1 if m.re is WIDER_BY[1] else 1)) * pp.LENGTH_UNITS[pp.unit_named(m.group(m.lastindex if m.re is WIDER_BY[1] else 2))])
-            for m in (m for pattern in WIDER_BY for m in pattern.finditer(text)) if _about(text, *m.span()) == "damage"]
-    times = [m for m in WIDER_TIMES.finditer(text) if _about(text, *m.span()) == "damage"]
-    deep = [m for pattern in DEEPER_BY for m in pattern.finditer(text) if _about(text, *m.span()) != "patch"]
-    spans = []
-    if len(wide) == 1 and not times:
-        m, by = wide[0]
-        across = was + (by if m.group("more") else -by)
-        if across > 0:
-            out.diameter, out.diameter_words = across, f"{pp._mm(float(across))} mm ({pp._mm(float(was))} mm before)"
-            spans.append(m.span())
-    elif len(times) == 1 and not wide:
-        across = was * _FACTORS[times[0].group("times").split()[0]]
-        out.diameter, out.diameter_words = across, f"{pp._mm(float(across))} mm ({pp._mm(float(was))} mm before)"
-        spans.append(times[0].span())
-    if out.diameter is not None:
-        given.pop("damage", None)
     plies = depth.get("plies") if isinstance(depth, dict) else None
-    if len({m.start() for m in deep}) == 1 and plies:
-        m = deep[0]
+    told: list[tuple[tuple[int, int], str, size_changes.Change]] = []
+    for one in size_changes.changes(text):
+        about = _about(text, *one.span)
+        if one.what in ("steps", "plies a step") or one.what == "long" and THE_PATCH.search(text):
+            about = "patch"
+        elif about is None and (not before["repaired"] or one.what == "deep"):
+            about = "damage"
+        if about is None:
+            given.pop("damage", None)
+            given.pop("patch_width", None)
+            out.whose = ("", *_widths(before))
+            out.asks.append("whose")
+            return text
+        both = re.search(r"\bboth\b", text) and THE_DAMAGE.search(text) and THE_PATCH.search(text) and one.what == "across" and before["repaired"]
+        told += [(one.span, about, one)] if not both else [(one.span, "damage", one), (one.span, "patch", one)]  # "the damage and the patch both 10 mm wider"
+    spans = []
+
+    def new(old: Decimal, one: size_changes.Change) -> Decimal | None:
+        size = old * one.times if one.times is not None else old + one.by * (pp.LENGTH_UNITS[pp.unit_named(one.unit)] if one.unit else 1)
+        return size if size > 0 else None
+
+    across = [t for t in told if t[1] == "damage" and t[2].what in ("across", "long")]
+    if len(across) == 1:
+        size = new(was, across[0][2])
+        if size is not None:
+            out.diameter, out.diameter_words = size, f"{pp._mm(float(size))} mm ({pp._mm(float(was))} mm before)"
+            spans.append(across[0][0])
+    if out.diameter is not None or len(across) > 1:
+        given.pop("damage", None)
+        if len(across) > 1:
+            out.asks.append("damage")
+    if any(t[2].what == "size" and t[1] == "damage" for t in told):
+        given.pop("damage", None)
+        out.asks.append("damage")
+    counted = [m for pattern in DEEPER_BY for m in pattern.finditer(text) if _about(text, *m.span()) != "patch"]
+    deep = [t for t in told if t[1] == "damage" and t[2].what == "deep"]
+    if len({m.start() for m in counted}) == 1 and plies and not deep:
+        m = counted[0]
         number = next(g for g in m.groups() if g and (g.isdigit() or g in pp.COUNT_WORDS))
         count = int(number) if number.isdigit() else pp.COUNT_WORDS[number]
-        plies += -count if m.groupdict().get("less") else count
-        if plies > 0:
-            out.depth, out.depth_words = {"plies": plies}, f"{plies} {'ply' if plies == 1 else 'plies'} deep ({depth['plies']} before)"
+        now = plies + (-count if m.groupdict().get("less") else count)
+        if now > 0:
+            out.depth, out.depth_words = {"plies": now}, f"{now} {'ply' if now == 1 else 'plies'} deep ({plies} before)"
             out.held_side = depth.get("from")
             spans.append(m.span())
-    elif not deep and plies and (found := DEEPER_TIMES.search(text)) and (now := plies * _FACTORS[found.group("times").split()[0]]) == int(now):
-        out.depth, out.depth_words, out.held_side = {"plies": int(now)}, f"{int(now)} {'ply' if now == 1 else 'plies'} deep ({plies} before)", depth.get("from")
-        spans.append(found.span())
-    for start, end in sorted(spans, reverse=True):
+    elif len(deep) == 1 and plies and not counted:
+        span, _, one = deep[0]
+        sizes = [float(p.get("thickness_mm") or 0) for p in _region(before["damage"]["wall"], offer.setup)]
+        sizes = sizes[::-1] if depth.get("from") == "side_b" else sizes
+        if one.times is not None and (now := plies * one.times) == int(now) and now > 0:
+            out.depth, out.depth_words = {"plies": int(now)}, f"{int(now)} {'ply' if now == 1 else 'plies'} deep ({plies} before)"
+        elif one.unit and len(sizes) >= plies and (size := new(Decimal(repr(round(sum(sizes[:plies]), 6))), one)) is not None and size < Decimal(repr(sum(sizes))):
+            out.depth, out.depth_words = {"mm": size}, f"{pp._mm(float(size))} mm deep ({plies} plies before)"
+        if out.depth is not None:
+            out.held_side = depth.get("from")
+            spans.append(span)
+    if out.depth is not None:
+        given.pop("depth", None)
+    for span, about, one in told:
+        if about != "patch":
+            continue
+        key, what = {"across": ("across_mm", "patch_width"), "long": ("step_length_mm", "step_length"), "steps": ("steps", "steps"),
+                     "plies a step": ("plies_per_step", "plies_per_step")}.get(one.what, ("", ""))
+        old = before["patch"].get(key)
+        size = new(Decimal(repr(old)), one) if old is not None and key not in out.patch_new else None
+        if size is None or not one.unit and one.times is not None and key in ("steps", "plies_per_step") and size != int(size):
+            out.asks.append("change")
+            continue
+        count = key in ("steps", "plies_per_step")
+        out.patch_new[key] = (int(size) if count else size, f"{int(size)} {{}} ({old} before)" if count else f"{pp._mm(float(size))} mm ({pp._mm(float(old))} mm before)")
+        given.pop(what, None)
+        spans.append(span)
+    for start, end in sorted(set(spans), reverse=True):
+        out.used += [Decimal(n) for n in re.findall(_N, text[start:end])]
         text = f"{text[:start]} ; {text[end:]}"
     text = re.sub(r"\s+", " ", text).strip()
     if any(_about(text, *m.span()) == "patch" for m in CHANGED_PATCH.finditer(text)):
         out.asks.append("change")
     measured = "damage" in given and re.search(rf"\bto\s+{re.escape(_plain(given['damage']))}|{_N}{_U}\s*(?:across|wide|(?:in\s+)?diam)", text)
-    if out.diameter is None and any(_about(text, *m.span()) is None for pattern in WIDER_BY for m in pattern.finditer(text)):
-        given.pop("damage", None)
-        given.pop("patch_width", None)
-        out.whose = ("", *_widths(before))
-        out.asks.append("whose")
-        return text
     if out.diameter is None and not measured and not any(p.search(text) for p in HALF_SAID) and any(_about(text, *m.span()) != "patch" and not re.match(r"\s+(?:patch|repair|steps?)\b", text[m.end():])
                                                                                                     for m in CHANGED_WIDTH.finditer(text)):
         if "damage" in given or not THE_PATCH.search(text) or THE_DAMAGE.search(text):
             out.asks.append("damage")
-    if out.depth is None and CHANGED_DEPTH.search(text) and _left_sound(text) is None and not _said(LENGTH_DEEP, text) and not THROUGH.search(text) and not any(p.search(CHANGED_DEPTH.sub(" ; ", text)) for p in PLIES_DEEP):
+    if (out.depth is None and CHANGED_DEPTH.search(text) and _left_sound(text) is None and named_plies.read(text) is None and not _said(LENGTH_DEEP, text) and not THROUGH.search(text)
+            and not any(p.search(CHANGED_DEPTH.sub(" ; ", text)) for p in PLIES_DEEP)):
         out.asks.append("depth")
     return text
 
@@ -885,7 +1024,7 @@ def _whose(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
     change = _plain(change_words())
     for what, own, value in (("damage", THE_DAMAGE, out.diameter), ("patch_width", THE_PATCH, out.patch.get("across_mm"))):
         copied = _plain(given.get(what, ""))
-        if not copied or value is None:
+        if not copied or value is None or what == "damage" and ({"at", "depth"} & set(given)):  # said beside where or how deep the damage is
             continue
         changed = bool(change) and copied in change
         if before is None and not changed or before is not None and not before["repaired"] and not changed:
@@ -901,19 +1040,24 @@ def _whose(given: dict[str, str], text: str, before: dict[str, Any] | None, out:
         return
 
 
+_IN_DIGITS = frozenset(TABLES) | {"at", "depth"}  # a count and a name are held to the sentence as written
+
+
 def read_step(args: dict[str, Any], sentence: str, offer: pp.Offer, quote: str, others: list[str]) -> DamageRead:
     """A damage step's values held to the sentence, over the damage and patch the page holds."""
     out = DamageRead()
-    text = pp.repair_text(sentence, quote, others)
+    text = size_changes.in_digits(pp.repair_text(sentence, quote, others))
     before = offer.damaged
     given, out.reasons = _copies(args.get("quantities"), sentence)
+    given = {what: size_changes.in_digits(_plain(copied)) if what in _IN_DIGITS else copied for what, copied in given.items()}
+    text, given = OF_ALL.sub(r"\1 ", text), {what: OF_ALL.sub(r"\1 ", copied) if what == "depth" else copied for what, copied in given.items()}  # "5 of the 16 plies" is 5
     _wall(args, text, offer, before, out)
-    text = _changes(given, text, before, out)
+    text = _changes(given, text, before, offer, out)
     text = _halves(given, text, out)
     if out.diameter is None and "damage" not in out.asks:
         out.diameter, out.diameter_words = _value("damage", given, text, out)
     if out.wall is not None:
-        _side(args, text, offer, out)
+        _side(args, text, offer, before, out)
         _place(args, given, text, offer, before, out)
     if out.diameter is None and "damage" not in given and "damage" not in out.asks:
         if before is not None:
@@ -922,6 +1066,8 @@ def read_step(args: dict[str, Any], sentence: str, offer: pp.Offer, quote: str, 
         else:
             out.asks.append("damage")
     _depth(given, text, before, out)
+    if whole_message.keeps(text) or KEPT_AS_IS.search(text):  # "keep the patch as it is", "everything else as is": what stays, not a part left with no patch
+        text = AS_IS.sub(" ", text)
     out.repaired = not (NO_PATCH.search(text) and len(A_PATCH.findall(text)) <= len(NO_PATCH.findall(text)))
     if out.repaired and not {"change", "whose"} & set(out.asks):
         _patch(given, text, sentence, before, out)
@@ -939,6 +1085,18 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
     is damaged. Then the side of a partial damage: the one said, or side A, said so."""
     plies = _region(read.wall, setup)
     side = read.side or (read.depth.get("from") if isinstance(read.depth, dict) else None) or read.held_side
+    if isinstance(read.depth, dict) and "named" in read.depth:
+        found = named_plies.depth(read.depth["named"], len(plies), side, read.side is not None, read.held_side)
+        if isinstance(found, str):
+            read.asks.append(found)
+            return
+        count, side = found
+        if read.held_side is not None and side != read.held_side and read.side is None:
+            read.asks.append("side")
+            return
+        read.side = read.side or (side if read.held_side is None and read.depth["named"].first not in (None, 1) else None)
+        words = "" if read.depth_words == f"{count} {'ply' if count == 1 else 'plies'}" else f" ({read.depth_words} of the wall's {len(plies)})"
+        read.depth, read.depth_words = {"plies": count}, f"{count} {'ply' if count == 1 else 'plies'} deep{words}"
     if isinstance(read.depth, dict) and "left" in read.depth:
         sound, total = read.depth["left"], len(plies)
         if "plies" in sound:
@@ -962,6 +1120,9 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
                 count += 1
             read.depth = {"plies": count}
             read.depth_words += f", which reaches into {count} of the wall's {len(plies)} plies"
+        if read.depth.get("plies", 1) < 1:
+            read.asks.append("depth")
+            return
         if read.depth.get("plies") == len(plies):
             read.depth, read.depth_words = "through", f"through all {len(plies)} plies"
         else:
@@ -1049,6 +1210,11 @@ def question(read: DamageRead, offer: pp.Offer) -> str | None:
         if not size:
             return f"Is it the damage{damage}, or the patch{patch}, whose width changes by that much?"
         return f"Is {size} the new width of the damage{damage}, or of the patch{patch}?"
+    if "unit" in asks and read.no_unit is not None:
+        return f"What is the {read.no_unit[0]} the words give for {read.no_unit[1]}: which unit is it in, or is it a count of plies?" if read.no_unit[1] == WORDS["depth"] else (
+            f"Which unit is the {read.no_unit[0]} in that the words give for {read.no_unit[1]}?")
+    if asks == ["last ply"]:
+        return f"Does the damage cut ply {read.last_ply} as well, or stop above it?"
     if asks == ["patch_width"]:
         return "How wide is the whole patch, from edge to edge, with its unit?"
     if asks == ["wall"] and read.fits:
@@ -1060,10 +1226,11 @@ def question(read: DamageRead, offer: pp.Offer) -> str | None:
     if asks == ["cover_layup"] or asks == ["cover_overlap"] or set(asks) == {"cover_layup", "cover_overlap"}:
         return "What are the cover plies' layup, and how far do they reach past the widest cut?"
     items = [ASKS[ask] if ask != "wall" or not read.fits else f"which of {pp._id_words(read.fits)} the damage is in"
-             for ask in ("wall", "damage", "at", "depth", "side") if ask in asks]
+             for ask in ("wall", "damage", "at", "depth", "side") if ask in [("depth" if a == "last ply" else a) for a in asks]]
     if not items:
         return "What are the patch's values that are missing: its adhesive's shear modulus and shear strength, or its cover plies' layup and overlap?"
-    return f"To work the load the part still carries I need {pp._listed(items)}: {'what is it' if len(items) == 1 else 'what are they'}?"
+    lead = f"The words measure the damage's place from \"{read.at_from}\", which I can't take as an edge of the part. " if read.at_from and "at" in asks else ""
+    return f"{lead}To work the load the part still carries I need {pp._listed(items)}: {'what is it' if len(items) == 1 else 'what are they'}?"
 
 
 def settle(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> dict[str, Any]:

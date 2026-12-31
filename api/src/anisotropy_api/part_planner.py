@@ -78,7 +78,7 @@ from typing import Any, NamedTuple
 from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import derived, part_clicks, part_services, part_stack, planner, ply_thickness, specialists, tool_list
+from . import account, derived, part_clicks, part_services, part_stack, planner, ply_thickness, specialists, tool_list, whole_message
 from .layup_asked import LAYUP_BRACKET, thicker_question
 from .message_text import ends_at, last_end
 from .theory import SUPPORTS_LOADS
@@ -90,7 +90,7 @@ from .pull_words import HOW_LOADED, TOUGHNESS, past_first_ply
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
-from .worded_layup import cut_short, worded_layup
+from .worded_layup import TURNED_ASKED, cut_short, turned_plies, worded_layup
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
@@ -3114,8 +3114,52 @@ def material_held(walls: list[str], sentence: str, offer: Offer) -> tuple[str, D
     return (material, Decimal(repr(thickness))) if material in offer.materials and isinstance(thickness, (int, float)) else None
 
 
+def _turned(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed) -> Typed | None:
+    """The layup a wall has with some of its plies turned ("make the 90 degree plies 45"): worked out from its own plies, each with the material, the thickness and the
+    strengths it has, so no model writes the stack out. None where the step's words are no such change (ADR-0237 amendment 9)."""
+    written = args.get("layup")
+    if not isinstance(written, str) or _squash(written) not in _squash(sentence):
+        return None
+    held = [part_stack.region_of(offer.setup, w) for w in walls]
+    found = turned_plies(written, [float(p.get("angle_degrees") or 0) for p in held[0]], planner._CHANGE.get() or "") if held and held[0] else None
+    if found is None:
+        if (held and held[0] and args.get("material") in (None, "") and re.search(r"\d", written) and material_held(walls, sentence, offer) is None
+                and read_layup(written) is None and worded_layup(written) is None and counted_layup(written, False)[0] is None and plies_by_line(written) is None):
+            out.ask = TURNED_ASKED  # some change of the plies the wall has, in words not read: asked, as no material is missing
+            return out
+        return None
+    if isinstance(found, str):
+        out.ask = found
+        return out
+    regions = [r for r in offer.setup["regions"] if set(r.get("walls") or []) & set(walls)]
+    kinds = {json.dumps({k: v for k, v in p.items() if k not in ("angle_degrees", "thickness_mm")}, sort_keys=True) for plies in held for p in plies}
+    if any(plies != held[0] for plies in held) or len(kinds) != 1:
+        out.ask = "Those walls' plies are not all alike. What is the new layup, listed from side A, and which walls is it for?"
+        return out
+    base = json.loads(next(iter(kinds)))
+    named = args.get("material")
+    if named not in (None, "", base["material"]) or args.get("value") is not None:
+        return None  # more than the angles changes: a layup of its own, or a change of material beside it
+    sizes = [float(p["thickness_mm"]) for p in held[0]]
+    owned = {str(m.get("id")): str(m.get("name")) for m in offer.setup.get("materials") or [] if isinstance(m, dict)}
+    out.change = {"action": "layup", "material": STATED if base["material"] in owned else base["material"], "thickness_mm": sizes[0], "angles": found,
+                  "regions": [{"walls": [w for w in r["walls"] if w in walls], "zero_degrees": list(r["zero_degrees"])} for r in regions],
+                  **({"thicknesses_mm": sizes} if len(set(sizes)) > 1 else {}), **({"dataset": base["dataset"]} if base.get("dataset") is not None else {})}
+    out.walls = list(walls)
+    name = owned.get(base["material"]) or (offer.materials.get(base["material"]) or {}).get("name") or base["material"]
+    was, now = (part_stack.stack_words([{"angle_degrees": a} for a in angles]) for angles in ([p["angle_degrees"] for p in held[0]], found))
+    count = sum(a != float(p["angle_degrees"]) for a, p in zip(found, held[0], strict=True))
+    thick = f"{_number_words(Decimal(repr(sizes[0])))} mm" if len(set(sizes)) == 1 else "the thickness each has"
+    out.said = {"layup": written, "thickness": thick, "own": True, "turned": True}
+    out.line = f"Turn {count} of the {len(found)} plies of {_walls_words(walls, sentence, offer)}: {was} becomes {now} from side A, {name} plies of {thick} kept"
+    return out
+
+
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None,
            strengths: bool = False) -> Typed:
+    turned = _turned(args, walls, sentence, offer, out)
+    if turned is not None:
+        return turned
     material = args.get("material")
     own_name = None
     kept = material_held(walls, sentence, offer) if material != STATED else None
@@ -3193,7 +3237,10 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
                            "the sentence writes it, a ply's thickness or the layup's total")
     elif material in offer.materials:
         ply = offer.materials[material]["ply_mm"]
-        if kept is not None and material == kept[0]:
+        same = {p.get("thickness_mm") for w in walls for p in part_stack.region_of(offer.setup, w)} if part_stack.keeps_thickness(sentence) else set()
+        if kept is None and len(same) == 1 and isinstance(size := next(iter(same)), (int, float)):  # another material at the plies' own thickness, kept as the words say
+            thickness, words = Decimal(repr(size)), f"{_written(Decimal(repr(size)))} mm (the plies' own, kept)"
+        elif kept is not None and material == kept[0]:
             thickness, words = kept[1], f"{_written(kept[1])} mm (the plies' own, kept)"
         elif ply is None:
             out.reasons.append(f"the sentence gives no ply thickness, and the library states none for {offer.materials[material]['name']}: "
@@ -5623,6 +5670,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             for word, group in (("root", root_group), ("tip", tip_group)):
                 if word in said and group not in typed.groups:
                     typed.reasons.append(f"the sentence puts the {word} at {offer.groups[group].words}, and the step's edges are not there")
+        if not typed.reasons and typed.said.get("turned") and any(t is not None and t.change["action"] in ("layup", *part_stack.TOOLS) and set(t.walls) & set(typed.walls) for _, _, t, _, _ in planned):
+            typed.reasons.append("a layup step that turns some of a wall's plies is worked out from the layup it has now, so it comes before any other step on that wall's plies")
         for reason in typed.reasons:
             refuse(reason)
         if not typed.reasons:
@@ -5825,6 +5874,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                               + part_stack.damage_words(typed.change, around[0], offer.damaged, damage))
             kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made) + part_stack.gone_words(made), quote=quote, regions=typed.walls,
                               change={**typed.change, "effect": made}))
+    if asked_back is None and (damage is not None and run_tool == "damage" or tools & {"add_plies", "change_material"}):  # held to the whole message (ADR-0237 amendment 9)
+        asked_back = _whole_message(sentence, setup, offer, damage, planned, kept, out)
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
@@ -5835,6 +5886,29 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check, "buckling" if run_tool == "buckling" else "solve")
     return out
+
+
+def _whole_message(sentence: str, setup: dict[str, Any], offer: Offer, damage: Any, planned: list, kept: list[dict[str, Any]], out: Checked) -> str | None:
+    """What a plan that changes a damaged part or a wall's plies leaves of its message, asked: a value the words keep that the plan changes, and a length or a count no
+    step uses. Any other number no step uses, such as a load a question names, is said on the run's card."""
+    run = next((step for step in kept if step["tool"] == "damage"), None)
+    request = None if run is None else run["damage"]
+    walls = dict.fromkeys([*([] if damage is None else [damage.wall]), *(w for _, tool, typed, _, _ in planned if typed is not None and tool in ("layup", *part_stack.TOOLS) for w in typed.walls)])
+    for wall in walls:
+        asked = whole_message.broken(sentence, wall, offer.setup, setup, offer.damaged, request)
+        if asked is not None:
+            return asked
+    quote = next((quote for _, tool, _, quote, _ in planned if tool == "damage"), "")
+    plies = [part_stack.region_of(one, w) for w in walls for one in (offer.setup, setup)]
+    sizes = [Decimal(repr(size)) for p in plies if p for size in (float(p[0].get("thickness_mm") or 0), round(sum(float(q.get("thickness_mm") or 0) for q in p), 6))]
+    from . import part_damage_plan as damaged_part
+    ask, say = whole_message.unused(damaged_part.standing(sentence), quote, [str(u.get("quote") or "") for u in out.unread], kept, [offer.damaged, [len(p) for p in plies]], [] if damage is None else damage.used,
+                                    account.part_lengths(offer.part_map), sizes)
+    if ask:
+        return f"The words give {_listed(ask)}, and nothing in the plan uses {'it' if len(ask) == 1 else 'them'}: what is {'it' if len(ask) == 1 else 'each'}?"
+    if say and run is not None:
+        run["line"] += f" Not used in this run: {_listed(say)}."
+    return None
 
 
 def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair: "RepairRead | None", steps: list) -> tuple[list[str], str | None]:

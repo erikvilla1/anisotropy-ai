@@ -369,10 +369,12 @@ def test_a_damage_said_to_have_moved_is_never_worked_again_where_it_was(sentence
     assert out.question is not None and "where its middle is" in out.question and not out.reasons, (out.question, out.reasons)
 
 
-@pytest.mark.parametrize("sentence", ["move the load 20 mm towards the tip and work the damage again", "work the damaged panel again", "the damage is 30 mm wide, shift the patch 5 mm over"])
-def test_another_thing_moved_leaves_the_damage_where_it_is(sentence):
+@pytest.mark.parametrize("sentence", ["move the load 20 mm towards the tip and work the damage again", "the damage is 30 mm wide, shift the patch 5 mm over"])
+def test_another_thing_moved_leaves_the_damage_where_it_is_and_its_distance_is_never_left_out_in_silence(sentence):
     out = planned(sentence, {"damage": "30 mm wide"} if "30" in sentence else {}, damaged=HELD)
-    assert request(out)["damage"]["at_mm"] == [100, 40, 0]
+    assert "(x = 100, y = 40, z = 0 mm)" in out.steps[-1]["line"] or "x = 100, y = 40, z = 0 mm" in out.steps[-1]["line"]
+    assert out.question == f"The words give {'5' if '30' in sentence else '20'} mm, and nothing in the plan uses it: what is it?"
+    assert request(planned("work the damaged panel again", {}, damaged=HELD))["damage"]["at_mm"] == [100, 40, 0]
 
 
 @pytest.mark.parametrize(("sentence", "what", "damage"), [
@@ -460,10 +462,10 @@ def test_a_depth_that_leaves_an_amount_not_said_or_one_the_wall_has_not_is_asked
     assert out.question is not None and "how deep it goes" in out.question and not out.reasons, (out.question, out.reasons)
 
 
-@pytest.mark.parametrize("words", ["the hole goes through the whole thickness", "the damage is right through all 16 plies", "the hole is right through, what load is left",
-                                   "the hole goes through the panel on the left side"])
+@pytest.mark.parametrize("words", ["the hole goes through the whole thickness", "the damage is right through all 16 plies", "the hole is right through, what load is left"])
 def test_words_of_a_whole_thickness_or_of_what_load_is_left_still_go_right_through(words):
     assert request(planned(words, {}, damaged=DEEP))["damage"]["depth"] == "through"
+    assert "where its middle is" in planned("the hole goes through the panel on the left side", {}, damaged=DEEP).question  # a place, and not one the page can take
 
 
 def test_a_partial_damage_whose_side_is_not_said_again_stays_on_its_own():
@@ -518,9 +520,8 @@ def test_a_size_told_by_how_much_it_changes_is_worked_out_from_the_damage_held(s
 
 
 @pytest.mark.parametrize(("sentence", "copied", "asked"), [
-    ("the damage grew by 10 mm all round", {"damage": "10 mm"}, "how wide"), ("the damage grew 10 mm wider on each side", {"damage": "10 mm"}, "how wide"),
-    ("make the damage wider", {}, "how wide"), ("the damage has doubled in size", {}, "how wide"), ("make the damage deeper", {}, "how deep"),
-    ("the damage is 1 mm deeper", {"depth": "1 mm deeper"}, "how deep"), ("make it 10 mm wider", {"damage": "10 mm wider"}, "whose width changes"),
+    ("make the damage wider", {}, "how wide"), ("make the damage deeper", {}, "how deep"), ("there is another 10 mm of damage", {"damage": "10 mm"}, "how wide"),
+    ("make it 10 mm wider", {"damage": "10 mm wider"}, "whose width changes"),
     ("make the patch 10 mm wider", {"patch_width": "10 mm wider"}, "new size itself"), ("make the steps 2 mm longer", {"step_length": "2 mm longer"}, "new size itself"),
     ("use two more steps", {"steps": "two more steps"}, "new size itself"), ("add 2 steps", {"steps": "2 steps"}, "new size itself"),
 ])

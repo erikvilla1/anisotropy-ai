@@ -616,6 +616,17 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("layup", "Lay the panel up again in IM7/8552 with two plies at 45, four at 0 and two at 45", walls=["W1"], material="im7-8552",
                   layup="two plies at 45, four at 0 and two at 45"),
              step("damage", "then work the damaged panel again", walls=["W1"]), service="repair"),
+    "The damage is 1.4 deep now.": plan(step("damage", "The damage is 1.4 deep now", walls=["W1"], quantities=said(depth="1.4 deep")), service="repair"),
+    "The damage sits 70 mm from the row of rivets now.":
+        plan(step("damage", "The damage sits 70 mm from the row of rivets now", walls=["W1"], edges=["end-x-low"], quantities=said(at="70 mm from the row of rivets")), service="repair"),
+    "Make the damage 25 % wider.": plan(step("damage", "Make the damage 25 % wider", walls=["W1"], quantities=said(damage="25 % wider")), service="repair"),
+    "Plies 1 to 7 are cut now.": plan(step("damage", "Plies 1 to 7 are cut now", walls=["W1"], quantities=said(depth="Plies 1 to 7")), service="repair"),
+    "Turn the 90 degree plies to 45, then work the damaged panel again.":
+        plan(step("layup", "Turn the 90 degree plies to 45", walls=["W1"], material=None, layup="Turn the 90 degree plies to 45"),
+             step("damage", "then work the damaged panel again", walls=["W1"]), service="repair"),
+    "Make the panel AS4/8552 without changing how thick each ply is, then work the damaged panel again.":
+        plan(step("change_material", "Make the panel AS4/8552 without changing how thick each ply is", walls=["W1"], material="as4-8552"),
+             step("damage", "then work the damaged panel again", walls=["W1"]), service="repair"),
 }
 
 

@@ -9,4 +9,6 @@ Fixed: a damage's depth told by the plies left sound ("all but the last 4 plies"
 Fixed: a new width that may be the damage's or the patch's is asked about, where it was taken as the damage's (ADR-0237 amendment 9).
 Fixed: a damage's or a patch's radius, or its reach from its own middle, is doubled into its width, where it was refused or read as the whole width (ADR-0237 amendment 9).
 Added: a part's layup told in words is read where the words have one meaning and asked where they have two (ADR-0237 amendment 9).
-Fixed: a damage said to be so much wider or so many plies deeper is worked out from the damage held, where the change was read as the size itself, and a change of the patch's size asks for the new size (ADR-0237 amendment 9).
+Fixed: a damage said to be so much wider or so many plies deeper is worked out from the damage held, where the change was read as the size itself, and so is a change of the patch's size (ADR-0237 amendment 9).
+Fixed: a number, a "keep this" or a place in a message about a damaged part that the plan does not use is asked about or named on the card, where it could be left out in silence (ADR-0237 amendment 9).
+Added: a depth told by which plies are cut, and a layup changed by turning some of its plies, are read (ADR-0237 amendment 9).

@@ -157,3 +157,94 @@ def cut_short(words: str, sentence: str) -> bool:
 
 
 _ALTERNATING_OPEN = re.compile(r"\balternating\s*(?:between\s*)?$")
+
+
+# Some of the plies turned, the others kept: "make the 90 degree plies 45", "swap the 0s for 90s", "turn the outer plies to 45", "ply 3 becomes 0".
+_BARE = re.sub(r"[?]P<[a-z]+>", "?:", _ANGLE)
+_NTH = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
+_WHICH = (rf"(?:(?P<angle_is>{_BARE})(?:\s+and\s+(?:the\s+)?(?P<too>{_BARE}))?(?:\s*-?\s*(?:{_PLIES}|ones|angles?)\b)?|(?P<place>outer(?:most)?|outside|surface|top|bottom|middle|inner(?:most)?|centre|center|cent(?:er|re)most)\s+(?:(?P<many>{_COUNT})\s+)?{_PLIES}"
+          rf"|{_PLIES}\s+(?P<ply>\d{{1,3}}(?:(?:\s*,\s*|\s*,?\s*and\s+)\d{{1,3}})*)|(?P<nth>{'|'.join(_NTH)}|\d+(?:st|nd|rd|th)|last)\s+ply)")
+_ALL_OF = r"(?:(?:all|each|every|any|both)\s+)?(?:of\s+)?(?:(?:the|its|these|those)\s+)?"
+_TURNS = r"(?:change|turn|swap|replace|make|switch|rotate|convert|set|lay|put|re-?orient|exchange|substitute|take)"
+_TO = r"(?:\s+(?:degrees?\s+)?(?:from\s+\S+\s+)?(?:in)?to|\s+(?P<by>by)|\s+(?:with|for|at|as|be|over\s+to|run\s+at))?"
+_TURNED = (re.compile(rf"^{_TURNS}\s+{_ALL_OF}{_WHICH}(?:\s+in\s+(?:the|its)\s+(?:layup|stack|laminate|panel))?{_TO}\s+(?:(?:a|an|all|the)\s+)?(?P<new>{_BARE})(?:\s*-?\s*(?:{_PLIES}|ones)\b)?(?:\s+(?:instead|now))?$"),
+           re.compile(rf"^{_ALL_OF}{_WHICH}\s+(?:(?:should|are|is|will|now|to|all|must)\s+)*(?:become|becomes|be|turn(?:ed)?(?:\s+(?:in)?to)?|go(?:es)?\s+to|changed?\s+to|now)\s+(?:(?:a|an|all)\s+)?(?P<new>{_BARE})(?:\s*-?\s*(?:{_PLIES}|ones)\b)?(?:\s+(?:instead|now))?$"))
+_IN_PLACE = re.compile(rf"^(?:use|put|lay|make\s+it|have)?\s*(?P<new>{_BARE})(?:\s*-?\s*{_PLIES})?\s+(?:instead\s+of|in\s+place\s+of|where)\s+{_ALL_OF}(?P<angle_is>{_BARE})(?:\s*-?\s*{_PLIES})?(?:\s+(?:are|were|is|now))*$")
+_EXCHANGED = re.compile(rf"^(?:swap|exchange|switch|interchange)\s+(?:the\s+)?(?P<one>{_BARE})(?:\s*-?\s*{_PLIES})?\s+and\s+(?:the\s+)?(?P<two>{_BARE})(?:\s*-?\s*{_PLIES})?(?:\s+(?:over|round|around))?$")
+
+
+def _signs(answer: str, size: float) -> tuple[float, ...]:
+    """Which of the plies at + and - an angle an answer names: both, or the one; nothing where it names neither."""
+    text = _plain(answer)
+    if re.search(r"\b(?:both|all|every|each)\b|\u00b1", text):
+        return (size, -size)
+    minus = re.search(rf"(?:-|\b(?:minus|negative)\b)\s*(?:{size:g}|ones?|plies)?", text) is not None
+    plus = re.search(r"\+|\b(?:plus|positive)\b", text) is not None
+    return () if minus == plus else (-size,) if minus else (size,)
+
+
+def turned_plies(words: str, now: list[float], answer: str = "") -> list[float] | str | None:
+    """The layup the wall has (`now`, from side A) with the plies the words name turned to the angle they give. A question where the words change some plies and
+    have two readings or name a ply the wall has not; None where they are no change of some of its plies. `answer`: what the engineer answered to that question."""
+    text = re.sub(r"\s+", " ", _plain(words)).strip(" .,;").replace("please ", "")
+    text = re.sub(r"\bnumber(?=\s\d)|#", "", text)
+    text = re.sub(r"(?<=\d)-(?=deg)", " ", text)
+    if "[" in text:
+        return None
+    swap = _EXCHANGED.match(text)
+    if swap:
+        one, two = _one(swap["one"]), _one(swap["two"])
+        if one is None or two is None or not {one, two} <= set(now):
+            return TURNED_ASKED
+        return [two if a == one else one if a == two else a for a in now]
+    found = next((m for pattern in (*_TURNED, _IN_PLACE) if (m := pattern.match(text)) is not None), None)
+    if found is None:
+        return None
+    new, which = _one(found["new"]), found.groupdict()
+    if new is None:
+        return "Which of those plies go to + and which to -? Write the new layup from side A, like [45/-45/0/90]s."
+    total = len(now)
+    if which.get("by") and not re.match(r"(?:replace|swap|substitute|exchange)", text):  # "rotate the 0 plies by 45": so much, not to it
+        return TURNED_ASKED
+    if which.get("too"):
+        one, two = _one(which["angle_is"]), _one(which["too"])
+        if one is None or two is None or not {one, two} <= set(now):
+            return TURNED_ASKED
+        picked = [n for n, a in enumerate(now) if a in (one, two)]
+    elif which.get("angle_is"):
+        old = _one(which["angle_is"])
+        plain = re.match(r"[-+\u00b1mp]", which["angle_is"]) is None
+        if old is None:  # both signs named: "the +/-45s"
+            size = abs(float(re.sub(r"\D", "", which["angle_is"]) or 0))
+            picked = [n for n, a in enumerate(now) if abs(a) == size]
+        elif plain and old not in (0.0, 90.0) and old in now and -old in now and (which_ones := _signs(answer, old)):
+            picked = [n for n, a in enumerate(now) if a in which_ones]
+        elif plain and old not in (0.0, 90.0) and old in now and -old in now:
+            return f"The layup has plies at both {old:g} and -{old:g} degrees. Which of them change to {new:g}?"
+        else:
+            picked = [n for n, a in enumerate(now) if a == old] or ([n for n, a in enumerate(now) if a == -old] if plain else [])
+    elif which.get("ply"):
+        picked = [int(n) - 1 for n in re.findall(r"\d+", which["ply"])]
+    elif which.get("nth"):
+        word = which["nth"]
+        picked = [total - 1 if word == "last" else (_NTH.index(word) if word in _NTH else int(re.sub(r"\D", "", word)) - 1)]
+    else:
+        many = _number(which["many"]) if which.get("many") else None
+        place = which["place"]
+        if place in ("top", "bottom"):
+            return TURNED_ASKED  # which side is up is the wall's to say, not the list's
+        if place in ("outer", "outermost", "outside", "surface"):
+            if many not in (None, 2):
+                return TURNED_ASKED
+            picked = [0, total - 1]
+        else:
+            many = many or (1 if total % 2 else 2)
+            if (total - many) % 2 or many > total:
+                return TURNED_ASKED
+            picked = list(range((total - many) // 2, (total + many) // 2))
+    if not picked or any(not 0 <= n < total for n in picked) or all(now[n] == new for n in picked):
+        return TURNED_ASKED
+    return [new if n in picked else a for n, a in enumerate(now)]
+
+
+TURNED_ASKED = "I can't tell which plies change from those words. What is the new layup, listed from side A, like [45/-45/0/90]s?"

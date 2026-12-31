@@ -295,8 +295,22 @@ Then ten unseen messages were asked of the real model, once, five of them the wr
 
 These ten are spent: they show nothing more of messages not seen before, and a new set is needed for that.
 
+Ten more unseen messages, by a writer who built none of this, were asked of the real model once. The mark was the same, and **it was not met** again: four were right, three asked a question that was not needed and three planned a wrong setup. In each wrong setup something the message said was left out with no word of it. So a plan is now held to its whole message in code, on every try, whatever the wording (`whole_message.py`):
+
+- Every number. A length, or a count or a bare number among the damage's own words, that no step uses is asked about; any other, such as a load a question names, is named on the run's card as not used (`unused`). A size copied with no unit asks for the unit, and words for a depth that are not read ask for the depth; before, the old value was worked again.
+- What the words keep. "Same ply thickness", "leave the layup alone" and "keep the patch as it is" are read (`keeps`). A new material's plies keep the thickness they have where the words say so, and anything else kept that the plan changes is asked about (`broken`).
+- What a distance is measured from. Only an end or an edge of the part is measured from, and only the one the words name: a rivet row, a stiffener or a hole is asked about, whatever edge the step names, and so is "the clamped end" for an edge no support holds (`measured_from`, `_not_an_edge`). "The middle" of an edge or of half the wall is not the wall's middle.
+
+Three questions that were not needed are gone:
+
+- A size told against the one it has ("half again as wide", "20 % smaller", "5 mm wider on each side", "two more steps") is worked out from the damage or the patch held, the old size shown beside the new (`size_changes.py`). Growth on each side is counted twice.
+- A depth told by which plies are cut ("plies 1 to 5", "down through the 7th ply") is read against the wall's own plies, counted from side A as the page lists them (`named_plies.py`). "Down to ply 7" asks whether ply 7 is cut.
+- Some plies turned ("make the 90 degree plies 45", "swap the 0s and the 90s") is a layup step the server works out from the layup the wall has (`turned_plies`). Where the words fit plies at + and at - alike, which ones is asked.
+
+Whether the real model plans such messages better is not known: no paid check has been run since.
+
 **Rejected.** Showing the damage's size and place to the model that lists the stages: it needs neither to choose, and they are the engineer's. Planning every stage of a damaged part with all the agents: each plan would carry every agent's words, which ADR-0206 amendment 11 took out. Reading "the hole" in code as the damage: with a drawn hole beside it, a wrong guess solves another problem than the one asked. Picking the agents again more than once: the second try is the stage's last.
 
 **Not in it.** A drawn hole's size on a part that is not one of our designs still cannot be changed. An answer worked before a change stays in the chat, marked as before.
 
-**Evidence.** `api/tests/test_orchestrator.py`, `api/tests/test_part_damage_plan.py`, `api/tests/test_worded_layup.py`, `tests/own-request.test.ts`, and the questions of `tests/assistant-questions/orchestrator.json` and `part-agent.json` that name this amendment.
+**Evidence.** `api/tests/test_orchestrator.py`, `api/tests/test_part_damage_plan.py`, `api/tests/test_worded_layup.py`, `api/tests/test_whole_message.py`, `tests/own-request.test.ts`, and the questions of `tests/assistant-questions/orchestrator.json` and `part-agent.json` that name this amendment.
