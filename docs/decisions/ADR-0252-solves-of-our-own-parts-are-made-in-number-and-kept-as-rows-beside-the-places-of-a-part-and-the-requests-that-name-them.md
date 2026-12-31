@@ -31,6 +31,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
 - **A strength is kept** only where the two meshes agree within 3 %, neither the solver's check of its holes nor of its mesh leaves a wall's strength untrusted, and the solver calls the value known on both meshes or the stress is even: the lowest ratio anywhere is within 1 % of the lowest away from every singular place. On a part with holes the finer answer is the end of the solver's own study of them.
 - **No strength is kept at a clamp**: where the lowest ratio lies within three wall thicknesses of a clamped edge or hole, the row says so in place of a number.
 - **A hole is clamped** round its edge only where it is at least 10 times as wide as its wall is thick.
+- **A part too thick for a shell** keeps no result, and its row says so: where the shear through its walls' thickness stores more than 15 % of the energy its bending does, or a wall curves at a radius under 5 times its thickness.
 - What `made_runs.py` works out itself is kept at six significant digits.
 - No model is trained here, and no language model is asked.
 
@@ -48,6 +49,7 @@ For the strength: (a) keep what the solver reads, with its flags; (b) keep it wh
   | 2.9 (two plates) | 5.8 and 6.0 % less | 15.4 and 13.5 % less |
 
   Ours is the nearer one, but neither shell is right beside a hole that narrow, so such runs are not made.
+- The same shear shows elsewhere. In 44 runs solved by both, CalculiX moved up to 2.1 % less where the shear's share of the bending energy was under 0.15, and 3.2 % less for a pressed rib at 0.23. On the plates above the share was 0.08, 0.25 and 0.57 at 10, 5 and 2.9 times. A tube at 3.2 times its thickness in radius could not be solved by CalculiX at all: the bricks it makes of its shells turned inside out. The 5 times is a rule of thumb.
 - A rib's first mesh moved 4.0 % less than CalculiX's on the same mesh and its finer one within 0.4 %. The second solver is therefore compared with the movement the run keeps; the first mesh's difference is written beside it.
 - At a clamp the solver's shell gives plate theory's value and calls it known. With every ply solid there is no such value: beside a straight clamped edge of a 3 mm plate the lowest ratio was 91.6 on 12 mm elements and 72.2 on 8 mm, and the shell's 114.5 and 114.1. How a real clamp holds decides the stress there. Three thicknesses is a rule of thumb for how far a clamp is felt, not a measured length.
 - Three of ten runs made again differed from the eleventh digit on, on one processor too, hence the six digits. One of ten more still differed, 775.369 against 775.368: the mesher numbers nodes by where they fall in memory, which changed the ninth digit and here the rounding. Started with its memory laid out alike, the same run gave the same bits three times. On another machine the last digit kept may differ by one.

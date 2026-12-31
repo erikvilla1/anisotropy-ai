@@ -32,13 +32,13 @@ def made(**changes):
                       "loads": [{"id": "L1", "is": "edge force", "on": [], "force_N": [900.0, 0.0, 0.0]}]},
             "held_at": [EDGE], "loaded_at": [EDGE], "part": {"kind": "bent strip", "walls": 3, "holes": 0, "longest_mm": 400.0, "area_mm2": 48000.0},
             "by_hand": {"along_load_mm": 0.5, "strength_ratio": 4.0}, "solver": {"name": "our shell", "version": "0.1.0"}, "commit": "a" * 40,
-            "state": "solved", "why_not": None, "settled": True, "movement_mm": 0.51, "along_load_mm": 0.5, "movement_change": 0.001, "small_movement": True,
+            "state": "solved", "why_not": None, "settled": True, "movement_mm": 0.51, "along_load_mm": 0.5, "movement_change": 0.001, "small_movement": True, "shear_share": 0.02,
             "strength_ratio": 4.0, "strength_known_by": "even stress", "strength_why": None, "strength_change": 0.0, "failure_mode": "transverse tension", "buckling_not_checked": False,
             "meshes": [mesh, {**mesh, "elements": 2250}], "checks": [{"name": "equilibrium", "passed": True}], "seconds": 9.0, **changes}
 
 
 REFUSED = {"state": "refused", "why_not": "The holes meet", "way": None, "setup": None, "part": None, "by_hand": None, "straight_pull": False, "settled": None,
-           "movement_mm": None, "along_load_mm": None, "movement_change": None, "small_movement": None, "strength_ratio": None, "strength_known_by": None,
+           "movement_mm": None, "along_load_mm": None, "movement_change": None, "small_movement": None, "shear_share": None, "strength_ratio": None, "strength_known_by": None,
            "strength_change": None, "failure_mode": None, "buckling_not_checked": None, "meshes": [], "checks": []}
 
 

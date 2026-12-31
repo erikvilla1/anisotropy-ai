@@ -667,6 +667,7 @@ class SolverRunRow(Base):
     movement_change: Mapped[float | None] = mapped_column(Float)
     along_load_mm: Mapped[float | None] = mapped_column(Float)
     small_movement: Mapped[bool | None] = mapped_column(Boolean)
+    shear_share: Mapped[float | None] = mapped_column(Float)  # the energy in shear through the thickness over that in bending
     strength_ratio: Mapped[float | None] = mapped_column(Float)
     strength_change: Mapped[float | None] = mapped_column(Float)
     strength_known_by: Mapped[str | None] = mapped_column(String(20))

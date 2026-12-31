@@ -109,6 +109,7 @@ def upgrade() -> None:
         sa.Column("settled", sa.Boolean),
         *_numbers("movement_mm", "movement_change", "along_load_mm"),
         sa.Column("small_movement", sa.Boolean),
+        sa.Column("shear_share", sa.Float),  # the energy in shear through the thickness over that in bending
         *_numbers("strength_ratio", "strength_change"),
         sa.Column("strength_known_by", sa.String(20)),
         sa.Column("strength_why", sa.Text),

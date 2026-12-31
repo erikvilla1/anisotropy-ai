@@ -195,3 +195,19 @@ def test_a_run_made_twice_apart_is_the_same_to_its_last_digit():
     assert first["state"] == "solved"
     timed = ("seconds", "meshes")
     assert {k: v for k, v in first.items() if k not in timed} == {k: v for k, v in second.items() if k not in timed}
+
+
+def test_a_part_too_thick_for_a_shell_is_refused_and_a_thinner_one_is_not():
+    tube = {"walls": [{"shape": {"is": "cylinder", "radius_mm": [10.0, 10.0]}}, {"shape": {"is": "flat"}}]}
+    assert m.too_curved(tube, 2.0) is None and m.too_curved(flat(), 50.0) is None
+    assert "10 mm radius" in m.too_curved(tube, 2.01)
+    assert m.too_sheared(None) is None and m.too_sheared(0.15) is None
+    assert "stores 23 %" in m.too_sheared(0.2286)
+
+
+@needs_gmsh
+def test_a_part_refused_for_its_shear_keeps_the_share_and_no_result(monkeypatch):
+    monkeypatch.setattr(m, "SHEAR_MOST", 0.0)
+    record = next(r for r in (m.make(1, number) for number in (6, 19, 32)) if r["way"] != "pulled")
+    assert record["state"] == "refused" and "too thick for a shell" in record["why_not"] and record["shear_share"] > 0
+    assert record["movement_mm"] is None and record["strength_ratio"] is None and record["meshes"] == []

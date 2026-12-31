@@ -15,6 +15,8 @@ What a record may say:
   or the stress is even (`even`). Otherwise the ratio is None and `strength_why` says why. `strength_known_by` says which of the two it
   was. The finer answer of a part with holes is the end of the solver's own study of the rings round them (`part_hole_study.settle`):
   two meshes that agree do not show that a sharp peak at a hole has settled, and one read too early reads the strength high.
+- A part too thick for a shell keeps no result and says so: one that bends too much by shear through its thickness (`SHEAR_MOST`), or a
+  wall curved too tightly for its thickness (`RADIUS_OVER_THICKNESS`). `shear_share` is the first of these, where the part bends.
 - No ratio is kept where the lowest lies within `CLAMP_REACH` wall thicknesses of a clamped edge or hole, whatever the solver says of it.
 - The stress is even where the lowest ratio read anywhere is within `EVEN` of the lowest read farther than the solver's own reach from
   every place it calls singular (`part_solve.singular_places`), on both meshes. A straight part pulled with its ends free to narrow has
@@ -65,6 +67,12 @@ DIGITS = 6  # significant digits kept of what this module works out itself; the 
 # is mostly shear through its thickness, which a shell only estimates: beside the same plates with every ply solid, our shell moved
 # 0.6 % less at 10 times, 2.2 % less at 5 and 6 % less at 3, and CalculiX's 2.2, 7 and 14 to 15 % less (ADR-0252).
 HOLE_OVER_THICKNESS = 10.0
+# A part too thick for a shell keeps no result. One is a part whose shear through the thickness stores more than this share of what its
+# bending does: CalculiX's shell, stiffer that way, moved up to 2.1 % less than ours below it and 3.2 % less at 0.23, and a plate with
+# every ply solid moved 0.6 % more than ours at 0.08, 2.2 % more at 0.25 and 6 % more at 0.57. The other is a wall curved to a radius
+# under this many times its thickness, a rule of thumb: at 3.2 the bricks CalculiX makes of its shells turned inside out (ADR-0252).
+SHEAR_MOST = 0.15
+RADIUS_OVER_THICKNESS = 5.0
 # No strength is kept where the lowest ratio lies within this many wall thicknesses of a clamped edge. A wall held there rigidly has no
 # finite stress at its faces: with every ply solid the ratio beside a straight clamped edge fell from 92 to 72 as the elements went from
 # 12 to 8 mm, where our shell held 114. A shell's value there is plate theory's, and how a real clamp holds decides the true one.
@@ -415,6 +423,23 @@ def share(coarse: float | None, fine: float | None) -> float | None:
     return abs(fine - coarse) / abs(fine) if fine else (0.0 if coarse == 0 else None)
 
 
+def too_curved(part_map: dict, thick_mm: float) -> str | None:
+    """Why a wall is curved too tightly for a shell of its thickness; None where none is."""
+    radii = [min(radius) for wall in part_map["walls"] if (radius := (wall.get("shape") or {}).get("radius_mm"))]
+    if not radii or min(radii) >= RADIUS_OVER_THICKNESS * thick_mm:
+        return None
+    return (f"too thick for a shell: a wall {thick_mm:g} mm thick curves at a {min(radii):g} mm radius, under {RADIUS_OVER_THICKNESS:g} "
+            "times its thickness")
+
+
+def too_sheared(share_of_bending: float | None) -> str | None:
+    """Why a part bends too much by shear for a shell; None where it does not, or hardly bends."""
+    if share_of_bending is None or share_of_bending <= SHEAR_MOST:
+        return None
+    return (f"too thick for a shell: the shear through its walls' thickness stores {100 * share_of_bending:.0f} % of the energy its bending "
+            f"does, over {100 * SHEAR_MOST:.0f} %")
+
+
 def read(solved, part_map: dict) -> dict:
     """What the run keeps of one mesh's answer."""
     answer = solved.answer
@@ -516,18 +541,23 @@ def make(seed: int, number: int) -> dict:
               "way": None, "setup": None, "held_at": [], "loaded_at": [], "part": None, "straight_pull": False, "by_hand": None,
               "solver": {"name": SOLVER, "version": __version__}, "commit": commit(), "state": "refused", "why_not": None, "settled": None, "movement_mm": None,
               "along_load_mm": None, "movement_change": None, "small_movement": None, "strength_ratio": None, "strength_known_by": None, "strength_why": None, "strength_change": None,
-              "failure_mode": None, "buckling_not_checked": None, "meshes": [], "checks": []}
+              "failure_mode": None, "buckling_not_checked": None, "shear_share": None, "meshes": [], "checks": []}
     try:
         with tempfile.TemporaryDirectory(prefix="made-") as folder:
             step = Path(folder) / "part.step"
             part_map = draw(planned, step)
             record["part"] = shape(part_map)
+            if refusal := too_curved(part_map, sum(ply["thickness_mm"] for ply in planned["plies"])):
+                raise NotOffered(refusal)
             record["way"], record["setup"] = way, setup = setup_of(planned, part_map)
             pieces = setup.get("pieces", [])
             record["held_at"], record["loaded_at"] = (places_of(part_map, setup[key], pieces) for key in ("supports", "loads"))
             if way == "pulled" and straight(part_map):
                 record["straight_pull"], record["by_hand"] = True, by_hand(planned, part_map, setup)
             solved = solve_twice(step, part_map, setup)
+            record["shear_share"] = rounded(solved[1].shear_share)
+            if refusal := too_sheared(solved[1].shear_share):
+                raise NotOffered(refusal)
             coarse, fine = (read(one, part_map) for one in solved)
             moved = share(coarse["movement_mm"], fine["movement_mm"])
             record |= {"state": "solved", "meshes": [coarse, fine], "movement_mm": fine["movement_mm"], "along_load_mm": fine["along_load_mm"], "movement_change": moved,

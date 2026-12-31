@@ -84,7 +84,7 @@ def run_values(record: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
     force = load.get("force_N") or (None, None, None)
     kept = None if setup is None else {**setup, "regions": [{k: v for k, v in region.items() if k != "plies"} for region in setup["regions"]]}
     same = ("id", "made_by", "seed", "number", "sizes", "layup", "way", "state", "why_not", "settled", "movement_mm", "movement_change", "along_load_mm",
-            "small_movement", "strength_ratio", "strength_change", "strength_known_by", "strength_why", "failure_mode", "buckling_not_checked", "seconds")
+            "small_movement", "shear_share", "strength_ratio", "strength_change", "strength_known_by", "strength_why", "failure_mode", "buckling_not_checked", "seconds")
     return {**{key: record.get(key) for key in same}, "design_id": record["design"], "part_kind": part.get("kind"), "walls": part.get("walls"),
             "holes": part.get("holes"), "longest_mm": part.get("longest_mm"), "area_mm2": part.get("area_mm2"), "sizes_changed": record["changed"],
             "material": materials.pop(), "plies": len(plies), "laminate_mm": round(sum(ply["thickness_mm"] for ply in plies), 6),
