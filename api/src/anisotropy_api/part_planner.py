@@ -83,7 +83,7 @@ from .layup_asked import LAYUP_BRACKET, thicker_question
 from .message_text import ends_at, last_end
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
-                      asked_unplanned, decimal_points, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
+                      asked_unplanned, decimal_points, mils_in_inches, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, lost_sign, number_of, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
 from .pull_words import HOW_LOADED, TOUGHNESS, past_first_ply
@@ -3089,11 +3089,38 @@ def library_ply(material: Any, sentence: str, offer: Offer, strengths: bool, out
     return {}, f"the library holds no {basis} strengths for it, so its values are the library's {primary}"
 
 
+# The plies' material kept, said without its name ("the same prepreg as now", "material unchanged"), beside a new layup.
+SAME_MATERIAL = re.compile(r"\b(?:same|current|present|existing|original)\s+(?:(?:ply|plies|laminate|tape)\s+)?(?:materials?|prepregs?|tapes?|fabrics?|plies|ply|stuff)\b|"
+                           r"\b(?:materials?|prepregs?)\s+(?:(?:is|are|stays?|remains?|kept?|to\s+(?:stay|be))\s+)*(?:the\s+same|unchanged|as\s+(?:before|now|is|it\s+(?:is|was))|as\b)|"
+                           r"\b(?:keep|keeping|don'?t\s+change|do\s+not\s+change|without\s+changing|leave)\s+(?:the\s+|its\s+|that\s+)?(?:same\s+)?(?:materials?|prepregs?)\b")
+
+
+def material_held(walls: list[str], sentence: str, offer: Offer) -> tuple[str, Decimal] | None:
+    """The one library material, with its one ply thickness, that every ply of those walls has now, where the sentence keeps the plies'
+    material without naming one (ADR-0237 amendment 9). None where it names a material, or the walls have several: that is asked or
+    refused as before, never chosen."""
+    if not SAME_MATERIAL.search(_plain(sentence)):
+        return None
+    if any(material_reason(ident, {i: m["name"] for i, m in offer.materials.items()}, sentence) is None for ident in offer.materials):
+        return None
+    regions = [r for r in offer.setup.get("regions") or [] if isinstance(r, dict) and set(r.get("walls") or []) & set(walls)]
+    if set(walls) - {w for r in regions for w in r.get("walls") or []}:
+        return None
+    plies = {(p.get("material"), p.get("thickness_mm")) for r in regions for p in r.get("plies") or [] if isinstance(p, dict)}
+    if len(plies) != 1:
+        return None
+    material, thickness = plies.pop()
+    return (material, Decimal(repr(thickness))) if material in offer.materials and isinstance(thickness, (int, float)) else None
+
+
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None,
            strengths: bool = False) -> Typed:
     material = args.get("material")
     own_name = None
-    if material == STATED:  # the ply material the sentence states (ADR-0171 amendment 4): a material step before, or the setup's own
+    kept = material_held(walls, sentence, offer) if material != STATED else None
+    if kept is not None and material in (None, "", kept[0]):  # "the same material as now": the walls' own, with their own ply
+        material, reason = kept[0], None
+    elif material == STATED:  # the ply material the sentence states (ADR-0171 amendment 4): a material step before, or the setup's own
         owned = [m for m in offer.setup.get("materials") or [] if isinstance(m, dict)]
         if stated is not None:
             own_name = stated["name"]
@@ -3160,7 +3187,9 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
                            "the sentence writes it, a ply's thickness or the layup's total")
     elif material in offer.materials:
         ply = offer.materials[material]["ply_mm"]
-        if ply is None:
+        if kept is not None and material == kept[0]:
+            thickness, words = kept[1], f"{_written(kept[1])} mm (the plies' own, kept)"
+        elif ply is None:
             out.reasons.append(f"the sentence gives no ply thickness, and the library states none for {offer.materials[material]['name']}: "
                                "it is set only as the sentence writes it, as 0.125 mm plies")
         else:
@@ -5895,7 +5924,7 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused.
     With `past_jobs` (ADR-0222 amendment 5), the model is also shown the engineer's own closed jobs on parts like this one; the checks
     are the same, and they read the sentence alone: nothing a past job had passes them unless the sentence writes it too."""
-    sentence = decimal_points(sentence)
+    sentence = mils_in_inches(decimal_points(sentence))
     specialist = stage_specialist(agents)
     if specialist is not SPECIALIST:
         offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))

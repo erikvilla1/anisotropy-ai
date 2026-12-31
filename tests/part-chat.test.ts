@@ -109,3 +109,12 @@ test("a part drawn as a solid is told from every other refusal by the solve's ow
   for (const other of [null, undefined, "", "The part has no support.", "The wall is not one this solve takes."]) assert.ok(!drawnAsSolid(other), String(other));
   assert.equal(customerText(SOLID_FIRST), SOLID_FIRST);
 });
+
+test("while the page holds a worked damage, a statement about it is planned and a question of theory is still answered from our pages", () => {
+  for (const told of ["The delamination is nearer the free edge than I told you.", "the impact was on the other face", "actually the impact damage did not reach the bottom plies"]) {
+    assert.deepEqual(readPartAsk(told, false, true), { route: "plan" }, told);
+  }
+  for (const asked of ["does the check include delamination?", "is impact damage modelled?", "why does an impact lower the strength", "what is a delamination?", "should I model the delamination?"]) {
+    assert.deepEqual(readPartAsk(asked, false, true), { route: "part-reference" }, asked);
+  }
+});

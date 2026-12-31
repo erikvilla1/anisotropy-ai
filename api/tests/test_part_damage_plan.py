@@ -337,3 +337,87 @@ def test_the_hole_the_page_holds_is_no_deeper_for_being_called_a_hole_and_a_new_
     assert (same["diameter_mm"], same["depth"]) == (30, {"plies": 4, "from": "side_a"})
     assert request(planned("the hole is 30 mm across and goes right through now", {"damage": "30 mm across"}, damaged=held))["damage"]["depth"] == "through"
     assert request(planned("there is a 30 mm hole now", {"damage": "30 mm"}, damaged=held))["damage"]["depth"] == "through"
+
+
+@pytest.mark.parametrize(("sentence", "copied", "args", "at", "words"), [
+    ("Shift the damage 20 mm towards the loaded end", "20 mm towards the loaded end", {"edges": ["end-x-high"]}, [120, 40, 0], "moved 20 mm towards"),
+    ("Shift the damage 20 mm towards the loaded end", None, {"edges": ["end-x-high"]}, [120, 40, 0], "moved 20 mm towards"),
+    ("the damage is actually 15 mm closer to the clamped end", "15 mm closer to the clamped end", {"edges": ["end-x-low"]}, [85, 40, 0], "towards"),
+    ("the damage is 1 in further from the clamped end than I said", "1 in further from the clamped end", {"edges": ["end-x-low"]}, [125.4, 40, 0], "away from"),
+    ("move the damage 10 mm away from the side at y = 0", "10 mm away from the side at y = 0", {"edges": ["end-y-low"]}, [100, 50, 0], "away from"),
+    ("move the damage 10 mm in -x", "10 mm in -x", {}, [90, 40, 0], "along -x"),
+    ("the damage is 60 mm away from the loaded end", "60 mm away from the loaded end", {"edges": ["end-x-high"]}, [140, 40, 0], "60 mm from"),
+    ("move the damage to 60 mm away from the loaded end", "60 mm away from the loaded end", {"edges": ["end-x-high"]}, [140, 40, 0], "60 mm from"),
+])
+def test_the_damage_held_is_moved_from_where_it_is_and_a_distance_from_an_end_is_still_one(sentence, copied, args, at, words):
+    out = planned(sentence, {} if copied is None else {"at": copied}, damaged=HELD, **args)
+    assert request(out) == {**HELD, "damage": {**HELD["damage"], "at_mm": pytest.approx(at)}} and words in out.steps[-1]["line"]
+
+
+@pytest.mark.parametrize(("sentence", "copied", "args"), [
+    ("Shift the damage 20 mm towards the loaded end", {"at": "20 mm towards the loaded end"}, {}),
+    ("Shift the damage 20 mm towards the loaded end", {}, {}),
+    ("move the damage 20 mm to the left", {}, {}),
+    ("the damage sits nearer the free edge than I said, work it there", {}, {}),
+    ("the damage is in the wrong place", {}, {}),
+    ("move the damage 20 mm towards the loaded end and 5 mm towards the side at y = 0", {}, {"edges": ["end-x-high"]}),
+])
+def test_a_damage_said_to_have_moved_is_never_worked_again_where_it_was(sentence, copied, args):
+    out = planned(sentence, copied, damaged=HELD, **args)
+    assert out.question is not None and "where its middle is" in out.question and not out.reasons, (out.question, out.reasons)
+
+
+@pytest.mark.parametrize("sentence", ["move the load 20 mm towards the tip and work the damage again", "work the damaged panel again", "the damage is 30 mm wide, shift the patch 5 mm over"])
+def test_another_thing_moved_leaves_the_damage_where_it_is(sentence):
+    out = planned(sentence, {"damage": "30 mm wide"} if "30" in sentence else {}, damaged=HELD)
+    assert request(out)["damage"]["at_mm"] == [100, 40, 0]
+
+
+@pytest.mark.parametrize(("sentence", "what", "damage"), [
+    ("the damage is 2 5/16 in wide now", {"damage": "2.3125 in wide"}, {"diameter_mm": 58.7375}),
+    ("the damage is 1/2 in wide now", {"damage": "0.5 in wide"}, {"diameter_mm": 12.7}),
+    ("the damage is 1-1/2 in wide now", {"damage": "1.5 in wide"}, {"diameter_mm": 38.1}),
+    ("the damage is 900 mil wide now", {"damage": "0.9 in wide"}, {"diameter_mm": 22.86}),
+])
+def test_a_size_in_a_fraction_of_an_inch_or_in_mil_is_read_whole_from_the_engineers_own_words(sentence, what, damage):
+    from anisotropy_api.assistant import ClaudeAssistant
+    from test_planner import Scripted
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    shown = pp.mils_in_inches(pp.decimal_points(sentence))
+    answer = plan(step("damage", shown, walls=["W1"], quantities=said(**what)), service="repair")
+    model = Scripted(answer)
+    made = pp.make_part_plan(ClaudeAssistant("claude-opus-5-5", client=model), sentence, offer, checker, [], ["repair"])
+    assert made.state == "proposed", made.reason
+    assert made.steps[-1]["damage"] == {**HELD, "damage": {**HELD["damage"], **damage}}
+
+
+@pytest.mark.parametrize(("sentence", "material", "thickness"), [
+    ("Restack the wall as [0/60/-60]s with 0 degrees along x, material as before, and work the damage.", None, 0.18288),
+    ("Make the layup [0/60/-60]s with 0 degrees along x, keep the same material, and work the damage.", "im7-8552", 0.18288),
+    ("Change to [0/60/-60]s with 0 degrees along x, same prepreg but 5 mil plies, and work the damage.", "im7-8552", 0.127),
+])
+def test_a_new_layup_that_keeps_the_material_takes_the_walls_own_and_its_own_ply(sentence, material, thickness):
+    said_as = pp.mils_in_inches(sentence)
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    lay = step("layup", said_as.split(", and")[0], walls=["W1"], material=material, layup="[0/60/-60]s", zero_degrees="x", value="0.005" if "mil" in sentence else None,
+               unit="in" if "mil" in sentence else None)
+    out = pp.check_part_plan(plan(lay, step("damage", "work the damage", walls=["W1"]), service="repair"), said_as, offer, checker)
+    assert not out.reasons, out.reasons
+    change = out.steps[0]["change"]
+    assert (change["material"], change["thickness_mm"], change["angles"]) == ("im7-8552", thickness, [0, 60, -60, -60, 60, 0])
+    if thickness == 0.18288:
+        assert "0.18288 mm (the plies' own, kept)" in out.steps[0]["line"]
+
+
+def test_a_material_kept_by_words_is_none_where_the_wall_has_two_or_the_sentence_names_one_or_keeps_none():
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    assert pp.material_held(["W1"], "same material as now", offer) is not None
+    assert pp.material_held(["W1"], "make it [0/90]s", offer) is None and pp.material_held(["W1"], "same material but AS4/8552", offer) is None
+    offer.setup["regions"][0]["plies"][3]["material"] = "as4-8552"
+    assert pp.material_held(["W1"], "same material as now", offer) is None
+
+
+def test_a_length_in_mil_is_placed_by_a_step_that_holds_it_in_inches():
+    from anisotropy_api import account
+    assert account.not_placed("Use 8 mil plies", ["0.008 in plies"]) == [] == account.not_placed("Use 8 mil plies", ["8 mil plies"])
+    assert account.not_placed("Use 8 mil plies", ["plies"]) == ["0.008 in"]

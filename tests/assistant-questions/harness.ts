@@ -948,7 +948,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
     if (question.page === "part") { // the part's chat plans a message with the API (part-chat.tsx, ADR-0172) and nothing changes until the
       // plan is approved, so the page's own answer is the card's heading, as on a coupon's page; a question of rules or theory is answered
       // from our pages, whose sections the API finds (ADR-0127 amendment 1), so here its heading only says where it is answered from
-      if (readPartAsk(text, question.asking === "plan").route === "part-reference") {
+      if (readPartAsk(text, question.asking === "plan", !!question.damaged).route === "part-reference") {
         const routed: PartAsk = { route: "part-reference" };
         last = { route: routed.route, said: said("reference", "Answered from our reference pages", []), routed };
         continue;

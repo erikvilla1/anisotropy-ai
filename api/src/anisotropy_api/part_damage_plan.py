@@ -80,6 +80,15 @@ HOLE = re.compile(r"\bholes?\b")
 THE_HOLE = re.compile(r"\b(?:the|this|that|its)\s+(?:[\w.]+\s+){0,3}?hole\b")  # the damage held, said as a hole: as deep as it is
 MIDDLE = re.compile(r"\b(?:middle|cent(?:re|er|red|ered)|mid[\s-]*(?:span|point|panel|dle))\b")
 FROM = re.compile(rf"{_N}{_U}\s*(?:in\s+)?(?:(?:away|up|down|along|across|inboard|over)\s+)*(?:from|off|to)\b")
+# The damage held moved by so much from where it is ("shift it 20 mm towards the loaded end", "2 in further from the clamped end"), never
+# read as its distance from that end: which way, by an end or an edge the step names, or by an axis of the file with its sign.
+SHIFT = re.compile(rf"{_N}{_U}\s*(?:(?:over|up|down|along|across|back|out|in)\s+)?(?:(?P<to>towards?|closer(?:\s+to)?|nearer(?:\s+to)?)|(?P<off>(?:further|farther)(?:\s+away)?(?:\s+from)?)"
+                   r"|(?:(?:in|along)\s+)?(?:the\s+)?(?P<sign>[-+])\s*(?P<axis>[xyz])\b)")
+SHIFT_AWAY = re.compile(rf"\b(?:move|moved|shift|shifted|slide|slid)\b(?:(?!\bto\b|\d)[^.;])*?{_N}{_U}\s*(?P<off>away\s+from)\b")
+# Words that say the damage is not where it was, however they say where: with no new place read, it is asked and the old one never kept.
+OTHER_MOVED = re.compile(r"\b(?:move|shift|slide)\s+(?:the\s+)?(?:patch|repair|load|force|support|clamp)\w*[^.;]*")  # another thing moved
+MOVED = re.compile(r"\b(?:mov(?:e|ed|ing)|shift(?:ed|ing)?|slid(?:e|ing)?|relocat\w*|nearer|closer|further|farther|towards?|off[\s-]?cent(?:re|er)|elsewhere)\b"
+                   r"|\b(?:wrong|different|another|other)\s+(?:place|spot|position|location)\b|\bnot\s+where\b")
 TWO = {axis: re.compile(rf"(?<![a-z0-9]){axis}\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)){_U}") for axis in "xyz"}
 TOP = re.compile(r"\b(?:top|upper)\s+(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+top|above)\b|\bon\s+(?:the\s+)?top\b")
 BOTTOM = re.compile(r"\b(?:bottom|lower|under)\s*(?:side|face|surface|skin|plies|ply|\w+\s+plies)\b|\bfrom\s+(?:the\s+bottom|below|underneath)\b")
@@ -307,16 +316,11 @@ def _by_distances(args: dict[str, Any], text: str, copied: str, offer: pp.Offer,
     words = []
     for (number, unit), ident in zip(found, groups, strict=True):
         group = offer.groups.get(ident)
-        edges = [e for e in group.edges if e.wall == wall.id and not e.hole and e.centre_mm is not None] if group is not None else []
-        sides = {pp._side_of(edge, wall) for edge in edges}
-        if group is not None and group.end is not None:
-            k, sense, coordinate = group.end[0], 1 if ident.endswith("-low") else -1, group.end[2]
-        elif len(sides) == 1 and None not in sides and len(edges) == 1:
-            side = sides.pop()
-            k, sense, coordinate = "xyz".index(side[1]), -1 if side[0] == "+" else 1, edges[0].centre_mm["xyz".index(side[1])]
-        else:
+        across = _across(ident, offer, wall)
+        if across is None:
             out.asks.append("at")
             return True
+        k, sense, coordinate = across
         if k in at:
             out.reasons.append("both distances to the damage are measured from edges facing each other: the second is measured across the first")
             return True
@@ -334,6 +338,51 @@ def _by_distances(args: dict[str, Any], text: str, copied: str, offer: pp.Offer,
         return True
     out.at, out.at_words = point, f"{pp._listed(words)} ({_point_words(point)})"
     return True
+
+
+def _by_shift(args: dict[str, Any], words: str, text: str, offer: pp.Offer, wall: pp.Wall, here: list[float], out: DamageRead) -> bool:
+    """Where the damage held is once the words move it by a length from where it is: along the axis across the end or the straight edge the
+    step names, or along an axis of the file said with its sign. `words` are the step's copy of the place, `text` the sentence. False where the words give no such move, or its way is not known."""
+    found = SHIFT_AWAY.search(text) or SHIFT.search(words)
+    if found is None or len(SHIFT.findall(words)) > 1:
+        return False
+    number, unit = Decimal(found.group(1)), pp.unit_named(found.group(2))
+    named = found.groupdict()
+    if named.get("axis"):
+        k, way, whither = "xyz".index(named["axis"]), 1 if named["sign"] == "+" else -1, f"along {named['sign']}{named['axis']}"
+    else:
+        groups = args.get("edges") or []
+        across = _across(groups[0], offer, wall) if len(groups) == 1 else None
+        if across is None:
+            return False
+        k, inward, _ = across
+        way = inward if named.get("off") else -inward
+        whither = f"{'away from' if named.get('off') else 'towards'} {offer.groups[groups[0]].words}"
+    normal = pp._unit(wall.normal)
+    if normal is None or abs(normal[k]) > 0.8:
+        return False
+    out_of = max((i for i in range(3) if i != k), key=lambda i: abs(normal[i]))
+    point = _on_plane({i: here[i] + (way * float(number * pp.LENGTH_UNITS[unit]) if i == k else 0.0) for i in range(3) if i != out_of}, wall)
+    if point is None:
+        return False
+    out.at, out.at_words = point, f"moved {pp._measure_words(number, unit, pp.LENGTH_UNITS)} {whither}, at {_point_words(point)}"
+    return True
+
+
+def _across(ident: str, offer: pp.Offer, wall: pp.Wall) -> tuple[int, int, float] | None:
+    """The axis across an end, or across a wall's one straight edge of a group, the way into the part along it, and where it stands."""
+    group = offer.groups.get(ident)
+    if group is None:
+        return None
+    if group.end is not None:
+        return group.end[0], 1 if ident.endswith("-low") else -1, group.end[2]
+    edges = [e for e in group.edges if e.wall == wall.id and not e.hole and e.centre_mm is not None]
+    sides = {pp._side_of(edge, wall) for edge in edges}
+    if len(sides) != 1 or None in sides or len(edges) != 1:
+        return None
+    side = sides.pop()
+    k = "xyz".index(side[1])
+    return k, -1 if side[0] == "+" else 1, edges[0].centre_mm[k]
 
 
 def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Offer, before: dict[str, Any] | None, out: DamageRead) -> None:
@@ -369,6 +418,13 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
         named = ", ".join(f"{'xyz'[k]} = {_written(number)} {unit}" for k, (number, unit) in numbers.items())
         out.at, out.at_words = found, f"at {named}" + ("" if all(unit == "mm" for _, unit in numbers.values()) else f" ({_point_words(found)})")
         return
+    held_here = before is not None and before["damage"]["wall"] == out.wall
+    others_moved = OTHER_MOVED.sub(" ", text)
+    if held_here and _by_shift(args, words or others_moved, others_moved, offer, wall, [float(v) for v in before["damage"]["at_mm"]], out):
+        return
+    if held_here and SHIFT.search(words or others_moved):  # moved from where it is, the way not known: never a distance from an edge
+        out.asks.append("at")
+        return
     if copied is not None and _by_distances(args, text, copied, offer, wall, out):
         return
     if copied is not None and MIDDLE.search(words):
@@ -376,7 +432,7 @@ def _place(args: dict[str, Any], given: dict[str, str], text: str, offer: pp.Off
         if middle is not None:
             out.at, out.at_words = middle, f"at {said} ({_point_words(middle)})"
             return
-    if copied is None and before is not None and before["damage"]["wall"] == out.wall:
+    if copied is None and held_here and not (MOVED.search(others_moved) and SAYS["damage"].search(text)):
         out.at = [float(v) for v in before["damage"]["at_mm"]]
         out.at_words, out.kept = f"at {_point_words(out.at)}", True
         return

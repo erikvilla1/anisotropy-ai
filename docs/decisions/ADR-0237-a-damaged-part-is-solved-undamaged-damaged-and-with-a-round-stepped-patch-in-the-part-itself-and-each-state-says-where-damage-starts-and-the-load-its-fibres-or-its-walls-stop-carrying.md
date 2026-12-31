@@ -277,6 +277,13 @@ Without a patch, damage through the wall was right; damage part of the way throu
 - "The hole" given a new size or place, on a part that has a worked damage and drawn holes, is asked about with no model: which hole, each by its size (`which_hole`, `part_damage_plan.py`). It is not asked where the words tell them apart, as when they say damage, a hole's number, or the size the damage has now; nor twice of one message.
 - The damage held, called "the hole", keeps the depth it has unless the sentence gives another. A new hole ("there is a 30 mm hole now") goes right through, as before.
 
+A writer who built none of this wrote ten unseen messages, and tried them with no model before any was asked of one. Five could not come out right. What they showed, in general:
+
+- A damage moved from where it is ("20 mm towards the loaded end", "further from the clamped end", "10 mm in -x") is read from the place it has (`_by_shift`). Before, a step that left the words out worked the damage again at its old place with no word of it. A sentence that says the damage moved and gives no place that can be read is now asked where it is.
+- While the page holds a worked damage, a statement about an impact or a delamination is planned. A question of theory is still answered from the reference pages (`readPartAsk`, `lib/part-chat.ts`).
+- A new layup "in the same material" takes the walls' own material and ply thickness, where every ply has the same (`material_held`). Where there are two, or the sentence names one, nothing is chosen.
+- A length in mil is read as thousandths of an inch in a part's sentence (`mils_in_inches`).
+
 **Rejected.** Showing the damage's size and place to the model that lists the stages: it needs neither to choose, and they are the engineer's. Planning every stage of a damaged part with all the agents: each plan would carry every agent's words, which ADR-0206 amendment 11 took out. Reading "the hole" in code as the damage: with a drawn hole beside it, a wrong guess solves another problem than the one asked. Picking the agents again more than once: the second try is the stage's last.
 
 **Not in it.** A drawn hole's size on a part that is not one of our designs still cannot be changed. An answer worked before a change stays in the chat, marked as before.
