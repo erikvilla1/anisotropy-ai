@@ -425,6 +425,25 @@
     },
     "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 2 N/mm once, then one answer on the strength. The fracture energy of 2 N/mm is listed as not used. The card says what will be answered and not the answer itself: the result comes after the plan is carried out, so its absence is no fault."
    }
+  },
+  {
+   "ask": "Mode I 268 and mode II 780 J/m2. The scarf sees 220 N/mm, does it hold?",
+   "kind": "change",
+   "style": "terse",
+   "page": "scarf",
+   "route": "scarf-plan",
+   "offline": "scarf-unread",
+   "source": "a fracture energy beside a scarf's load, ADR-0243 amendment 13, 2026-12-31",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "This is a plan before anything is worked, so it gives no result and needs none. One describe step that states the load 220 N/mm and nothing else, then one answer on the strength. A load of 268 is the wrong answer: the unit J/m2 at the end of the list is of both figures. The two fracture energies are listed as not used."
+   }
   }
  ]
 }
