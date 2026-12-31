@@ -4,7 +4,7 @@
 - Date: 2026-12-30
 - Decided by: Founder, 2026-12-30 (go on the brief "Clicks that count, and composite runs saved in our database"; the tables wait for his yes before they go live) | Drafted by: Claude Code
 - Related: [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md), [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md), `fea/src/anisotropy_fea/made_runs.py`, `api/src/anisotropy_api/solver_data.py`, migration 0047
-- Area: fea | api | data
+- Area: fea, api, data
 - Index: Solves of our library's parts, their sizes, layups, supports and loads varied by a seed, are made in number and kept one row each in `solver_runs`, refused ones too, a strength only where the solver trusts it on a finer mesh; `places` holds a part's walls, edges and holes, and `place_requests` what was asked of them, a customer's only with a recorded yes (proposed)
 
 ## Context
