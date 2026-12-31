@@ -424,7 +424,16 @@ Six of the made-up plates were used to find the causes; the other six, and the f
 
 So none lies within a tenth of 330, on either side. The two-hole plate went to rings before and read 342 to 346 MPa there. The rings of the same plate took 159 units.
 
-The 48 meshes of amendment 13's table on which the elements lie along the fibres read the same as before, to the digit kept.
+The 48 meshes of amendment 13's table on which the elements lie along the fibres read the same as before, to the digit kept, and so do eight of IM7/8552.
+
+Three of the plates above, the two-hole plate, the one of [0]8 and the one pulled by a support with a hole of 12 mm, were each run whole fifteen times: five with four free processors, five with two, and five with two that other work kept busy. Each gave one answer, the same in every number but the seconds, with the softening taking from 81 to 539 s. With the clock made to run three times too fast, five plates gave their same load and the two-hole plate ended out of time with none. The twelve ordinary plates took 35 to 332 s for the whole job on two free processors.
+
+In rings the loads move once, to where they then stay:
+
+| Plate in rings | Before, three runs | Now, every run |
+|---|---|---|
+| 150 by 36 mm, [0/45/-45/90]s, hole of 6 mm, pulled | 623.0 to 627.6 MPa | 628.0 MPa |
+| 300 by 200 mm, [0/90]4s, hole of 30 mm, pressed | 276.1 to 286.7 MPa | 286.5 MPa |
 
 **Consequences.** A part's load can still differ where the inputs do, by a different element size or a hole moved by a hair, and between builds that change the mesher or a library. A part whose work lies within a few per cent of 330 could be laid by one build and not by the next; none that was run does. A plate in rings reads up to a few per cent from what it read before, inside what it moved by from run to run. What the limit does not mend is the load itself: the plate of [0]8 still reads 24 % over the independent calculation.
 
