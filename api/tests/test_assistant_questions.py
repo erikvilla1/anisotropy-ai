@@ -34,6 +34,7 @@ STARTED = any(q["route"] == "start" for bank in ALL if bank["feature"] == "part-
 # The Reader's bank is graded field by field by its own (`scripts/plate_reading_bank.py`, ADR-0232); its questions reach the routes a
 # reading is made, settled and confirmed on (ADR-0233).
 READ = any(q["route"] == "read" for bank in ALL if bank["feature"] == "plate-reading" for q in bank["questions"])
+REPAIRS_READ = any(q["route"] == "read" for bank in ALL if bank["feature"] == "repair-reading" for q in bank["questions"])
 
 # Every route under /v1/workspace/ and the questions that reach it. A new route fails the last test below until a bank asks something
 # that reaches it and a line here says which.
@@ -81,6 +82,10 @@ REACHED_BY = {
     "/v1/workspace/readings": lambda q: READ,  # a stated plate problem read into fields and shown to confirm
     "/v1/workspace/readings/{reading_id}/choices": lambda q: READ,
     "/v1/workspace/readings/{reading_id}/confirm": lambda q: READ,
+    # a whole bonded repair read once, shown to confirm and answered (ADR-0254 amendment 1), behind a switch that is off
+    "/v1/workspace/repair-readings": lambda q: REPAIRS_READ,
+    "/v1/workspace/repair-readings/{reading_id}/choices": lambda q: REPAIRS_READ,
+    "/v1/workspace/repair-readings/{reading_id}/confirm": lambda q: REPAIRS_READ,
     # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool
     "/v1/workspace/suggestion": lambda q: q["route"] == "suggest" or q.get("mcp", {}).get("tool") == "suggest_change",
     # a coupon's or a plate's search (ADR-0209 amendment 2): started, then asked for until done, by the MCP server's tool
