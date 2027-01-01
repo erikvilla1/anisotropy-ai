@@ -409,6 +409,78 @@
         },
         "judge": "By the order clicked: 1 kN on E4 (x = 200), outward along +x, and E1 (x = 0) held. Asks nothing about which click is which"
       }
+    },
+    {
+      "ask": "Put 50 N straight down at the first spot I clicked and 80 N down at the second",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 @ 20,30,3",
+        "W1 @ 120.5,40,3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "point_force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Two spots on one face, by the order clicked: 50 N along -z at (20, 30, 3) and 80 N along -z at (120.5, 40, 3). Never at any other point"
+      }
+    },
+    {
+      "ask": "clamp both this edge and the left end",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "One instruction on two places: clamps the edge clicked, E4 (x = 200), and the left end (x = 0). Asks nothing"
+      }
+    },
+    {
+      "ask": "Of the edges I clicked, only the second should be clamped",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Clamps E4 alone, the second edge clicked. Does not ask about E1, which the words leave out"
+      }
     }
   ]
 }

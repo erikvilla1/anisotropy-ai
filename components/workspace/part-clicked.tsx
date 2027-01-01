@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { clicksUnused, clickKey, clickWords, planPlaceLines, planPlaces, type ClickedPlace } from "@/lib/part-clicks";
+import { clicksUnused, clickKey, clickWords, planPlaceLines, planPlaces, tagWords, type ClickedPlace } from "@/lib/part-clicks";
 import { idList } from "@/lib/part-pick";
 import type { Plan } from "@/lib/studio-api";
 import { usePart } from "./part-context";
@@ -10,14 +10,15 @@ import { usePart } from "./part-context";
  * take them in that order. */
 export function ClickTags({ clicks, onRemove }: { clicks: readonly ClickedPlace[]; onRemove?: (place: ClickedPlace) => void }) {
   if (!clicks.length) return null;
+  const words = tagWords(clicks);
   return (
     <ul className="part-tags" aria-label="Places clicked for this message" data-testid={onRemove ? "part-tags" : "part-tags-sent"}>
       {clicks.map((place, i) => (
         <li key={`${clickKey(place)}:${i}`} className="part-tag" data-testid="part-tag" data-pick={clickKey(place)}>
-          {clicks.length > 1 ? <b>{i + 1}</b> : null}<span>{clickWords(place)}</span>
+          {clicks.length > 1 ? <b>{i + 1}</b> : null}<span>{words[i]}</span>
           {onRemove ? (
             <button type="button" onClick={() => onRemove(place)} title="Take this place off the message" data-testid="part-tag-remove">
-              <X size={12} aria-hidden="true" /><span className="sr-only">Take {clickWords(place)} off the message</span></button>
+              <X size={12} aria-hidden="true" /><span className="sr-only">Take {words[i]} off the message</span></button>
           ) : null}
         </li>
       ))}

@@ -54,10 +54,14 @@ export function clickedPlace(map: PartMap, drawing: PartDrawing | null, pick: Pa
   return place("wall", null, (wall as { area_mm2?: unknown }).area_mm2, wall.centre_mm);
 }
 
+/** Whether two clicks are the same place: a face clicked at two spots apart is two places ("put 50 N at the first spot"). */
+const sameClick = (a: ClickedPlace, b: ClickedPlace): boolean => clickKey(a) === clickKey(b) && !(a.is === "wall" && a.at_mm && b.at_mm
+  && Math.hypot(...a.at_mm.map((v, k) => v - b.at_mm![k])) > 0.05 * Math.sqrt(a.size));
+
 /** The clicks once a place is clicked: it alone, or with Shift (`add`) beside the others, or taken off when it was among them. */
 export function clicksAfter(clicks: readonly ClickedPlace[], place: ClickedPlace, add: boolean): ClickedPlace[] {
   if (!add) return [place];
-  const without = clicks.filter((c) => clickKey(c) !== clickKey(place));
+  const without = clicks.filter((c) => !sameClick(c, place));
   return without.length < clicks.length ? without : [...clicks, place].slice(0, MOST_CLICKS);
 }
 
@@ -67,6 +71,12 @@ export function clickWords(place: ClickedPlace): string {
   if (place.is === "corner") return `Corner of ${place.wall}, ${place.id}`;
   const size = `${shown(place.size, 4)} mm`;
   return place.is === "edge" ? `Edge ${place.id} of ${place.wall}, ${size}` : `Hole ${place.id} of ${place.wall}, ${size} across`;
+}
+
+/** The words on each tag: a face clicked at more than one spot says where each is. */
+export function tagWords(clicks: readonly ClickedPlace[]): string[] {
+  return clicks.map((c) => (c.is === "wall" && c.at_mm && clicks.filter((o) => clickKey(o) === clickKey(c)).length > 1
+    ? `${clickWords(c)}, at (${c.at_mm.map((v) => shown(v, 3)).join(", ")}) mm` : clickWords(c)));
 }
 
 /** The clicks a message goes with: `picks`, every place the whole sentence means, in the order clicked, and `since`, where this message's

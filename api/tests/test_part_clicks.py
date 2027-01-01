@@ -406,3 +406,103 @@ def test_words_shown_to_the_engineer_hold_no_id_of_the_planner():
 
 def test_a_face_is_told_with_its_whole_area():
     assert "15720 mm²" in pc.found([W1], part_map(PLATE))[0].about
+
+
+# --------------------------------------------------------------------- choosing among clicks, spots on one face, one instruction on two places
+
+SPOT_1, SPOT_2 = ({**W1, "at_mm": at} for at in ([20, 30, 3], [120.5, 40, 3]))
+AT_1, AT_2 = "the point x = 20 mm, y = 30 mm, z = 3 mm on W1", "the point x = 120.5 mm, y = 40 mm, z = 3 mm on W1"
+
+
+@pytest.mark.parametrize("sentence, picks, becomes, kept", [
+    ("Clamp only the first edge I clicked", [E1, E4], "Clamp only edge E1 of W1", ["E1"]),
+    ("Clamp only the second of my clicks", [E1, E4], "Clamp only edge E4 of W1", ["E4"]),
+    ("Of the two edges I clicked, hold only the first", [E1, E4], "Of the two edges I clicked, hold only edge E1 of W1", ["E1"]),
+    ("Only one of my clicks counts: clamp the first", [E1, E4], "Only one of my clicks counts: clamp edge E1 of W1", ["E1"]),
+    ("Use only the last click: clamp it", [E1, E4], "Use only edge E4 of W1: clamp edge E4 of W1", ["E4"]),
+    ("Clamp the first and ignore the second", [E1, E4], "Clamp edge E1 of W1 and ignore edge E4 of W1", ["E1"]),
+    ("Clamp the second, the first was a mistake", [E1, E4], "Clamp edge E4 of W1, edge E1 of W1 was a mistake", ["E4"]),
+    ("clamp just this edge", [E1, W1], "clamp just edge E1 of W1", ["E1"]),
+    ("Clamp both this edge and the left end", [E4], "Clamp edge E4 of W1 and the left end", ["E4"]),
+    ("Clamp both this edge and that one", [E1, E4], "Clamp edge E1 of W1 and edge E4 of W1", ["E1", "E4"]),
+    ("Push on this face with 5 kPa", [SPOT_1, SPOT_2], "Push on wall W1 with 5 kPa", [None]),
+    ("Put 50 N down at the first spot and 80 N down at the second", [SPOT_1, SPOT_2], f"Put 50 N down at {AT_1} and 80 N down at {AT_2}", [None, None]),
+    ("80 N down at my second click, 50 N down at the first", [SPOT_1, SPOT_2], f"80 N down at {AT_2}, 50 N down at {AT_1}", [None, None]),
+    ("Put 50 N down here and 80 N down here", [SPOT_1, SPOT_2], f"Put 50 N down at {AT_1} and 80 N down at {AT_2}", [None, None]),
+])
+def test_words_choose_among_the_clicks(sentence, picks, becomes, kept):
+    said = read(sentence, *picks)
+    assert (said.question, said.sentence, [c.id for c in said.clicks]) == (None, becomes, kept)
+
+
+def test_only_this_edge_with_two_edges_clicked_is_still_asked():
+    assert "Which do you mean" in read("Only hold this edge", E1, E4).question
+
+
+def _down(quote: str, at: list, value: str) -> dict:
+    return step("point_force", quote, walls=["W1"], at=at, value=value, unit="N", direction="-z")
+
+
+def test_forces_at_two_spots_of_one_face_are_each_held_to_their_own():
+    sentence, one, two = "Put 50 N down at the first spot and 80 N down at the second", ["20 mm", "30 mm", "3 mm"], ["120.5 mm", "40 mm", "3 mm"]
+    first, second = read(sentence, SPOT_1, SPOT_2).sentence.split(" and ")
+    for steps, kept in (([_down(first, one, "50"), _down(second, two, "80")], True), ([_down(first, two, "50"), _down(second, one, "80")], False),
+                        ([_down(first, one, "50")], False)):
+        out, _ = judged(sentence, [SPOT_1, SPOT_2], *steps)
+        assert (not out.reasons) == kept, out.reasons
+
+
+@pytest.mark.parametrize("sentence, written, steps, kept", [
+    ("Clamp this edge and the left end", "Clamp edge E4 of W1 and the left end", [["end-x-low", "end-x-high"]], True),
+    ("Clamp this edge and the left end", "Clamp edge E4 of W1 and the left end", [["end-x-low"], ["end-x-high"]], True),  # the same words, a step each
+    ("Clamp this edge and the left end", "Clamp edge E4 of W1 and the left end", [["end-x-low"]], False),
+    ("Clamp this edge and the left end", "Clamp edge E4 of W1 and the left end", [["end-x-high"]], False),
+    ("Clamp this edge and the opposite one", "Clamp edge E4 of W1 and the opposite one", [["end-x-low", "end-x-high"]], True),
+    ("Clamp this edge and the opposite one", "Clamp edge E4 of W1 and the opposite one", [["end-x-high"]], False),
+])
+def test_one_instruction_on_the_click_and_on_another_place(sentence, written, steps, kept):
+    out, said = judged(sentence, [E4], *[_hold(written, *edges) for edges in steps])
+    assert said == written and (not out.reasons) == kept, out.reasons
+
+
+def _pulled() -> dict:
+    return {**empty(), "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E4"}], "force_N": [2000.0, 0, 0]}]}
+
+
+def test_a_changed_value_keeps_the_way_the_load_there_points():
+    for sentence, setup, way, kept in (("Change the force on this edge to 3 kN", _pulled(), "+x", True), ("Change the force on this edge to 3 kN", _pulled(), "-x", False),
+                                       ("Change the force on this edge to 3 kN", _pulled(), "+y", False), ("Change the force on this edge to 3 kN", empty(), "+x", False),
+                                       ("Put a force of 3 kN on this edge", _pulled(), "+x", False)):  # no word of a change: which way is asked, as ever
+        out, _ = judged(sentence, [E4], step("force", read(sentence, E4).sentence, edges=["end-x-high"], value="3", unit="kN", direction=way), setup=setup)
+        assert (not out.reasons) == kept, (sentence, way, out.reasons)
+    offer = pp.with_clicks(pp.read_offer(part_map(PLATE), _pulled()), pc.found([E4, E1], part_map(PLATE)))
+    places = pp.part_view("x", offer)["clicked"]["places"]
+    assert places[0]["now"] == ["a force of [2000.0, 0, 0] N in x, y, z"] and "now" not in places[1]
+
+
+def _made(monkeypatch, sentence: str, picks: list[dict], raw: dict):
+    """A message planned by a model that always answers `raw`."""
+    from types import SimpleNamespace
+
+    from anisotropy_api import planner
+    monkeypatch.setattr(planner, "_asked", lambda *a, **k: SimpleNamespace(raw=raw, writer="claude", model="m", reason=None, calls=[]))
+    monkeypatch.setattr(planner, "_billed", lambda calls, reading: reading)
+    m = part_map(PLATE)
+    said = pc.read(picks, m, sentence)
+    return pp.make_part_plan(None, said.sentence, pp.with_clicks(pp.read_offer(m, empty()), said.clicks), checker, [])
+
+
+def test_a_planners_own_question_about_the_place_says_what_was_clicked(monkeypatch):
+    made = _made(monkeypatch, "Clamp the small end", [E4], {**plan(), "question": "Which end is the small end, the end at x = 0 mm or the end at y = 0 mm?"})
+    assert made.state == "question" and "You clicked edge E4 of W1" in made.question and made.question.endswith(pc.CLICK_AGAIN)
+    for question in ("Which way does the force on the edge act?", "Which end is meant, edge E4 of W1 or the end at x = 0 mm?"):
+        offer = pp.with_clicks(pp.read_offer(part_map(PLATE), empty()), pc.found([E4], part_map(PLATE)))
+        assert pc.with_the_click(question, "Pull the small end", offer.clicks) == question
+
+
+def test_the_checks_own_words_are_never_shown_to_the_engineer(monkeypatch):
+    sentence = "Put 50 N down at the first spot and 80 N down at the second"
+    first, second = read(sentence, SPOT_1, SPOT_2).sentence.split(" and ")
+    made = _made(monkeypatch, sentence, [SPOT_1, SPOT_2], plan(_down(first, ["70 mm", "35 mm", "3 mm"], "50"), _down(second, ["120.5 mm", "40 mm", "3 mm"], "80")))
+    assert made.state == "question" and made.question.startswith("I could not plan this on the places you clicked"), made
+    assert "clicked at (20, 30, 3) mm" in made.question and "coordinate" not in made.question
