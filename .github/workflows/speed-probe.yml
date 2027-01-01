@@ -42,7 +42,7 @@ jobs:
             echo "::error::This branch asks the same models as main, so there is no speed to compare: the probe runs only when a model changes"
             exit 2
           fi
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --project api --locked
       - name: Time the requests at each speed
         env:
