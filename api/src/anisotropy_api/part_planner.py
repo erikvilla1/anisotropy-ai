@@ -5849,6 +5849,9 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
 
     made = plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=check, system=specialist.instructions)
+    if made.state == "proposed":
+        from . import part_run_card  # it reads this module's words
+        made = dataclasses.replace(made, run_card=part_run_card.of(offer, made.steps))
     return beside_past_jobs(made, sentence, jobs)
 
 

@@ -1,0 +1,1 @@
+Added: before the approval, a plan on a part from a STEP file shows the message whole, what the plan changes with the value before it, and every load, support, strength and damage its run is worked at, the ones left on from before among them (ADR-0251).

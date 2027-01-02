@@ -2098,7 +2098,7 @@ class Planned:
     model: str | None = None
     cases: list[str] = field(default_factory=list)
     case: str | None = None
-    run_card: dict[str, Any] | None = None  # what the plan changes and every value its run is sent, in words (`run_card`, ADR-0251); a part's page sends none yet
+    run_card: dict[str, Any] | None = None  # what the plan changes and every value its run is sent, in words (`run_card`, ADR-0251)
 
 
 def _billed(calls: list, reading: Any) -> Any:

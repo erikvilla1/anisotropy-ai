@@ -61,5 +61,89 @@
  "withheld": false,
  "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
  "cases": [],
- "case": null
+ "case": null,
+ "run_card": {
+  "changes": [],
+  "stops": null,
+  "worked_at": [
+   {
+    "what": "Design",
+    "values": [
+     "A strength ratio of at least 1.5",
+     "W1 to W4",
+     "plies of 0.18288 mm IM7 / 8552",
+     "at most 32 plies",
+     "angles chosen by the software"
+    ]
+   },
+   {
+    "what": "Analysis",
+    "values": [
+     "Static and linear: a layup designed, then the part solved with it"
+    ]
+   },
+   {
+    "what": "Loads",
+    "values": [
+     "Pressure of 0.5 kPa on W2, pushing on side A, toward side B"
+    ]
+   },
+   {
+    "what": "Supports",
+    "values": [
+     "The end at y = 0 mm, an end of the span (edge E4 of W1, edge E4 of W2, edge E4 of W3, edge E4 of W4): clamped"
+    ]
+   },
+   {
+    "what": "Strength check",
+    "values": [
+     "Maximum stress, chosen by the software"
+    ]
+   },
+   {
+    "what": "Ply material",
+    "values": [
+     "IM7 / 8552, F1t 2500.66 MPa, F1c 1716.38 MPa, F2t 64.0523 MPa, F2c 285.719 MPa, F6 91.1487 MPa, test condition: 70 °F (21.1 °C), dry as fabricated"
+    ]
+   }
+  ],
+  "rest": [
+   {
+    "what": "Ply material",
+    "values": [
+     "IM7 / 8552, E1 158.51 GPa, E2 8.96318 GPa, G12 4.68843 GPa, nu12 0.316"
+    ]
+   },
+   {
+    "what": "Layup, which the design replaces",
+    "values": [
+     "W1 to W4: [45/−45/0/90/90/0/−45/45], 8 plies from side A to side B, each 0.18288 mm of IM7 / 8552, 0° along y"
+    ]
+   },
+   {
+    "what": "Layup",
+    "values": [
+     "W5 to W9: [45/−45/0/90/90/0/−45/45], 8 plies from side A to side B, each 0.18288 mm of IM7 / 8552, 0° along (1, 0, 0.00285)"
+    ]
+   },
+   {
+    "what": "Mesh",
+    "values": [
+     "Element sizes by the software's own rule"
+    ]
+   },
+   {
+    "what": "Left out",
+    "values": [
+     "Temperature, moisture, repeated loading, large displacement, buckling, and failure between the plies"
+    ]
+   },
+   {
+    "what": "Method",
+    "values": [
+     "Its own numerical settings are fixed and not listed here"
+    ]
+   }
+  ]
+ }
 }

@@ -5,7 +5,7 @@
 - Decided by: Founder, 2027-01-02 (yes to the card's design, for the wing's page and the other pages after it). Which values stand open is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the message states and the checks of it)
 - Area: api, website
-- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's, the repair's, the coupon's and the plate's pages and on a first draft (proposed)
+- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's, the repair's, the coupon's, the plate's and the part's pages and on a first draft (proposed)
 
 ## Context
 
@@ -75,7 +75,7 @@
 - The ply's strengths stand open with the state they were tested in, and so does the criterion, or that none is judged because the ply has no whole set of strengths.
 - A test the workspace does not run, and a change the setup does not take, stand in place of the values, with the reason.
 
-**As built.** `coupon_run_card.py` and `coupon_chosen.py`. Plans of the part's page carry no card yet. A row that holds the blank form's own value, which nobody set, is not said to be unused.
+**As built.** `coupon_run_card.py` and `coupon_chosen.py`. A row that holds the blank form's own value, which nobody set, is not said to be unused.
 
 **Evidence.** `api/tests/test_coupon_run_card.py`: on nine setups, each row of the form is given another value in turn, and wherever what the run is sent moves, the card moves and says it as a change; every number sent is on the card; on 32 setups each number the software chooses, and whether a strength is judged, is the one the package chooses.
 
@@ -92,3 +92,25 @@
 **As built.** `draft_run_card.py` makes the part again with the functions that checked the draft, and says it with the words of its page's own card.
 
 **Evidence.** `api/tests/test_draft_run_card.py`, `tests/draft.test.ts` and `tests/browser/draft.spec.ts`.
+
+## Amendment 4, 2027-01-02 (the part's page)
+
+- Decided by: Founder, 2027-01-02 (the same yes: the card on the other pages). How a place, a value without words and a damage kept from before are said is the drafter's | Drafted by: Claude Code
+
+**Context.** A part's setup is a list of entries, not a form: any number of loads, supports, layups, materials of its own, bonded walls and load cases, each on walls and edges the page numbers. A plan adds to what is there, so a load or a support set before the plan is still on the part when it runs. The run's own step carries values the setup does not hold: the cases of a sweep, a design's target, a repair, or a damage and its patch.
+
+**Options.** (1) Show the steps' own lines: silent on what was there before. (2) A card written for each run: a key added to the setup later would be left out without a word. (3) Read the setup as the plan leaves it, entry by entry, with what the run's step adds, and print a key that has no words yet by its own name. Chosen.
+
+**Decision.**
+
+- Every load, load case and support stands open with its size, its direction and its place, the ones set before the plan among them. An end is said in words with its edge beside it.
+- The value before a change is the one that stood at the same place, so a load made larger is said with its old size, and one taken away is said as taken away.
+- What the run's own step carries stands open: the cases, the design, the repair, the damage and the patch. What the software suggests of a patch is said to be suggested.
+- A damage kept from the run before, which a plain solve does not use, and a material no layup uses, are said not to be used.
+- A plan that opens the coupon's page has no card here; that page's own plan has one.
+- The plan shows under its message with no scrolling, as before; the approval now comes after the card, and a long card is scrolled past to reach it.
+- On every page's card, values that list things of their own are set apart by a semicolon.
+
+**As built.** `part_run_card.py`, from `part_planner.change_part_setup` and the checked steps, which are what the approval sends. Names given to a layup, a point or a line are not shown: no number hangs on them.
+
+**Evidence.** `api/tests/test_part_run_card.py`: a setup that holds every key its reader takes, each of its values changed in turn, each place moved and each entry taken away: the card moves every time. The same for each value of a repair, a damage, a design and two sweeps. A card was made for each of the 628 plans the planner's own tests accept, and a sample of each kind of run was read against its steps. No evidence yet from plans the live model wrote.

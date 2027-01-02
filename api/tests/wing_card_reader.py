@@ -45,7 +45,8 @@ def rows_of(card: dict) -> dict[str, str]:
     """Each row's words as a reader has them: a changed value as it will be, never as it was."""
     out: dict[str, str] = {}
     for what, words in [(c["what"], c["now"]) for c in card["changes"]] + [(r["what"], v) for r in (*card["worked_at"], *card["rest"]) for v in r["values"]]:
-        out[what] = f"{out[what]}, {words}" if what in out else words or ""
+        words = (words or "").replace("; ", ", ")  # a semicolon only sets a value that lists things of its own apart from the next
+        out[what] = f"{out[what]}, {words}" if what in out else words
     return out
 
 
