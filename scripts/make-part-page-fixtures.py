@@ -312,7 +312,8 @@ def repairs(folder: Path) -> None:
 
 REFERENCE_QUESTIONS = ("what does a strength ratio of 1.5 mean", "why are plus and minus 45 plies on the outside",
                        "is the joint between the spar and the skin modelled", "does the check include buckling",
-                       "how are the support reactions worked out from the element forces", "why is the sky blue?")
+                       "how are the support reactions worked out from the element forces", "why is the sky blue?",
+                       "why is the strength less certain at a clamped edge?", "why is the lowest strength ratio at the root not known from this model?")
 
 
 def references() -> None:

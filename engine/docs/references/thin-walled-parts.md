@@ -34,13 +34,23 @@ Sources: Finite element theory, Section 15, the mesh cut where the surfaces meet
 
 <!-- also: support, supports, boundary condition, boundary conditions, BC, BCs, restraint, constraint, held, hold, clamp, clamped, fixed, encastre, built-in, cantilever, pin, pinned, hinged, simply supported, load, loads, force, forces, edge load, line load, point load, pressure, suction, side A, side B, which side, pushes, reaction, reactions, rigid body, limit load, ultimate load -->
 
-A support holds an edge. A clamped edge holds every movement and every turn. A pinned edge holds every movement and lets the edge turn freely. A real fixture is neither: a root bolted to a frame turns and gives a little. A clamp is stiffer than any real fixture, so it gives a smaller deflection and larger stresses at the edge it holds than the part will see; a pin errs the other way. The stress right at the corner of a clamped edge grows as the mesh is made finer. A ply's strength ratio is read a little inside the edge, at the element's own points, so beside a clamp it moves with the mesh too.
+A support holds an edge. A clamped edge holds every movement and every turn. A pinned edge holds every movement and lets the edge turn freely. A real fixture is neither: a root bolted to a frame turns and gives a little. A clamp is stiffer than any real fixture, so it gives a smaller deflection and larger stresses at the edge it holds than the part will see; a pin errs the other way. What a clamp does to the strength read there has a section of its own, below.
 
 A force on an edge is spread evenly along the edges it is put on. A force at one point of a shell would put an unbounded stress under it, so a load is always spread over a length or an area. A pressure pushes on the side of a wall it names, side A or side B as the part map names them, toward the other side; a suction is a negative pressure.
 
 The part must be held so it cannot move or turn as a whole, or no answer exists, and the solve says so. The supports' reactions are given with the answer and must balance the loads. Loads are taken as stated, with no factor added: whether they are limit loads, the largest expected in service, or ultimate loads, limit loads times the factor of safety the rules set, is for the engineer to say.
 
 Sources: Finite element theory, Section 15, supports and loads, and the supports' reactions. Limit and ultimate loads and the factor of safety of the airworthiness rules for transport aeroplanes are 14 CFR 25.301 and 14 CFR 25.303: UNVERIFIED (not read here).
+
+## The strength at a clamped edge or hole
+
+<!-- also: clamped hole, held edge, held hole, wing root, less certain, uncertain, not known from this model, rigid clamp, how firmly held, singular, keeps rising with the mesh, corner of a clamp, end of a clamp -->
+
+A strength ratio read right at a clamped edge or hole is less certain than one read away from it. The model's clamp is perfectly rigid, and a real support gives a little: how firmly it holds the part changes the stress right there. The number and the verdict are kept, with a line beside them that says so. Where it decides a design, judge it from how the part is really held, or model the part it is fixed to.
+
+At the corner or the end of a clamped edge, and where another wall meets it, as a spar meets a skin at a wing's root, the stress has no finite value in the model: it keeps rising as the mesh is made finer. A lowest strength ratio read there is said to be not known from this model, and the lowest read away from it is given beside it.
+
+Sources: Finite element theory, Section 20, the stress at a clamped edge.
 
 ## The first-ply strength ratio of a part
 
@@ -50,7 +60,7 @@ The check gives each wall its lowest strength ratio: the factor on all the loads
 
 The ratio is not the part's strength. The first ply to fail usually cracks in its matrix, often a ply at 90° or 45° to the load, and the part goes on carrying more. Nor is it a verdict. It rests on the strengths in the material record, which may be mean values or basis values, at the environment they were tested in; on the loads, limit or ultimate; and on a model that leaves out buckling, fatigue, impact, the joints' own strength and the stress between plies. The margin of safety in the usual sense is the ratio less one, when the ratio is taken on ultimate loads with design values for the strengths.
 
-The ratio is read on each ply's faces at points a little inside each element. Beside a clamped edge, a sharp corner, a joint or a load on a short length, it depends on the mesh, and the wall's lowest ratio may sit there for that reason alone.
+The ratio is read on each ply's faces at points a little inside each element, and at a free or a clamped edge at the edge itself. Beside the end or the corner of a clamped edge, a sharp corner, a joint or a load on a short length, it depends on the mesh, and the wall's lowest ratio may sit there for that reason alone.
 
 Sources: Laminate theory, failure, the strength ratio of a ply by each criterion. Finite element theory, Section 15, the stress on a ply's faces and its strength ratio. Allowables and design values, mean, B-basis and A-basis, and design values and the margin of safety. FAA AC 20-107B, paragraph 7.a(2) (p. 8), margins shown with design values that include the environment.
 
