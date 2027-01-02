@@ -78,6 +78,11 @@ test("a proposed draft is read into the template, its typed changes in order and
   assert.deepEqual(draft.lines, ["Start from the wing template", "Span, tip to tip (m): 4 → 5, so the half span is 2.5 m", "In FEA: “carbon skin, check it at 4 g”"]);
   assert.deepEqual(draftOutcome(plan), { show: "open", draft });
   assert.equal(draft.units, "", "the template's own unit system");
+  // the example's loads and ply stand open, as its own until FEA sets them (ADR-0251 amendment 3)
+  assert.deepEqual(draft.held?.workedAt.map((r) => r.what), ["Flight loads", "Strength check", "Ply material"]);
+  assert.match(draft.held?.workedAt[0].value ?? "", /^Gross weight 2700 N, load factor up 3\.8,/);
+  assert.match(draft.held?.rest?.summary ?? "", /^Everything else the part holds \(\d+ values\)$/);
+  assert.equal(draftOf({ ...plan, run_card: null })?.held, null);
 });
 
 test("a blank coupon drafted in inches starts in inches on its CAD page (ADR-0163 amendment 1)", () => {
@@ -113,6 +118,8 @@ test("a draft waits in this tab for the page it was made for, once, for ten minu
   assert.ok(kept.has(DRAFT_KEY));
   assert.deepEqual(takeDraft(storage, "wing", 2000), draft);
   assert.equal(takeDraft(storage, "wing", 3000), null, "read once");
+  storage.setItem(DRAFT_KEY, JSON.stringify({ at: 1000, draft: { ...draft, held: { ...draft.held, workedAt: [{ what: "Flight loads" }] } } }));
+  assert.equal(takeDraft(storage, "wing", 2000)?.held, null, "a row that cannot be read takes the whole card away");
   putDraft(storage, draft, 0);
   assert.equal(takeDraft(storage, "wing", 11 * 60 * 1000), null, "the engineer has moved on");
   assert.equal(kept.has(DRAFT_KEY), false);

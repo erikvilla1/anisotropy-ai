@@ -63,14 +63,15 @@ def _joined(said: list[Said]) -> str | None:
     return ", ".join([_begun(said[0].words), *(v.words for v in said[1:])]) if said else None
 
 
-def card_of(before: list[Said] | None, after: list[Said], software: list[Said], stops: str | None = None) -> dict[str, Any]:
+def card_of(before: list[Said] | None, after: list[Said], software: list[Said], stops: str | None = None, held: bool = False) -> dict[str, Any]:
     """The card of a plan whose run is sent the values `after`, from a setup that held the values `before` (None when they are not known in
     words), and `software`, what no plan sets. A plan that runs nothing has none of those, and says what it changes alone. The values a plan
-    moves in one row are said together, now and before. `stops`: why no run takes the setup the plan leaves."""
+    moves in one row are said together, now and before. `stops`: why no run takes the setup the plan leaves. `held`: what the plan leaves as it
+    found it is said though the plan runs nothing, as a first draft's template is."""
     was, now = ({(v.field, v.what): v for v in side or []} for side in (before, after))
     words = lambda side, key: side[key].words if key in side else None  # noqa: E731
     changed = [] if before is None else [key for key in {**now, **was} if words(now, key) != words(was, key)]
-    rest = [*(v for v in after if (v.field, v.what) not in changed), *software] if software else []
+    rest = [*(v for v in after if (v.field, v.what) not in changed), *software] if software or held else []
     changes = [{"what": what, **{name: _joined([side[key] for key in changed if key[1] == what and key in side]) for name, side in (("now", now), ("was", was))}}
                for what in dict.fromkeys(key[1] for key in changed)]
     return {"changes": changes, "stops": stops, "worked_at": _grouped(v for v in rest if v.worked_at), "rest": _grouped(v for v in rest if not v.worked_at)}

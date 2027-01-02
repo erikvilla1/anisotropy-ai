@@ -5,6 +5,7 @@
  * part and the words, and plans the plies, supports, loads and the run, which the engineer approves a second time. With no model, or past
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
+import { runCard, type RunCardShown } from "./plan-steps";
 import type { Plan } from "./studio-api";
 import { asksToStart, readIntent, readBolted, readJoint, readRepair, readScarf, sectionOf, statesValues, type WorkTarget, pulledStrip } from "./work-intent";
 
@@ -16,9 +17,11 @@ export const PAGE_OF: Record<DraftTemplate, DraftPage> = { coupon: "coupon", pla
 
 /** A draft as a CAD page takes it: the sentence, the template, its typed changes in order (the shape changes of the page's own kind), every
  * line of the plan as the API wrote it, the words FEA is given once the part is applied (empty when the sentence gives FEA none), and the
- * unit system a blank coupon or plate starts in when its sizes are written in inches (empty for the template's own, ADR-0163 amendment 1). */
+ * unit system a blank coupon or plate starts in when its sizes are written in inches (empty for the template's own, ADR-0163 amendment 1).
+ * `held`: what the part still holds of its template, its loads and ply open (ADR-0251 amendment 3); null where the API says none. */
 export type Draft = { id: string; ask: string; template: DraftTemplate; page: DraftPage; changes: Record<string, unknown>[]; lines: string[]; words: string;
-  units: string };
+  units: string; held: Pick<RunCardShown, "workedAt" | "rest"> | null };
+export const STILL_THE_TEMPLATES = "Still the template's, until you set it in FEA";
 
 /** The draft a proposed plan holds, or null when it is no draft the page can make: no template step, or a template it does not know. */
 export function draftOf(plan: Plan): Draft | null {
@@ -31,7 +34,12 @@ export function draftOf(plan: Plan): Draft | null {
   const fea = plan.steps.find((s) => s.tool === "fea")?.change?.words;
   const units = first?.change?.units;
   return { id: plan.id, ask: plan.ask, template: known, page: PAGE_OF[known], changes, lines: plan.steps.map((s) => s.line),
-    words: typeof fea === "string" ? fea.trim() : "", units: typeof units === "string" ? units : "" };
+    words: typeof fea === "string" ? fea.trim() : "", units: typeof units === "string" ? units : "", held: heldOf(plan) };
+}
+
+function heldOf(plan: Plan): Draft["held"] {
+  const card = runCard(plan);
+  return card && { workedAt: card.workedAt, rest: card.rest && { ...card.rest, summary: card.rest.summary.replace("this run uses", "the part holds") } };
 }
 
 /** What the start box does with the API's answer: open the draft on its CAD page, say the question asked back or why there is no draft
@@ -150,6 +158,13 @@ export function draftWaits(storage: SessionLike | null | undefined, page: DraftP
   try { return (JSON.parse(storage?.getItem(DRAFT_KEY) ?? "null") as { draft?: Partial<Draft> } | null)?.draft?.page === page; } catch { return false; }
 }
 
+/** What the part holds of its template as this tab kept it, or null when a row of it cannot be read: a card is whole or not shown. */
+function heldKept(held: unknown): Draft["held"] {
+  const rows = (given: unknown) => Array.isArray(given) && given.every((r) => typeof r?.what === "string" && typeof r?.value === "string");
+  const kept = held as Draft["held"] | undefined;
+  return kept && rows(kept.workedAt) && (kept.rest === null || (typeof kept.rest?.summary === "string" && rows(kept.rest.rows))) ? kept : null;
+}
+
 /** The draft left for this page, once: read and removed. Null when none was left for it, it is older than ten minutes, or storage is
  * blocked; a draft left for another page stays for that page. */
 export function takeDraft(storage: SessionLike | null | undefined, page: DraftPage, now = Date.now()): Draft | null {
@@ -164,7 +179,7 @@ export function takeDraft(storage: SessionLike | null | undefined, page: DraftPa
     if (typeof draft.ask !== "string" || !(DRAFT_TEMPLATES as readonly unknown[]).includes(draft.template) || !Array.isArray(draft.changes)
       || !Array.isArray(draft.lines)) return null;
     return { id: String(draft.id ?? ""), ask: draft.ask, template: draft.template as DraftTemplate, page, changes: draft.changes, lines: draft.lines.map(String),
-      words: typeof draft.words === "string" ? draft.words : "", units: typeof draft.units === "string" ? draft.units : "" };
+      words: typeof draft.words === "string" ? draft.words : "", units: typeof draft.units === "string" ? draft.units : "", held: heldKept(draft.held) };
   } catch {
     return null;
   }

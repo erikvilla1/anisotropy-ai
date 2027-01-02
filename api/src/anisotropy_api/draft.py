@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any
@@ -765,6 +765,8 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
 def make_draft(assistant: Any, sentence: str, offered: dict[str, dict[str, Any]], every: bool, calls: list) -> Planned:
     """The draft for a sentence: one call to the model and one more try with the reasons (`planner.plan_with`)."""
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
+    made = plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
                      check=lambda raw: check_draft(raw, sentence, offered, every), system=SPECIALIST.instructions)
+    from . import draft_run_card  # it reads this module's templates
+    return made if made.state != "proposed" else replace(made, run_card=draft_run_card.of(offered, made.steps, every))
 

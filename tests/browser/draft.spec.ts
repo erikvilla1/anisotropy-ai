@@ -106,6 +106,9 @@ test("a part and an analysis in one sentence is drafted: the wing's CAD page sho
   await expect(chat.locator(".chat-user")).toHaveText([SENTENCE]); // the sentence heads the talk, once
   await expect(chat.getByTestId("cad-draft-lines")).toHaveText(
     ["Start from the wing template", "Chord (m): 0.45 → 0.5 (500 mm)", "In FEA: “carbon skin, check it at 4 g”"].join(""));
+  await expect(chat.getByTestId("draft-open")).toContainText("Still the template's, until you set it in FEA"); // the example's loads are not the engineer's (ADR-0251 amendment 3)
+  await expect(chat.getByTestId("draft-open")).toContainText("Gross weight 2700 N, load factor up 3.8");
+  await expect(chat.getByTestId("draft-rest").locator("dl")).toBeHidden();
   await expect(chat.getByTestId("cad-reply-change")).toContainText("Chord (m): 0.45 → 0.5 (500 mm)"); // shown over the wing, nothing applied yet
   await expect(page.getByTestId("cad-part")).toHaveAttribute("data-preview", "shown");
   await expect(page).toHaveURL(/\/workspace\/cad\/wing\/?$/);

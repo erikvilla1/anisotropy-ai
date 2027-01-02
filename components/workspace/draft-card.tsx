@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
-import type { Draft } from "@/lib/draft";
+import { STILL_THE_TEMPLATES, type Draft } from "@/lib/draft";
 import { putHandoff } from "@/lib/handoff";
 import { inThisView } from "@/lib/work-view";
+import { Values } from "@/components/studio/run-card";
 import { tabStorage } from "@/components/studio/project-context";
 
-/** A first draft's plan as the CAD assistant shows it (ADR-0163): the template, each size the sentence gave as the change it makes, and
- * the words FEA is given once the part is applied. */
+/** A first draft's plan as the CAD assistant shows it (ADR-0163): the template, each size the sentence gave as the change it makes, the
+ * words FEA is given once the part is applied, and what the part still holds of its template, its loads and ply open (ADR-0251 amendment 3). */
 export function DraftLines({ draft }: { draft: Draft }) {
   return (
     <>
       <ul className="chat-lines" data-testid="cad-draft-lines">{draft.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      {draft.held ? (
+        <div className="run-card" data-testid="draft-held">
+          {draft.held.workedAt.length ? <section data-testid="draft-open"><h5>{STILL_THE_TEMPLATES}</h5><Values rows={draft.held.workedAt} /></section> : null}
+          {draft.held.rest ? <details className="chat-details" data-testid="draft-rest"><summary>{draft.held.rest.summary}</summary><Values rows={draft.held.rest.rows} /></details> : null}
+        </div>
+      ) : null}
       <p>{draft.changes.length ? "The changes are shown over the part. Apply them, and FEA gets the part next." : "The template's sizes stand as they are."}</p>
     </>
   );

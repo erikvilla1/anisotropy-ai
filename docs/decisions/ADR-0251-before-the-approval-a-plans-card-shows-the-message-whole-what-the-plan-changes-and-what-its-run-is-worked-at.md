@@ -5,7 +5,7 @@
 - Decided by: Founder, 2027-01-02 (yes to the card's design, for the wing's page and the other pages after it). Which values stand open is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the message states and the checks of it)
 - Area: api, website
-- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's, the repair's, the coupon's and the plate's pages (proposed)
+- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's, the repair's, the coupon's and the plate's pages and on a first draft (proposed)
 
 ## Context
 
@@ -75,6 +75,20 @@
 - The ply's strengths stand open with the state they were tested in, and so does the criterion, or that none is judged because the ply has no whole set of strengths.
 - A test the workspace does not run, and a change the setup does not take, stand in place of the values, with the reason.
 
-**As built.** `coupon_run_card.py` and `coupon_chosen.py`. Plans of the part's page carry no card yet.
+**As built.** `coupon_run_card.py` and `coupon_chosen.py`. Plans of the part's page carry no card yet. A row that holds the blank form's own value, which nobody set, is not said to be unused.
 
 **Evidence.** `api/tests/test_coupon_run_card.py`: on nine setups, each row of the form is given another value in turn, and wherever what the run is sent moves, the card moves and says it as a change; every number sent is on the card; on 32 setups each number the software chooses, and whether a strength is judged, is the one the package chooses.
+
+## Amendment 3, 2027-01-02 (a first draft)
+
+- Decided by: Founder, 2027-01-02 (the same yes: the card on the other pages). The heading over what is left from the template is the drafter's | Drafted by: Claude Code
+
+**Context.** A first draft (ADR-0163) changes the shape of a template and runs nothing. Its message already stands whole at the head of the talk, and its lines already give each size with the one before it. What it does not say is that the wing and the repair it starts from are examples with loads, a criterion and a ply of their own, which stay until FEA sets others.
+
+**Options.** (1) The card of the other pages as it is: "The run is worked at" is false where nothing runs, and its changes would repeat the draft's lines. (2) Only what the part still holds of its template, in the same two parts. Chosen.
+
+**Decision.** Under the draft's lines stand "Still the template's, until you set it in FEA", open: the loads, the criterion and the ply of the example, or that a blank part has none yet; and "Everything else the part holds", closed, with its count.
+
+**As built.** `draft_run_card.py` makes the part again with the functions that checked the draft, and says it with the words of its page's own card.
+
+**Evidence.** `api/tests/test_draft_run_card.py`, `tests/draft.test.ts` and `tests/browser/draft.spec.ts`.
