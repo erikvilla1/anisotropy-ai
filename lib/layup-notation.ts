@@ -1,7 +1,8 @@
 /** What a number apart from the bracket counts when it is no repeat: a size or a load ("[0/90] 2 mm thick"). */
 const MEASURES = String.raw`(?:mm|cm|m|µm|um|in|inch(?:es)?|ft|mils?|n|kn|lbs?|lbf|kips?|mpa|gpa|ksi|psi|deg(?:rees?)?|(?:x|by)(?=\s*\d))(?![a-z])`;
-/** What makes an s apart from the bracket the start of a name or a value: "S-2 glass", "S/epoxy", "S = 80". */
-const NAMED = String.raw`(?:[^\S\r\n]*[-–/][^\S\r\n]*\w|[-\s]+(?:\d[-\s]*)?glass|[^\S\r\n]*=)`;
+/** What makes an s apart from the bracket the start of a name or a value: "S-2 glass", "S/epoxy", "S = 80". A hyphen or a
+ * slash with a blank beside it, or before a size, only parts the layup from what follows: "s - 0.125 mm plies", "s/0.125 mm". */
+const NAMED = String.raw`(?:[-‐‑–−/](?!\d*\.\d|\d+\s*(?:mm|cm|µm)(?![a-z]))\w|[-‐‑–−\s]+(?:\d[-‐‑–−\s]*)?glass|[^\S\r\n]*=)`;
 /** How often the plies repeat, on the line or below it ("2", "_2", "₂"). A number apart from the bracket is one only on its line and where an s
  * or nothing more of the phrase follows it: "[0/90] 2s". */
 const REPEAT = String.raw`(?:[^\S\r\n]*(?:_(?=[\d₀-₉])|(?<=\])|(?=[₀-₉]|\d+(?:_?[sₛ](?![a-z0-9])|[^\S\r\n]*[sₛ](?![a-z0-9]|${NAMED})|[^\S\r\n]*$|[^\S\r\n]*[\r\n]|[^\S\r\n]*[,;?!](?!\d)|[^\S\r\n]*[.:)][^\S\r\n]*(?:$|[\r\n]))))([₀-₉]+|\d+)(?![\d₀-₉]|\.\d))?`;

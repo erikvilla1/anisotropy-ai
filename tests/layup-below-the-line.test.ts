@@ -22,12 +22,12 @@ test("what stands behind a layup is its repeat or its mirror only where it is wr
   const line = (text: string) => readLayupLine(text, "SI");
   for (const layup of ["[45/-45/0/90]", "[+45/-45/0/90]"]) {
     // a word that starts with s, a size, a load or a glass behind the bracket is not the layup's
-    for (const behind of [" skin with 0.125 mm plies", " stack, 0.125 mm plies", " specimen", " S-glass", " S2-glass", " s glass", " S-2 glass", " S 2-glass", " S/epoxy", " S-type carbon", " S-shaped panel", " S = 80 MPa", "\n2. width 25 mm", "\n2) width 25 mm", "\n3: width 25 mm", "\nS-glass", " 2 mm thick", " 0.125 mm plies", " 36 x 250 mm", " 10 kN", "", ", symmetry about y"]) {
+    for (const behind of [" skin with 0.125 mm plies", " stack, 0.125 mm plies", " specimen", " S-glass", " S2-glass", " s glass", " S-2 glass", " S‑2 glass", " S 2-glass", " S/epoxy", " S-type carbon", " S-shaped panel", " S = 80 MPa", "\n2. width 25 mm", "\n2) width 25 mm", "\n3: width 25 mm", "\nS-glass", " 2 mm thick", " 0.125 mm plies", " 36 x 250 mm", " 10 kN", "", ", symmetry about y"]) {
       assert.deepEqual(line(layup + behind).layup?.angles, [45, -45, 0, 90], layup + behind);
       assert.deepEqual(parseLayup(layup + behind), { plies: [45, -45, 0, 90], symmetric: false }, layup + behind);
     }
     assert.equal(line(`${layup} 0.125 mm plies`).thickness?.value, line("0.125 mm plies").thickness?.value);
-    for (const behind of ["s glass/epoxy", "s S-2 glass", "s\n2. width 25 mm", "s skin", " s, 0.125 mm plies", "_s skin", "s-laminate"]) assert.equal(line(layup + behind).layup?.angles.length, 8, layup + behind);
+    for (const behind of [" s - 0.125 mm plies", " s – 0.125 mm plies", " s / 0.125 mm plies", " s/0.125 mm plies", " s/2 mm thick", " S - IM7/8552", "s glass/epoxy", "s S-2 glass", "s\n2. width 25 mm", "s skin", " s, 0.125 mm plies", "_s skin", "s-laminate"]) assert.equal(line(layup + behind).layup?.angles.length, 8, layup + behind);
     for (const behind of [" 2", " 2, 0.125 mm plies", " 2\nwidth 25 mm", " 2.", "2 laminate"]) assert.equal(line(layup + behind).layup?.angles.length, 8, layup + behind);
     assert.equal(line(`${layup} 2s skin`).layup?.angles.length, 16);
     // neither read as the whole nor as half: the engineer is asked to write which

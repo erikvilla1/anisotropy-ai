@@ -10,8 +10,9 @@ import re
 # A number apart from the bracket is a repeat only on its own line and where an s or nothing more of the phrase follows it ("[0/90] 2s"); before one of these it is
 # a size or a load ("[0/90] 2 mm thick").
 _MEASURES = r"(?:mm|cm|m|µm|um|in|inch(?:es)?|ft|mils?|n|kn|lbs?|lbf|kips?|mpa|gpa|ksi|psi|deg(?:rees?)?|(?:x|by)(?=\s*\d))(?![a-z])"
-# What makes an s apart from the bracket the start of a name or a value: "S-2 glass", "S/epoxy", "S = 80".
-_NAMED = r"(?:[^\S\r\n]*[-–/][^\S\r\n]*\w|[-\s]+(?:\d[-\s]*)?glass|[^\S\r\n]*=)"
+# What makes an s apart from the bracket the start of a name or a value: "S-2 glass", "S/epoxy", "S = 80". A hyphen or a slash
+# with a blank beside it, or before a size, only parts the layup from what follows: "s - 0.125 mm plies", "s/0.125 mm".
+_NAMED = r"(?:[-‐‑–−/](?!\d*\.\d|\d+\s*(?:mm|cm|µm)(?![a-z]))\w|[-‐‑–−\s]+(?:\d[-‐‑–−\s]*)?glass|[^\S\r\n]*=)"
 _REPEAT = rf"(?:[^\S\r\n]*(?:_(?=[\d₀-₉])|(?<=\])|(?=[₀-₉]|\d+(?:_?[sₛ](?![a-z0-9])|[^\S\r\n]*[sₛ](?![a-z0-9]|{_NAMED})|[^\S\r\n]*$|[^\S\r\n]*[\r\n]|[^\S\r\n]*[,;?!](?!\d)|[^\S\r\n]*[.:)][^\S\r\n]*(?:$|[\r\n]))))([₀-₉]+|\d+)(?![\d₀-₉]|\.\d))?"
 # An s that starts a word ("[0/90] skin"), names a material or a shape ("[0/90] S-2 glass", "[0/90] S/epoxy") or a value ("S = 80") is no
 # mirror.
