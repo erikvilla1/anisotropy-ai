@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { answerWith, CLICK_AGAIN, clickedPlace, clickKey, clicksAfter, clicksUnused, clickWords, NO_CLICKS, planPlaceLines, planPlaces, type ClickedPlace } from "../lib/part-clicks";
+import { answerWith, CLICK_AGAIN, clickedPlace, clickKey, clicksAfter, clicksUnused, clickWords, NO_CLICKS, planPlaceLines, planPlaces, tagWords, type ClickedPlace } from "../lib/part-clicks";
 import type { PartMap, Plan } from "../lib/studio-api";
 
 const map = JSON.parse(readFileSync("tests/fixtures/part-agent/plate-two-holes.json", "utf8")) as PartMap;
@@ -26,6 +26,11 @@ test("a click is alone, and with Shift is added or taken off", () => {
   assert.deepEqual(clicksAfter([E1], E2, false), [E2]);
   assert.deepEqual(clicksAfter([E1], E2, true), [E1, E2]);
   assert.deepEqual(clicksAfter([E1, E2], E1, true), [E2]);
+  const face: ClickedPlace = { is: "wall", wall: "W1", id: null, size: 16000, centre_mm: [100, 40, 1.5], at_mm: [20, 30, 3] }, far = { ...face, at_mm: [120, 40, 3] };
+  assert.deepEqual(clicksAfter([face], far, true), [face, far], "two spots on one face are two places");
+  assert.deepEqual(clicksAfter([face, far], { ...face, at_mm: [21, 30, 3] }, true), [far], "and the same spot again takes it off");
+  assert.deepEqual(tagWords([face, far, E1]), ["Face W1, at (20, 30, 3) mm", "Face W1, at (120, 40, 3) mm", "Edge E1 of W1, 80 mm"]);
+  assert.deepEqual(tagWords([face, E1]), ["Face W1", "Edge E1 of W1, 80 mm"]);
   assert.equal(clicksAfter([E1], E2, true).map(clickWords).join(" | "), "Edge E1 of W1, 80 mm | Edge E2 of W1, 200 mm");
   assert.deepEqual([clickWords(H1), clickWords(FACE)], ["Hole H1 of W1, 10 mm across", "Face W1"]);
 });

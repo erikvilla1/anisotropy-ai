@@ -1518,7 +1518,7 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
     if offer.damaged is not None:
         view["held_part" if "change_damaged" in tools_on_offer(offer) else "damaged"] = damage_facts(offer)
     if offer.clicks:
-        view["clicked"] = part_clicks.view(offer.clicks, offer.click_groups)
+        view["clicked"] = part_clicks.view(offer.clicks, offer.click_groups, {c.key: on for c in offer.clicks if (on := _acts_now(c, offer))})
     shown = past_jobs_shown(past_jobs)
     if shown:
         view["past_jobs"], view["past_jobs_rule"] = shown, PAST_JOBS_RULE
@@ -1927,6 +1927,52 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
     return []
 
 
+# a load already there whose size the words change: its way is kept where they name none (ADR-0255)
+CHANGES_A_VALUE = re.compile(r"\b(?:chang\w*|mak(?:e|ing)|set|rais\w*|increas\w*|reduc\w*|lower|decreas\w*|drop|cut|bring|updat\w*|adjust\w*|instead|now|keep\w*|same|rather\s+than|replac\w*|switch\w*|up\s+to|down\s+to)\b")
+
+
+def _standing(offer: Offer, on: set[tuple[str, str]] | None = None, wall: str | None = None, at: list[float] | None = None) -> list[list[float]]:
+    """The forces the setup has on exactly these edges (one per seam), or at this point of a wall."""
+    pieces, loads = _pieces(offer.setup), [load for load in offer.setup.get("loads") or [] if isinstance(load, dict)]
+    def seams(keys: Any) -> set[tuple[str, str]]:
+        return {offer.canonical.get(k, k) for k in keys}
+    return [list(load.get("force_N") or []) for load in loads
+            if (on and load.get("is") == "edge force" and seams(_keys([p for p in load.get("on") or [] if isinstance(p, dict)], pieces)) == seams(on))
+            or (at is not None and load.get("is") == "point force" and load.get("wall") == wall and _same_point(load.get("at_mm"), at))]
+
+
+def _unsaid_way(reasons: list[str]) -> bool:
+    return len(reasons) == 1 and "does not say which way" in reasons[0]
+
+
+def _way_kept(direction: str, sign: int, sentence: str, standing: list[list[float]]) -> bool:
+    """Whether a force with no direction in its words is the one already there with another size: the words change a value, one force stands
+    there, along one axis, and the step keeps its way."""
+    ways = {("+" if v > 0 else "-") + axis for force in standing for axis, v in zip(AXES, force, strict=False) if v}
+    return len(standing) == 1 and ways == {("+" if (direction[0] == "+") == (sign > 0) else "-") + direction[1]} and CHANGES_A_VALUE.search(_plain(sentence)) is not None
+
+
+def _acts_now(click: part_clicks.Click, offer: Offer) -> list[str]:
+    """What the setup already has on a clicked edge, hole or face, in words: what holds it and what loads it."""
+    pieces, seam, out = _pieces(offer.setup), offer.canonical, []
+    here = seam.get(click.key, click.key)
+    for kind in ("supports", "loads"):
+        for item in offer.setup.get(kind) or []:
+            if not isinstance(item, dict):
+                continue
+            edges = {seam.get(k, k) for k in _keys([p for p in item.get("on") or [] if isinstance(p, dict)], pieces)}
+            walls = {w for w in item.get("on") or [] if isinstance(w, str)} | ({item["wall"]} if isinstance(item.get("wall"), str) else set())
+            if here not in edges and not (click.kind == "wall" and click.wall in walls):
+                continue
+            if kind == "supports":
+                out.append(f"held {item.get('holds')}" + (f", moved {item['moves_mm']} mm in x, y, z" if any(item.get("moves_mm") or []) else ""))
+            elif item.get("is") == "pressure":
+                out.append(f"a pressure of {item.get('pressure_kPa')} kPa pushing on {item.get('pushes_on')}")
+            elif item.get("force_N"):
+                out.append(f"a force of {item['force_N']} N in x, y, z" + (f" at {item.get('at_mm')} mm" if item.get("at_mm") else ""))
+    return out
+
+
 def _sense_lost(number: Decimal, direction: str, sentence: str) -> str | None:
     """Why a value written only with a minus and given with none is not the sentence's, where its direction did not turn instead: "-2 kN
     in x" is -2 kN along +x or 2 kN along -x, never 2 kN along +x (ADR-0144 amendment 31). A sentence naming a minus axis itself, or a
@@ -2133,9 +2179,10 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if reasons:
         out.reasons += reasons
         return out
-    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, out.groups, sentence, offer) or [
-        r for r in (_sense_lost(number, direction, sentence),) if r]
-    if out.reasons:
+    sign = -1 if number < 0 else 1
+    said = _direction_reasons(direction, sign, out.groups, sentence, offer) or [r for r in (_sense_lost(number, direction, sentence),) if r]
+    if said and not (_unsaid_way(said) and _way_kept(direction, sign, sentence, _standing(offer, {e.key for e in edges}))):
+        out.reasons += said
         return out
     k = AXES.index(direction[1])
     force = [0.0, 0.0, 0.0]
@@ -2778,9 +2825,11 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
         if reasons:
             out.reasons += reasons
             return out
-        out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer) or [
+        sign = -1 if number < 0 else 1
+        said = _direction_reasons(direction, sign, [], sentence, offer) or [
             r for r in (_sense_lost(number, direction, sentence),) if r]  # as an edge's force (ADR-0144 amendment 31)
-        if out.reasons:
+        if said and not (_unsaid_way(said) and _way_kept(direction, sign, sentence, _standing(offer, wall=wall, at=point))):
+            out.reasons += said
             return out
     direction = args.get("direction")
     k = AXES.index(direction[1])
@@ -5986,6 +6035,7 @@ def _off_clicks(planned: list, sentence: str, offer: Offer, damage: Any, repair:
             place.walls = frozenset([o for o in on if isinstance(o, str)] + list(change.get("walls") or [])
                                     + [w for r in change.get("regions") or [] for w in r["walls"]] + ([change["wall"]] if change.get("wall") else []))
             place.point = tuple(change["at_mm"]) if change.get("at_mm") else None
+            place.does = json.dumps({k: v for k, v in change.items() if k not in ("on", "walls", "wall", "regions", "at_mm")}, sort_keys=True, default=str)
             place.zero = tuple(tuple(r["zero_degrees"]) for r in change.get("regions") or [])
         placed.append(place)
     change = _plain(planner.change_words())
@@ -6077,9 +6127,11 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
     jobs = past_jobs_shown(past_jobs)
+    last: list[Checked] = []
 
     def check(raw: dict[str, Any]) -> Checked:
         judged = check_part_plan(raw, sentence, offer, checker)
+        last[:] = [judged]
         # beside past jobs, a question back refused for a number the sentence does not write is not shown with that number: it may be
         # a past job's (ADR-0222 amendment 8). The model's one more try is still given the reason as it is.
         if jobs and any(reason.startswith(WRITES_A_NUMBER) for reason in judged.reasons):
@@ -6088,8 +6140,18 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
 
     made = plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=check, system=specialist.instructions)
+    if offer.clicks and made.state == "refused" and last and last[0].said is None and not last[0].final and _CHECKS_OWN.search(re.sub(r"step \d+: ", "", made.reason or "")):
+        # the checks' own words are for the planner's second try; the engineer is asked what goes on the places clicked (ADR-0255)
+        made = dataclasses.replace(made, state="question", question=part_clicks.asked_again(offer.clicks), reason=None)
+    elif offer.clicks and made.state == "question" and made.question and not made.steps:
+        made = dataclasses.replace(made, question=part_clicks.with_the_click(made.question, sentence, offer.clicks))
     made = dataclasses.replace(made, question=in_words(made.question, offer), reason=in_words(made.reason, offer))
     return beside_past_jobs(made, sentence, jobs)
+
+
+# words of a check that speak to the planner of its steps, which the page never shows
+_CHECKS_OWN = re.compile(r"\bcoordinate\b|\bsteps?\b|\bquote\b|\bedge groups?\b|\bgives its\b|\bits (?:point|words)\b|\bnot words of\b|\bon offer\b|\bwhich the words name\b|"
+                         r"\bnames the (?:one )?(?:wall|edge|direction)|\bwhich the sentence names\b|\bthe sentence (?:writes|gives|does not say)\b|\bthe tools convert\b|\bthe words do not say\b")
 
 
 def in_words(text: str | None, offer: Offer) -> str | None:

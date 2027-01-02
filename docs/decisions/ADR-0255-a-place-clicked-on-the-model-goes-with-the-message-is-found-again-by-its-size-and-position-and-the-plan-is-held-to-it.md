@@ -34,9 +34,13 @@ Option 3.
 
 **Words and a click that disagree.** Neither is taken for the other. Words beside the pointing word that name another place ("this edge at x = 0" with the edge at x = 200 clicked) are asked about with no model. Where no word points at the click ("clamp the end at x = 0" with the other end clicked), a plan with no step on the click, or with a step on the click whose words say another place, is a question at once. It is not sent back to the planner: a second plan would follow one of the two in silence. What the map can settle is a coordinate, an id, a side of the part (left and right along x, top and bottom along y or z), a short or long edge, a small or large hole, and a name the file gives a wall.
 
-**Clicks named by their order.** "The first", "the second one I clicked", "my last click", "click 2" and "the first two" are the places in the order clicked.
+**Clicks named by their order.** "The first", "the second one I clicked", "my last click", "click 2" and "the first two" are the places in the order clicked. Words may also choose among the clicks ("only the second of my clicks", "ignore the first"): the others are then left out, and the plan's card says it does nothing there. One face clicked at two spots apart is two places.
 
-**What the engineer reads.** A question or a refusal names an edge group by its words ("the end at x = 0 mm"), never by the planner's own id.
+**One instruction on two places.** "Clamp this edge and the left end" is one instruction: a plan may do it in one step or in two that are alike, and it has to reach both places.
+
+**A changed value.** "Change the force on this edge to 3 kN" keeps the way the one force already there points. The planner is shown what acts on each clicked place now. With no word of a change, or no such force, the direction is asked as before.
+
+**What the engineer reads.** A question or a refusal names an edge group by its words ("the end at x = 0 mm"), never by the planner's own id. A planner's question about which place is meant also says what was clicked. Reasons written for the planner's second try are not shown: the engineer is asked what goes on each place clicked.
 
 **The page.** A click is a tag in the message box; Shift and click adds another or takes it off. What was clicked is read out in the corner of the view, not beside the pointer, so it does not cover the next place. A plan waiting for approval says where each step goes and lights it on the model, and names a clicked place it does nothing at.
 
@@ -48,7 +52,8 @@ Option 3.
 - In both sets a force on a hole's bore was stopped by the setup's own rule and not by the click (224 and 1,424 of the tries counted above).
 - 20 sentences with clicks, written and marked by someone else and not shown to the builder, were sent to the model on 2026-12-31. 18 were right and the mark failed: the words and the click named different places in one, and the plan followed the words with nothing said. In another, clicks named by their order were asked about for no reason. The three paragraphs on disagreement, order and ids were added after it.
 - Those paragraphs, with no model asked: the words name one end of a part and the click is on an edge elsewhere, 559 pairs on the 16 parts and 1,186 on the 82. Every one was asked about, whether the plan followed the words or the click. Where the click was at the end the words name, 206 of 206 and 265 of 265 plans were kept. The two runs above gave the same counts again.
-- How the model does with these rules on 20 new sentences is not measured yet.
+- 20 new sentences, written and marked the same way on 2027-01-01: none on a wrong place without asking, and 15 right where the mark needs 18, so it failed again. The faults were a question that did not mention the click, three needless questions, and two spots named by order that ended in a refusal in the checks' own words. The paragraphs on choosing, one instruction on two places and a changed value were added after it. The counts without a model, run again after them, are the same.
+- How the model does with all of these rules on 20 new sentences is not measured yet.
 
 ## Consequences
 

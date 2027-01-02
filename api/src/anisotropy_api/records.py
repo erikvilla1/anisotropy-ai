@@ -584,6 +584,113 @@ class DesignResultRow(Base):
     made_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+PLACE_UNITS = {"wall": "mm2", "edge": "mm", "hole": "mm", "corner": "degrees"}  # what a place's one size is in, by its kind (ADR-0252)
+RUN_STATES = ("solved", "refused", "stopped")
+
+
+class PlaceRow(Base):
+    """A wall, an edge, a hole or a corner of a part (ADR-0252, migration 0047): which one, its one size in its unit and its centre, as
+    our part reader states them. Of a library design or of a project's part, one of the two, and gone with it. The number alone names
+    nothing for certain: a wall's or an edge's can change when a size does, so its size and centre stand beside it."""
+
+    __tablename__ = "places"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    design_id: Mapped[str | None] = mapped_column(String(80), ForeignKey("designs.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    wall: Mapped[str] = mapped_column(String(10), nullable=False)
+    place: Mapped[str | None] = mapped_column(String(20))  # the edge's, hole's or corner's id in its wall; none for the wall itself
+    size: Mapped[float] = mapped_column(Float, nullable=False)
+    size_unit: Mapped[str] = mapped_column(String(10), nullable=False)
+    centre_x_mm: Mapped[float] = mapped_column(Float, nullable=False)
+    centre_y_mm: Mapped[float] = mapped_column(Float, nullable=False)
+    centre_z_mm: Mapped[float] = mapped_column(Float, nullable=False)
+    read_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PlaceRequestRow(Base):
+    """A request that names places (ADR-0252, migration 0047): the words, the places clicked with them in their order, the plan it became
+    and whether that was approved. Our own team's, or a customer's with the time of their recorded yes; gone with its project."""
+
+    __tablename__ = "place_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    written: Mapped[str] = mapped_column(Text, nullable=False)
+    picks: Mapped[list] = mapped_column(JSONB, nullable=False)
+    plan: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    approved: Mapped[bool | None] = mapped_column(Boolean)
+    whose: Mapped[str] = mapped_column(String(10), nullable=False)
+    yes_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    asked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SolverRunRow(Base):
+    """One solve of a library part made in number (ADR-0252, migration 0047; `anisotropy_fea.made_runs`), never a customer's job and never
+    shown as one: the part and its sizes, its plies, how it was held and loaded, and what the solver answered on two meshes. A value that
+    is not known is empty with the reason beside it. Its id is the digest of what was asked and the code that answered."""
+
+    __tablename__ = "solver_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    made_by: Mapped[str] = mapped_column(String(20), nullable=False)
+    seed: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    design_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    part_kind: Mapped[str | None] = mapped_column(String(40))
+    walls: Mapped[int | None] = mapped_column(Integer)
+    holes: Mapped[int | None] = mapped_column(Integer)
+    longest_mm: Mapped[float | None] = mapped_column(Float)
+    area_mm2: Mapped[float | None] = mapped_column(Float)
+    sizes: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    sizes_changed: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    material: Mapped[str] = mapped_column(String(60), nullable=False)
+    layup: Mapped[str] = mapped_column(String(40), nullable=False)
+    plies: Mapped[int] = mapped_column(Integer, nullable=False)
+    laminate_mm: Mapped[float | None] = mapped_column(Float)
+    stack: Mapped[list] = mapped_column(JSONB, nullable=False)  # each ply's angle and thickness from side A
+    way: Mapped[str | None] = mapped_column(String(40))
+    straight_pull: Mapped[bool] = mapped_column(Boolean, nullable=False)  # a hand formula answers it: it checks the solver
+    force_x_n: Mapped[float | None] = mapped_column(Float)
+    force_y_n: Mapped[float | None] = mapped_column(Float)
+    force_z_n: Mapped[float | None] = mapped_column(Float)
+    pressure_kpa: Mapped[float | None] = mapped_column(Float)
+    held_at: Mapped[list] = mapped_column(JSONB, nullable=False)
+    loaded_at: Mapped[list] = mapped_column(JSONB, nullable=False)
+    setup: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))  # the setup solved, each region's plies left out: `stack` holds them
+    state: Mapped[str] = mapped_column(String(10), nullable=False)
+    why_not: Mapped[str | None] = mapped_column(Text)
+    settled: Mapped[bool | None] = mapped_column(Boolean)
+    movement_mm: Mapped[float | None] = mapped_column(Float)
+    movement_change: Mapped[float | None] = mapped_column(Float)
+    along_load_mm: Mapped[float | None] = mapped_column(Float)
+    small_movement: Mapped[bool | None] = mapped_column(Boolean)
+    shear_share: Mapped[float | None] = mapped_column(Float)  # the energy in shear through the thickness over that in bending
+    strength_ratio: Mapped[float | None] = mapped_column(Float)  # the whole part's, a straight pull's alone
+    strength_why: Mapped[str | None] = mapped_column(Text)
+    strength_away_ratio: Mapped[float | None] = mapped_column(Float)  # away from held edges, joints and corners: never the part's strength
+    strength_away_change: Mapped[float | None] = mapped_column(Float)
+    strength_away_why: Mapped[str | None] = mapped_column(Text)
+    small_at_strength: Mapped[bool | None] = mapped_column(Boolean)  # whether a linear answer still holds at the load that ratio speaks of
+    failure_mode: Mapped[str | None] = mapped_column(String(60))
+    buckling_not_checked: Mapped[bool | None] = mapped_column(Boolean)  # a wall is pushed: the part may buckle before that load
+    hand_along_load_mm: Mapped[float | None] = mapped_column(Float)
+    hand_strength_ratio: Mapped[float | None] = mapped_column(Float)
+    coarse_element_mm: Mapped[float | None] = mapped_column(Float)
+    fine_element_mm: Mapped[float | None] = mapped_column(Float)
+    third_element_mm: Mapped[float | None] = mapped_column(Float)
+    coarse_elements: Mapped[int | None] = mapped_column(Integer)
+    fine_elements: Mapped[int | None] = mapped_column(Integer)
+    third_elements: Mapped[int | None] = mapped_column(Integer)
+    checks: Mapped[list] = mapped_column(JSONB, nullable=False)
+    solver: Mapped[str] = mapped_column(String(40), nullable=False)
+    solver_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    code_commit: Mapped[str | None] = mapped_column(String(41))
+    seconds: Mapped[float | None] = mapped_column(Float)
+    saved_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # The airfoil store (ADR-0218 amendment 1, migration 0032): named airfoils the agents read that are not ours to republish.
 AIRFOIL_FAMILIES = ("naca4", "naca5", "naca6", "other")
 AIRFOIL_RIGHTS = ("Public domain", "Open publisher data")
