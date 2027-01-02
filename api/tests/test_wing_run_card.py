@@ -203,7 +203,7 @@ def test_every_field_the_records_have_is_written_and_one_nobody_wrote_words_for_
     paths += [p for p, _ in run_card.fields_of(stated) if p[0] not in ("skin", "spar", "rib") and p[:2] != ("spar_caps", "layup")]
     paths += [("envelope", "gust", name) for name in GustLoadFactors.model_fields]
     assert [p for p in paths if p not in wing_run_card.WORDS and p not in wing_run_card.NAMES_ONLY] == []
-    monkeypatch.delitem(wing_run_card.WORDS, ("envelope", "gross_weight_N"))
+    monkeypatch.setattr(wing_run_card, "WORDS", {path: words for path, words in wing_run_card.WORDS.items() if path != ("envelope", "gross_weight_N")})
     assert any("gross weight n: 2700" in v.words.lower() for v in wing_run_card.said_of(stated, envelope, wing))
 
 
