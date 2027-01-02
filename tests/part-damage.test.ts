@@ -91,7 +91,7 @@ test("the three states stand side by side, each number the answer's own", () => 
   const states = PANEL.polls.at(-1).result.states;
   assert.deepEqual(damageRows(HOLE, IN_POUNDS).map((r) => r.name), ["First ply cracks at", "Adhesive's elastic limit", "Load it carries", "Of the undamaged part", "Running load at the damage", "Strain at the damage"]);
   const kN = (n: number) => `${shown(n / 1e3)} kN`;
-  assert.deepEqual(row(SHALLOW, SAID, "starts"), states.map((s: { starts: { factor: number } }) => kN(s.starts.factor)));
+  assert.deepEqual(row(SHALLOW, SAID, "starts"), states.map((s: { starts: { factor: number } }, i: number) => `${i === 1 ? "about " : ""}${kN(s.starts.factor)}`)); // four plies deep: an estimate with no patch (amendment 11)
   assert.deepEqual(row(SHALLOW, SAID, "adhesive"), ["–", "–", kN(states[2].adhesive.factor)]);
   assert.deepEqual(row(SHALLOW, SAID, "carries"), [kN(states[0].carries.factor), kN(states[1].carries.factor), `up to ${kN(states[2].carries.factor)}`]);
   const inches = INCHES.done.result.states;
@@ -132,6 +132,33 @@ test("a first ply that cracks earlier with the patch is said beside the load, wi
   assert.ok(late.said!.startsWith("With the patch the first ply cracks at about ") && late.said!.endsWith("where a step is several plies thick.") && !late.said!.includes("earlier"));
   assert.equal(crack({ ...at, factor: 2 * damaged.starts.factor!, besideStep: undefined }).said, null, "a crack that comes no earlier, away from a step, needs no word");
   assert.equal(damageAnswer({ ...HOLE, states: [undamaged, damaged] }, PLATE, IN_POUNDS).crack, null);
+});
+
+test("with damage part of the way through and no patch the first ply's crack is said to be an estimate, wherever it is shown (ADR-0237 amendment 11)", () => {
+  type Raw = { damage: { through: boolean }; states: { is: string; starts: { factor: number }; carries: object }[]; patch?: unknown };
+  const raw = (change: (r: Raw) => void = () => {}): DamagedPart => {
+    const r = JSON.parse(JSON.stringify(PANEL.polls.at(-1).result)) as Raw;
+    r.states = r.states.slice(0, 2); delete r.patch; change(r);
+    return readDamagedPart(r)!;
+  };
+  const part = raw(), [undamaged, damaged] = part.states, load = said(loadShown(damaged.starts, IN_POUNDS));
+  const answer = damageAnswer(part, PLATE, IN_POUNDS);
+  assert.equal(answer.crack, `With the damage the first ply cracks at about ${load}. That load is an estimate: the crack may come at about two thirds of it, or lower still.`);
+  assert.deepEqual(damageRows(part, IN_POUNDS)[0].cells.map((c) => c.shown.value.startsWith("about ")), [false, true]);
+  assert.ok(answer.first[1].line.includes(", at about ") && !answer.first[0].line.includes("about"));
+  assert.ok(!answer.heading.includes("about"), "the load its fibres break at is not that estimate");
+  assert.equal(undamaged.starts.partWay, undefined);
+  // no fibres hold the load once a ply has cracked: the load carried is that crack's, so an estimate too
+  const held = raw((r) => { r.states[1].carries = { ...r.states[1].starts }; });
+  const said2 = damageAnswer(held, PLATE, IN_POUNDS);
+  assert.ok(/carries about /.test(said2.heading) && said2.crack!.endsWith("So is the load it carries, which is that crack's."));
+  assert.ok(damageVerdict(held, IN_POUNDS).lead.startsWith("With the damage: about ") && damageRows(held, IN_POUNDS).find((r) => r.id === "carries")!.cells[1].shown.value.startsWith("about "));
+  // beside a patch the load without it is said to be an estimate too; damage through the wall needs no word
+  const patched = raw((r) => { r.states.push({ ...JSON.parse(JSON.stringify(r.states[1])), is: "repaired" }); r.states[2].starts.factor = 0.8 * r.states[1].starts.factor; });
+  assert.match(damageAnswer(patched, PLATE, IN_POUNDS).crack!, /^The first ply cracks earlier with the patch: at .*, against about .* without it\. .* The load without the patch is an estimate: the crack may come at about two thirds of it, or lower still\.$/);
+  const later = raw((r) => { r.states.push({ ...JSON.parse(JSON.stringify(r.states[1])), is: "repaired" }); r.states[2].starts.factor = 2 * r.states[1].starts.factor; });
+  assert.equal(damageAnswer(later, PLATE, IN_POUNDS).crack, `With no patch the first ply cracks at about ${load}. That load is an estimate: the crack may come at about two thirds of it, or lower still.`);
+  assert.equal(damageAnswer(raw((r) => { r.damage.through = true; }), PLATE, IN_POUNDS).crack, null);
 });
 
 test("loads read where a step of the patch or shallow damage ends are said to read high, and no other", () => {

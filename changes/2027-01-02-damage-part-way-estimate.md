@@ -1,0 +1,1 @@
+Fixed: the load a damaged part's first ply cracks at, with damage part of the way through the wall and no patch, is said to be an estimate that may read too high, where nothing said so; no number changes (ADR-0237 amendment 11, proposed).

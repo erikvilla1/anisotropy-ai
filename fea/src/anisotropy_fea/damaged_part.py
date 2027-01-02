@@ -1380,6 +1380,12 @@ def basis_words(answer: dict, patched: bool) -> list[str]:
         out.append("Beside the end of a step a ply's stress turns within the plies' own thickness, which the walls worked as plates cannot follow. A "
                    "load read there is an estimate: against solid models of nine joints the first crack came at a load down to about half of it, "
                    "and at less than half where a step is four plies thick, and the fibres' break at up to about a sixth lower. Either may be lower still.")
+    if not damage["through"] and any(row["is"] == "damaged" and row["starts"]["factor"] is not None for row in answer["states"]):
+        carried = " So is the load the part carries, which is that crack's." if answer["held_by_matrix"] else ""
+        out.append("Where damage ends part of the way through the wall, the plies cut there pass their load to those under them within the plies' own "
+                   "thickness, which a wall worked as a plate cannot follow. The load the first ply cracks at with the damage and no patch is an "
+                   "estimate: against solid models of ten flat walls in tension the crack came at a load down to about two thirds of it, and it may "
+                   f"be lower still.{carried}")
     if patched:
         out.append("The patch is solved round, in the part, under the part's own loads. The adhesive is elastic up to its shear strength.")
     return out
