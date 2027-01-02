@@ -5,10 +5,20 @@ tables and the API's setups (ADR-0144 amendment 5; here since ADR-0184 amendment
 import re
 
 # Plies between brackets, bottom ply first, split by slashes, commas or spaces, each an angle with its sign, + or -, and an optional count (45_2,
-# 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric.
-LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
+# 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric, both on the line or below it (2s, _2s, ₂s, _s). A layup with a mark
+# behind it that is not read (²s, ^2, _{2s}) is no match, so that none is taken without its repeat or its mirror; the page's is the same
+# (lib/layup-notation.ts).
+LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(?:_(?=[\d₀-₉sₛ]))?([₀-₉]+|\d*)\s*(?:_(?=[sₛ]))?([sₛ]?)"
+                           r"(?!\s*(?:_(?=[\w⁰¹²³⁴-⁹₀-₉ₛ{(])|[\^{⁰¹²³⁴-⁹₀-₉ₛ])|[a-z0-9])", re.IGNORECASE)
 _LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
 MOST_LAYUP_PLIES = 500  # a layup read before its mirror
+
+_BELOW = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+
+
+def _counted(written: str | None) -> int:
+    """A count on the line or below it ("2", "₂"); 1 where none is written."""
+    return int(written.translate(_BELOW)) if written else 1
 
 
 def layup_parts(text: str) -> tuple[list[float], bool] | None:
@@ -26,14 +36,14 @@ def layup_parts(text: str) -> tuple[list[float], bool] | None:
         if not token:
             return None
         angle = float(token.group(2))
-        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
+        count = _counted(token.group(3) or token.group(4))
         group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
         for _ in range(count):
             plies.extend(0.0 if a == 0 else a for a in group)
         if len(plies) > MOST_LAYUP_PLIES:
             return None
-    listed = plies * (int(match.group(2)) if match.group(2) else 1)
-    return (listed, match.group(3).lower() == "s") if listed and len(listed) <= MOST_LAYUP_PLIES else None
+    listed = plies * _counted(match.group(2))
+    return (listed, match.group(3) != "") if listed and len(listed) <= MOST_LAYUP_PLIES else None
 
 
 def layup_angles(text: str) -> list[float] | None:

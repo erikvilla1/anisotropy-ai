@@ -6,7 +6,7 @@ import math
 import pytest
 
 from anisotropy_engine.joint import describe_joint, described_words, joint_from_dict, joint_report
-from anisotropy_engine.layup_text import layup_angles
+from anisotropy_engine.layup_text import LAYUP_WRITTEN, layup_angles
 from anisotropy_engine.library import library_material
 from anisotropy_engine.repair.ply_failure import laminate_modulus
 from anisotropy_engine.repair.step_lap import Adhesive, Step, step_lap
@@ -124,6 +124,15 @@ def test_the_plies_a_step_holds_follow_from_its_thickness_and_where_they_end():
 def test_a_layup_is_read_as_it_is_written():
     assert layup_angles("[0/±45/90]s") == [0, 45, -45, 90, 90, -45, 45, 0]
     assert layup_angles("0, 45, −45, 90") == [0, 45, -45, 90] and layup_angles("0") == [0] and layup_angles("[+45/-45/0]s") == [45, -45, 0, 0, -45, 45] and layup_angles("the usual one") is None
+
+
+def test_a_layup_keeps_the_repeat_and_the_mirror_written_below_the_line():
+    for written in ("[+45/-45]_2s", "[45/-45]₂s", "[45/-45]_2_s", "[+45/-45]₂ₛ"):
+        assert layup_angles(written) == [45, -45, 45, -45, -45, 45, -45, 45], written
+    assert layup_angles("[45/-45]_s") == [45, -45, -45, 45] and layup_angles("[0/90]₁₀") == [0, 90] * 10
+    for unread in ("[45/-45]²s", "[45/-45]^2", "[45/-45]_{2s}", "[45/-45]_2x", "[45/-45]__2"):
+        assert layup_angles(unread) is None and not LAYUP_WRITTEN.search(f"the plate is {unread}, 2 mm thick"), unread
+
 
 
 @pytest.mark.parametrize("changed, words", [

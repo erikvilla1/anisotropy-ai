@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { blankDraft, type LaminateDraft } from "../lib/laminate-chat";
+import { blankDraft, readLayupLine, type LaminateDraft } from "../lib/laminate-chat";
 import { expandLayup } from "../lib/layup";
-import { parseWrittenLayup } from "../lib/studio-chat";
+import { parseLayup, parseWrittenLayup, readMessage } from "../lib/studio-chat";
 import {
   NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
   leftUnanswered, NOT_USED, NOT_WORKED_OUT, notAnswered, proposalLabel, proposalNote, unreadLines,
@@ -80,8 +80,11 @@ test("the layups the API's guard is tested on read the same on both pages: the c
     { layups: { written: string; plies: number[] | null; symmetric?: boolean }[] };
   for (const { written, plies, symmetric } of layups) {
     const read = parseWrittenLayup(written);
+    // a message and a layup box are read by `parseLayup`, which looks for a layup within the text: no mark behind its bracket is lost (the review of PR 1134)
+    if (written.trim().startsWith("[") && !written.includes(" with ") && !written.includes(" and ")) assert.deepEqual(parseLayup(written), plies && { plies, symmetric }, written);
     if (plies === null) {
       assert.equal(read, null, written);
+      if (/\](?:[\^²]|_[_{])/.test(written)) assert.deepEqual([readLayupLine(`${written}, 0.125 mm plies`, "SI").layup, readMessage(`Use ${written}, 250 x 25 mm`).rows.ply_1], [null, undefined], written);
       assert.equal(couponRowsFrom([p("layup", written)]).notes.length, 1, written);
       continue;
     }

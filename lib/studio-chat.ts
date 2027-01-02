@@ -4,6 +4,7 @@
  * `intake.check_form` does, through the setup check (ADR-0001, ADR-0003). A message that names nothing it can read changes nothing.
  */
 import { angleReference, setsOwnAxes, turnedFromX } from "./angle-axis";
+import { LAYUP_WRITTEN } from "./layup-notation";
 import {
   BENDING_TESTS, blankForm, DEFAULT_UNITS, DOGBONE_KEYS, fieldByKey, fields, FOUR_POINT_TEST, isIsotropic, labelFor, libraryConstantsIn, libraryOptions, OPEN_HOLE_TEST, PLATE_TEST, PLY_KEYS,
   STANDARDS, standardOf, STRAIN_KEYS, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
@@ -182,10 +183,11 @@ export function parseLayup(text: string): { plies: number[]; symmetric: boolean 
   return match ? layupOf(match, PLY_KEYS.length) : null;
 }
 
-/** A layup in brackets as written: "[45/0/-45/90]s", "[0/90]2s", "[±45/0₄]s". */
-const LAYUP_WRITTEN = /\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])/gi;
 /** The most plies a layup is read with before its mirror when it is only counted, as the API's `setup_tools.MOST_LAYUP_PLIES`. */
 const MOST_LAYUP_PLIES = 500;
+
+/** A count on the line or below it: "2", "₂". */
+const counted = (written: string): number => Number(written.replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)));
 
 function layupOf(match: RegExpExecArray | RegExpMatchArray, most: number): { plies: number[]; symmetric: boolean } | null {
   const plies: number[] = [];
@@ -193,14 +195,14 @@ function layupOf(match: RegExpExecArray | RegExpMatchArray, most: number): { pli
     const token = /^(±|\+-|\+\/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$/.exec(raw.trim());
     if (!token) return null;
     const angle = Number(token[2]);
-    const count = token[3] ? Number(token[3]) : token[4] ? Number([...token[4]].map((c) => c.charCodeAt(0) - 0x2080).join("")) : 1;
+    const count = token[3] || token[4] ? counted(token[3] ?? token[4]) : 1;
     const group = token[1] ? (token[1] === "-+" || token[1] === "∓" ? [-angle, angle] : [angle, -angle]) : [angle];
     for (let i = 0; i < count; i++) plies.push(...group.map((a) => (Object.is(a, -0) ? 0 : a)));
   }
-  const repeat = match[2] ? Number(match[2]) : 1;
+  const repeat = match[2] ? counted(match[2]) : 1;
   const all = Array.from({ length: repeat }, () => plies).flat();
   if (!all.length || all.length > most) return null;
-  return { plies: all, symmetric: match[3].toLowerCase() === "s" };
+  return { plies: all, symmetric: match[3] !== "" };
 }
 
 /** Each layup a message writes whole, where it writes it: the API's finding (`setup_tools.LAYUP_WRITTEN` read by `layup_parts`), so a
@@ -257,7 +259,7 @@ export function parseWrittenLayup(text: string): { plies: number[]; symmetric: b
   const written = text.trim().replace(/−/g, "-");
   if (!written) return null;
   const bracketed = written.startsWith("[") ? written : `[${written}]`;
-  const whole = /^\[([^\]]+)\]\s*(\d*)\s*(s?)$/i.test(bracketed);
+  const whole = new RegExp(`^${LAYUP_WRITTEN.source}$`, "i").test(bracketed);
   return whole ? parseLayup(bracketed) : null;
 }
 
@@ -452,7 +454,7 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS, onPlate
   if (layup) {
     // angles counted from x are turned into the page's count from y; from both axes, or from axes of the message's own unnamed, the layup
     // is not set and the message is asked (ADR-0088 amendment 9)
-    const written = text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "");
+    const written = text.match(new RegExp(LAYUP_WRITTEN.source, "i"))?.[0].replace(/\s+/g, "");
     const count = `${layup.plies.length * (layup.symmetric ? 2 : 1)} plies`;
     const reference = angleReference(text, test ? test === PLATE_TEST : onPlate);
     if (reference === "both" || (reference === null && setsOwnAxes(text)))
