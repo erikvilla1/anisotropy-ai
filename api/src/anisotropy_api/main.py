@@ -3306,7 +3306,8 @@ def _make_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, past_jobs=beside, created_at=now, updated_at=now, **words)
+                        cases=list(made.cases), case_words=made.case, past_jobs=beside, run_card=made.run_card, created_at=now,
+                        updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)

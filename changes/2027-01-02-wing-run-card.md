@@ -1,0 +1,1 @@
+Added: before the approval, a wing plan's card shows the message whole, what the plan changes with the value before it, the loads and conditions its run is worked at, and every other value folded under its count (ADR-0251).

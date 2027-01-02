@@ -307,6 +307,9 @@ class AgentPlanRow(Base):
     # the asker's own closed jobs its planner was shown beside the sentence (ADR-0222 amendment 7, migration 0036), each
     # `{job, name, closed}`, for the plan's card to name; [] when it was shown none
     past_jobs: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    # what its card says of its run (ADR-0251, migration 0048): what the plan changes, and every value the run is sent, in words; None where
+    # the page's card does not say it
+    run_card: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint("(planner IS NULL) = (planner_version IS NULL)", name="agent_plans_planner_versioned"),

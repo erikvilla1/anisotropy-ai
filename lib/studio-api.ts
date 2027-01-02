@@ -1639,6 +1639,8 @@ export type PlanProgressive = { setup: Record<string, unknown>; shown_in: { forc
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
 export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint", "bolted", "scarf"] as const;
+export type PlanRunValues = { what: string; values: string[] };
+export type PlanRunCard = { changes: { what: string; now: string | null; was: string | null }[]; stops: string | null; worked_at: PlanRunValues[]; rest: PlanRunValues[] };
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1659,6 +1661,9 @@ export type Plan = {
   cases: string[]; case: string | null;
   /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
   past_jobs: PlanPastJob[];
+  /** what its card says of its run (ADR-0251): what the plan changes with the value before it, the loads and conditions the run is worked at,
+   * and every other value it is sent; null where the page's card does not say it */
+  run_card: PlanRunCard | null;
 };
 /** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
 export type PlanPastJob = { job: string; name: string | null; closed: string | null };
@@ -1716,7 +1721,21 @@ export function readPlanOutput(payload: unknown): Plan {
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
     past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
       .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
+    run_card: readRunCard(payload.run_card),
   };
+}
+
+/** A plan's run card, checked: none unless every row can be read, since the card says that it leaves nothing of the run out. */
+function readRunCard(payload: unknown): PlanRunCard | null {
+  if (!isObject(payload) || !Array.isArray(payload.changes)) return null;
+  const orNull = (v: unknown) => isText(v) && v ? v : null;
+  const rows = (given: unknown): PlanRunValues[] | null => {
+    const read = (Array.isArray(given) ? given : [null]).map((r: unknown) => isObject(r) && isText(r.what) && Array.isArray(r.values) && r.values.length && r.values.every(isText) ? { what: r.what, values: r.values as string[] } : null);
+    return read.every((r) => r !== null) ? read : null;
+  };
+  const changes = payload.changes.map((c: unknown) => isObject(c) && isText(c.what) && (isText(c.now) || isText(c.was)) ? { what: c.what, now: orNull(c.now), was: orNull(c.was) } : null);
+  const worked_at = rows(payload.worked_at), rest = rows(payload.rest);
+  return worked_at && rest && changes.every((c) => c !== null) ? { changes, stops: orNull(payload.stops), worked_at, rest } : null;
 }
 
 /** An approval's answer, checked: the plan and the project are needed; the job and the check are read when the server sent them. */

@@ -20,6 +20,7 @@ the engine's form by a fixed table, never by the model.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -472,8 +473,15 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
 
 def make_wing_plan(assistant: Any, sentence: str, wing: dict[str, Any], calls: list) -> Planned:
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
-                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions)
+    return with_wing_card(plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
+                                    check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions), wing)
+
+
+def with_wing_card(made: Planned, wing: dict[str, Any]) -> Planned:
+    """A proposed wing plan with what its card says of the run (ADR-0251), read from the wing before and after its steps; nothing of the plan
+    changes."""
+    from . import wing_run_card  # it reads this module's words
+    return made if made.state != "proposed" else dataclasses.replace(made, run_card=wing_run_card.of(wing, made.steps))
 
 
 def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:

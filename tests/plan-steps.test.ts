@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, runCard, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -103,4 +103,19 @@ test("a plan says which past jobs it was read beside, by name and day closed, an
   const read = readPlanOutput({ ...proposed, past_jobs: [vent, { name: "no job" }, "x", { job: "4c", name: 7, closed: null }] });
   assert.deepEqual(read.past_jobs, [vent, { job: "4c", name: null, closed: null }]);
   assert.deepEqual(readPlanOutput(proposed).past_jobs, []);
+});
+
+test("a wing's card says what the plan changes with the value before it, what the run is worked at, and counts the rest (ADR-0251)", () => {
+  const kept = planner("wing-plan-run-card"), said = runCard(readPlanOutput(kept))!, card = kept.run_card;
+  assert.deepEqual(said.changes, card.changes);
+  assert.equal(said.none, null);
+  assert.deepEqual(said.workedAt.map((r) => r.what), ["Flight loads", "Strength check", "Ply material"]);
+  const n = card.rest.flatMap((r: { values: string[] }) => r.values).length;
+  assert.equal(said.rest?.summary, `Everything else this run uses (${n} values)`);
+  for (const r of [...card.worked_at, ...card.rest]) assert.ok([...said.workedAt, ...said.rest!.rows].some((row) => row.what === r.what && row.value === r.values.join(", ")));
+  // a row that cannot be read takes the whole card away, and never a line of it
+  assert.equal(readPlanOutput({ ...kept, run_card: { ...card, rest: [...card.rest, { what: "Air" }] } }).run_card, null);
+  assert.equal(readPlanOutput({ ...kept, run_card: { ...card, changes: [{ what: "Skins" }] } }).run_card, null);
+  assert.equal(runCard(readPlanOutput({ ...kept, run_card: { ...card, changes: [] } }))?.none, "Nothing. The wing stays as it is.");
+  assert.equal(runCard(readPlanOutput(planner("plan-proposed"))), null);
 });
