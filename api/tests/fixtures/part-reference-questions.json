@@ -15,5 +15,8 @@
   {"question": "does it account for a tool drop or hail impact", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough-fatigue-impact-and-the-environment"},
   {"question": "which way should the 0 degree plies point on the spar web", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
   {"question": "how do I set the fibre direction on a curved skin", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
-  {"question": "how are the support reactions worked out from the element forces", "subject": "part", "section": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions"}
+  {"question": "how are the support reactions worked out from the element forces", "subject": "part", "section": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions"},
+  {"question": "why is the strength less certain at a clamped edge?", "subject": "part-references", "section": "parts:the-strength-at-a-clamped-edge-or-hole"},
+  {"question": "why is the lowest strength ratio at the root not known from this model?", "subject": "part-references", "section": "parts:the-strength-at-a-clamped-edge-or-hole"},
+  {"question": "why does the stress at the root change with the mesh?", "subject": "part-references", "section": "parts:the-strength-at-a-clamped-edge-or-hole"}
 ]

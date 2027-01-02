@@ -60,6 +60,15 @@ test("the answer opens with the first section fit to show and its first paragrap
   assert.equal(partReferenceAnswer(found("does the check include buckling")).heading, "When a static check is not enough");
 });
 
+test("asked why a strength is less certain at a clamp, or not known from this model at a root, the page answers it in plain words (ADR-0182 amendment 21)", () => {
+  for (const asked of ["why is the strength less certain at a clamped edge?", "why is the lowest strength ratio at the root not known from this model?"]) {
+    const shown = partReferenceAnswer(found(asked));
+    assert.equal(shown.from, "From our pages: Thin-walled parts, The strength at a clamped edge or hole", asked);
+    assert.match(shown.lead!, /^A strength ratio read right at a clamped edge or hole is less certain .* The model's clamp is perfectly rigid, and a real support gives a little/);
+    assert.match(shown.details[0], /the stress has no finite value in the model.* not known from this model, and the lowest read away from it is given beside it\.$/);
+  }
+});
+
 test("a section that names a tool of ours is left out and the next one shown; a question the pages do not cover says so and what to ask", () => {
   const sections = found("how are the support reactions worked out from the element forces");
   assert.match(sections[0].title, /CalculiX/); // the finite element page's own section, found first
