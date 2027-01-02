@@ -391,3 +391,5 @@ A question back that asks the unit of a number the message writes with its unit 
 **Not known.** Whether it holds on messages nobody here has seen: these changes were made from the last ten. A new sealed ten, with the mark written before the run, is to show it. More than two needless warnings on ten right plans is a fault of its own, since a warning that is always there is not read.
 
 **Wrong if** the sealed set is not met. Then typed changes to the damage and the plies of a worked part stay off the site.
+
+**As checked, 2027-01-02.** The sealed set was asked once, and **it was not met**: nine of ten right, which is the count, and one wrong setup, where the mark allows none. One needless warning stood on a right plan. In the wrong setup the message gave two counts that cannot both hold for the wall; the model took one, and the code named the other only as "not used in this run". So, as said above, typed changes to the damage and the plies of a worked part stay off the site, and this work stops here unless the founder opens it again.
