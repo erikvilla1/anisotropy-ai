@@ -6,7 +6,7 @@
  * as the wing's and the repair's chats show theirs. Nothing here computes or answers a number. Pure, so `tests/part-chat.test.ts` and the
  * question banks (`tests/assistant-questions/harness.ts`) hold the page's own choice.
  */
-import { clauses } from "./ask-words";
+import { clauses, isQuestion } from "./ask-words";
 import { shownSections, withSection } from "./plan-kinds";
 import { sectionProse } from "./studio-copy";
 import { MAX_MESSAGE, type ReferenceSection } from "./studio-api";
@@ -47,13 +47,16 @@ const CARRIES_ASKED = /\bhow (?:much|many|large an?|big an?|high an?)\b[^?.]*\b(
 const statesDamage = (text: string): boolean => (DAMAGED.test(text) && SIZED.test(text)) || CARRIES_ASKED.test(text);
 
 /** How the part's chat answers a message: from our pages, or planned by the API. `asking` is true when the plan before asked a question
- * back, which this message answers: it is planned again with the sentence it answers, whatever it says. */
-export function readPartAsk(message: string, asking = false): PartAsk {
+ * back, which this message answers: it is planned again with the sentence it answers, whatever it says. `damaged` is true while the page holds a
+ * damage it worked: a statement about damage is then about that one and is planned ("the impact is nearer the free edge than I said"),
+ * and a question of rules or theory is still answered from our pages (ADR-0237 amendment 9). */
+export function readPartAsk(message: string, asking = false, damaged = false): PartAsk {
   const text = message.toLowerCase().replace(/[’‘]/g, "'").trim();
   if (asking || !text) return { route: "plan" };
   if (clauses(text, DOING).some((part) => ASKS_DONE.test(part))) return { route: "plan" }; // a change, a run or an answer asked for
   if (BUCKLING_ASKED.test(text) && !EXPLAINS.test(text) && !/\binclud|\bmodell?(?:ed|ing)\b|\bleaves? out\b|\baccount/.test(text)) return { route: "plan" };
   if (statesDamage(text) && !/^(?:why|does|do|is|are|explain|define|describe)\b|\bdoes the (?:check|model|solve|answer)\b|\bmodell?(?:ed|ing)\b|\binclud|\baccount|\bwhat does\b[^?.]*\bmean\b/.test(text)) return { route: "plan" };
+  if (damaged && DAMAGED.test(text) && !EXPLAINS.test(text) && !isQuestion(text)) return { route: "plan" };
   return EXPLAINS.test(text) || MODELS.test(text) ? { route: "part-reference" } : { route: "plan" };
 }
 

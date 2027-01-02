@@ -24,7 +24,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
 from .numbers_read import fastener_sizes
-from .planner import decimal_points
+from .planner import decimal_points, mils_in_inches
 from .proposals import _plain, unit_named
 
 # a number as a statement writes it (the same lookbehind as `draft.WRITTEN_NUMBER`: "IM7" and "D3039" write none), and what may name it
@@ -153,7 +153,8 @@ def step_values(steps: Iterable[dict[str, Any]]) -> list[Decimal]:
 def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decimal] = (), values: Iterable[Decimal] = ()) -> list[str]:
     """The numbers the statement writes that no span holds, that are no size of the part and that no step states (`values`), as written
     with their unit, in order, once each."""
-    statement = decimal_points(statement)  # as every planner read it (ADR-0139 amendment 6)
+    statement = mils_in_inches(decimal_points(statement))  # as every planner read it (ADR-0139 amendment 6), a mil in inches on both sides
+    spans = [mils_in_inches(span) for span in spans]
     said = _as_read(statement)
     held = _held(said, spans)
     # the markers are read where the statement keeps its lines, then found again in its plain form by their order

@@ -1,5 +1,6 @@
 "use client";
 
+import type { PlanPlace } from "@/lib/part-clicks";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
 import { Line } from "@react-three/drei";
@@ -142,12 +143,14 @@ export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, numbe
  * fails first is marked, its words beside the mark (amendment 7). Point at a wall to name it; click it to keep it named. Drag to turn,
  * scroll to zoom. With a solve's result field (ADR-0223), the solved mesh is drawn in the walls' place, each element coloured in twelve
  * bands by what the Display menu shows, with its legend, its edges and a probe of the element pointed at; clicking it names its wall. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, place = null, patch = false, at = null, spot = null, peak = null, field = null, result = null, solvedSetup = null, shows, wallName = (id) => id, onPoint, onPick }: {
+export function PartModel3D({ drawing, colours, touched, pointed, picked, clicked = [], planned = [], ring = null, place = null, patch = false, at = null, spot = null, peak = null, field = null, result = null, solvedSetup = null, shows, wallName = (id) => id, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
   /** what the pointer is on and what was clicked: a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13) */
   pointed: PartPick | null; picked: PartPick | null;
+  /** the places clicked for the message, and where a plan waiting for approval goes: lit until it is sent, and until it is approved */
+  clicked?: readonly PartPick[]; planned?: readonly PlanPlace[];
   ring?: PartRing | null;
   /** damage on a wall (ADR-0237): where a plan says it is, before anything is solved, or as it was solved, with its patch's circles; and
    * whether the patch itself is drawn, lifted off the wall */
@@ -168,7 +171,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   /** a wall's name as the page writes it, for the probe */
   wallName?: (id: string) => string;
   onPoint: (pick: PartPick | null, pointer: Pointer | null) => void;
-  onPick: (pick: PartPick | null, pointer: Pointer | null) => void;
+  /** `at` is the point of the part under the pointer, and `add` a click with Shift held (ADR-0255) */
+  onPick: (pick: PartPick | null, pointer: Pointer | null, at?: number[], add?: boolean) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -214,14 +218,17 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   const pick = (event: ThreeEvent<MouseEvent>, picked: PartPick) => {
     if (event.delta > 4) return; // a drag that turned the view, not a click
     event.stopPropagation();
-    onPick(picked, { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
+    onPick(picked, { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY }, [event.point.x, event.point.y, event.point.z], event.nativeEvent.shiftKey);
   };
   const point = (event: Pointed | null, picked: PartPick) => onPoint(event ? picked : null, event ? { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY } : null);
-  const shownPicks = [pointed, picked].filter((p): p is PartPick => p !== null && !isWall(p));
-  const lit = (wall: string) => [pointed, picked].some((p) => p !== null && isWall(p) && p.wall === wall);
+  // each once: a place pointed at, clicked and in the message is one line on the model
+  const lines = [...new Map([pointed, picked, ...clicked].filter((p): p is PartPick => p !== null).map((p) => [pickKey(p), p])).values()];
+  const shownPicks = lines.filter((p) => !isWall(p));
+  const plannedWalls = new Set(planned.filter((p) => isWall(p.pick) && !p.at).map((p) => p.pick.wall));
+  const lit = (wall: string) => lines.some((p) => isWall(p) && p.wall === wall);
   return (
     <div ref={frame} className="mc studio-canvas part-model" data-testid="part-model" data-ground={ground} data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
-      data-picked={pickKey(picked)} data-pointed={pickKey(pointed)} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
+      data-picked={pickKey(picked)} data-pointed={pickKey(pointed)} data-clicked={clicked.map(pickKey).join("; ")} data-planned={planned.map((p) => pickKey(p.pick)).join("; ")} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
       data-holes={drawnHoles(drawing).length} data-corners={drawnCorners(drawing).length}
       data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
       data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot && strengthMarks ? spot.at.join(",") : ""}
@@ -235,13 +242,18 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
             onPick={(wall, event) => (wall ? pick(event, { wall }) : undefined)} />
         ) : drawing.walls.filter((w) => w.triangles.length).map((w) => (
           <Wall key={w.id} id={w.id} positions={w.positions} triangles={w.triangles} rgb={colours.get(w.id) ?? [128, 128, 128]}
-            lit={lit(w.id)} touched={!!touched?.walls.has(w.id)} onPoint={(event, wall) => point(event, event ? near(event, wall) : { wall })}
+            lit={lit(w.id)} touched={!!touched?.walls.has(w.id) || plannedWalls.has(w.id)} onPoint={(event, wall) => point(event, event ? near(event, wall) : { wall })}
             onPick={(event, wall) => pick(event, near(event, wall))} />
         ))}
         {field ? null : drawnHoles(drawing).map((h) => (
           <HoleCap key={`${h.wall}:${h.hole}`} hole={h} color={over.picked} lit={shownPicks.some((p) => p.wall === h.wall && p.hole === h.hole)} onPoint={point} onPick={pick} />
         ))}
         {field ? null : shownPicks.map((p) => <Picked key={pickKey(p)} drawing={drawing} pick={p} size={size} color={over.picked} />)}
+        {planned.map((p) => (p.at ? (
+          <mesh key={`planned:${p.at.join(",")}`} position={p.at as [number, number, number]} raycast={() => null} renderOrder={11}>
+            <sphereGeometry args={[0.008 * size, 16, 12]} /><meshBasicMaterial color={TOUCHED} depthTest={false} transparent />
+          </mesh>
+        ) : isWall(p.pick) ? null : <Picked key={`planned:${p.does}:${pickKey(p.pick)}`} drawing={drawing} pick={p.pick} size={size} color={TOUCHED} />))}
         {drawing.edges.map((e) => (touched?.edges.has(`${e.wall}:${e.edge}`)
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
           : field && lit(e.wall) ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={over.picked} lineWidth={2} raycast={() => null} /> : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}

@@ -92,7 +92,7 @@ def test_every_step_a_planner_may_keep_is_one_a_plans_answer_reads():
     from anisotropy_api.schemas import PlanStep
     read = set(typing.get_args(PlanStep.model_fields["tool"].annotation))
     for door in tool_list.PLANNER_DOORS:
-        missing = sorted({t.name for t in tool_list.offered(door)} - read)
+        missing = sorted({t.name for t in tool_list.offered(door)} - read - {"change_damaged"})  # kept as the steps it makes (`damage_form`), never by its own name
         assert not missing, f"{door} offers {missing}, which a plan's answer cannot name (schemas.PlanStep.tool)"
 
 

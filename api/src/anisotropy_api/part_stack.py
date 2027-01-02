@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import part_planner as pp
+from . import whole_message
 from .proposals import _plain, _written
 from .proposals import COUNT_WORDS as _WORDS
 
@@ -51,6 +52,8 @@ _OTHER_THICKNESS = re.compile(r"\b(?:adhesive|bond\w*|glue\w*|patch\w*|step\w*|f
 def keeps_thickness(sentence: str) -> bool:
     """Whether the sentence, or a short answer to the question that asks it ("keep it", "same"), says the plies keep the thickness they have."""
     if _KEEP_ANSWER.fullmatch(_plain(pp.planner._CHANGE.get() or "").strip(" .!")):
+        return True
+    if "ply thickness" in whole_message.keeps(_plain(sentence)):  # the wall's own thickness kept is asked about where the plan changes it (`whole_message.broken`)
         return True
     return any(not _OTHER_THICKNESS.search(m.group("a") or m.group("b") or "") for m in _KEEP.finditer(_plain(sentence)))
 
@@ -346,7 +349,7 @@ def stack_words(plies: list[dict[str, Any]]) -> str:
     return f"[{'/'.join(angles)}]"
 
 
-def _region_of(setup: dict[str, Any], wall: str) -> list[dict[str, Any]]:
+def region_of(setup: dict[str, Any], wall: str) -> list[dict[str, Any]]:
     return next((r["plies"] for r in setup.get("regions") or [] if wall in (r.get("walls") or [])), [])
 
 
@@ -364,7 +367,7 @@ def line(typed: pp.Typed, before: dict[str, Any], after: dict[str, Any], sentenc
     where = pp._walls_words(change["walls"], sentence, offer)
     seen, stacks = [], []
     for wall in change["walls"]:
-        old, new = _region_of(before, wall), _region_of(after, wall)
+        old, new = region_of(before, wall), region_of(after, wall)
         if (old, new) not in seen:
             seen.append((old, new))
             stacks.append((wall, old, new))
@@ -401,7 +404,7 @@ def damage_words(change: dict[str, Any], before: dict[str, Any], held: dict[str,
             or (read is not None and (read.depth != depth or read.wall != damage["wall"]))):
         return ""
     deep, added, side = int(depth["plies"]), len(change["angles"]), depth.get("from") or "side_a"
-    under = {"each_face": 0, side: 0, "middle": len(_region_of(before, damage["wall"])) // 2}.get(change["place"])  # old plies between the side and the added ones
+    under = {"each_face": 0, side: 0, "middle": len(region_of(before, damage["wall"])) // 2}.get(change["place"])  # old plies between the side and the added ones
     taken = 0 if under is None else max(0, min(added, deep - under))
     if not taken:
         return ""
@@ -419,7 +422,7 @@ def sizes_set(change: dict[str, Any], after: dict[str, Any], final: dict[str, An
     """The ply thicknesses a step sets, and how many plies its walls then have: what the stated thicknesses are held to. Where a later
     step of the plan changes the material of the plies added, they are of the thickness that step leaves them."""
     swapped = any(one["action"] == "change_material" and change["walls"][0] in one["walls"] for one in later)
-    plies = _region_of(final if swapped else after, change["walls"][0])
+    plies = region_of(final if swapped else after, change["walls"][0])
     if change["action"] == "add_plies" and not swapped:
         return [float(_added_ply(change, plies)["thickness_mm"])], len(change["angles"])
     return list(dict.fromkeys(float(p["thickness_mm"]) for p in plies)), len(plies)

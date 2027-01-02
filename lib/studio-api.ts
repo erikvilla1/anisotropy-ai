@@ -2572,9 +2572,11 @@ export async function withdrawCase(apiBase: string, id: string, why: string, sig
 const PART_PLANS = "/v1/part-plans";
 const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
 
-/** The engineer's sentence planned on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
-export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, damaged: PartDamageAsk | null = null, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup, ...(damaged ? { damaged } : {}) }), signal },
+/** The engineer's sentence planned on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it, and the
+ * places clicked for it (ADR-0255). */
+export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, damaged: PartDamageAsk | null = null, signal?: AbortSignal,
+  clicks: { picks: readonly unknown[]; since: number } | null = null): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup, ...(damaged ? { damaged } : {}), ...(clicks ?? {}) }), signal },
     "the plan"));
 }
 

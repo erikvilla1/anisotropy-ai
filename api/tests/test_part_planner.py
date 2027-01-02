@@ -154,7 +154,7 @@ def test_a_name_too_short_or_shaped_like_an_id_names_nothing():
 def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_setup_by_ids_and_numbers():
     view = pp.part_view(WING_ASK, offer("product-wing"))
     assert view["sentence"] == WING_ASK and view["services"] == part_services.catalog()
-    assert [tool["name"] for tool in view["tools"]] == [t for t in pp.TOOLS if t != "coupon"] and "check" not in pp.TOOLS, "the check is the server's"
+    assert [tool["name"] for tool in view["tools"]] == [t for t in pp.TOOLS if t not in ("coupon", "change_damaged")] and "check" not in pp.TOOLS, "the check is the server's"
     assert view["part"]["is"] == "wing" and view["part"]["root"] == "the sentence puts it at the end at y = 0 mm, an end of the span (end-y-low)"
     assert view["walls"][0] == {"id": "W1", "role": "skin", "shape": "curved one way", "drawn": "at its mid-surface", "thickness_mm": None,
                                 "size_mm": [2000.0, 422.7], "centre_mm": [212.1, 1000.0, 21.9], "runs_along": "+y", "side_a": "the outer side"}
@@ -180,16 +180,19 @@ def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_
     assert loads == [{"id": "L2", "is": "edge moment", "edges": 1, "moment_N_mm": [0, 5000, 0], "walls": ["W1"]}], "never an edge force"
 
 
+FORM = ("changes", "plies", "plies_words")
+
+
 def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service():
     wing = offer("product-wing")
     schema = pp.part_schema(wing)
     assert "service" in schema["required"]
     assert schema["properties"]["service"]["anyOf"][0]["enum"] == list(part_services.SERVICE_IDS)
     args = schema["properties"]["steps"]["items"]["properties"]["args"]
-    assert args["required"] == list(pp.ARGS)
+    assert args["required"] == [arg for arg in pp.ARGS if arg not in FORM], "the damaged part's form only beside one"
     assert args["properties"]["walls"]["anyOf"][0]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
     assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
-    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == [t for t in pp.TOOLS if t != "coupon"], "a wing is no panel"
+    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == [t for t in pp.TOOLS if t not in ("coupon", "change_damaged")], "a wing is no panel, and no damaged part is shown"
     assert args["properties"]["quantities"] == {"type": "array", "items": {
         "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.QUANTITIES)}, "text": {"type": "string"}},
         "required": ["what", "text"], "additionalProperties": False}}, "a repair's and a material's values: one plain array, every key required"
@@ -241,7 +244,7 @@ def test_the_answers_schema_stays_within_what_the_api_compiles_so_no_request_is_
     assert_within_limits(schema)
     args = schema["properties"]["steps"]["items"]["properties"]["args"]["properties"]
     assert pp.MOST_UNIONS == MOST_UNIONS
-    assert [arg for arg in pp.EMPTY_ARGS if "anyOf" in args[arg]] == [], "never null, so no union"
+    assert [arg for arg in pp.EMPTY_ARGS if arg not in FORM and "anyOf" in args[arg]] == [], "never null, so no union"
     assert len(unions(schema)) <= 14, "two to spare, so that a later service has room for one more choice"
 
 

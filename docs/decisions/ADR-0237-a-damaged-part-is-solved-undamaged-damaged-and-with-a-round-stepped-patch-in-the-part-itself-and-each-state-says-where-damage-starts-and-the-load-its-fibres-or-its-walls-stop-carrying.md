@@ -5,7 +5,7 @@
 - Decided by: Founder, 2026-12-25 ("Go", on the brief that asks for damage on a part in words, the load it can still carry, a step patch whose steps, step length, plies and size are suggested and can be changed, and one answer with the three loads side by side). The rules, their constants and what is left out are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0175](ADR-0175-a-repair-on-any-wall-of-a-part-is-cut-from-that-walls-own-layup-along-the-largest-principal-running-load-within-its-reach-clear-of-the-walls-edges-and-joints-and-worked-by-hand-from-one-solve-without-it.md) and [ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md) (a repair on one wall by hand, from one solve without it), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md) (the stepped lap), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (what an elastic limit may be called), [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (our own shell), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) and [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part's planner and page), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (stages)
 - Area: engine, fea, api, assistant, website
-- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the patch is a STEP file and each state an Abaqus and an Ansys file, amendment 5; a panel drawn in words starts here, and a request goes past an open question, amendment 6; the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate, amendment 7; changed plies are worked again with the approval that changed them, amendment 8)
+- Index: A damaged part is solved undamaged, damaged and with a round stepped patch in the part itself on our own shell; each state says where damage starts and the load its first fibres break at or its walls buckle at, and every size of the patch nobody stated is suggested with its reason (proposed; an answer worked before a change is not shown as the part's, and damage left out of a run is said, amendment 1; its changes are listed with the loads of both runs, amendment 3; the patch is a STEP file and each state an Abaqus and an Ansys file, amendment 5; a panel drawn in words starts here, and a request goes past an open question, amendment 6; the mesh at a step's end follows the plies that end there, and a load read there is said to be an estimate, amendment 7; changed plies are worked again with the approval that changed them, amendment 8; a change to the damage worked, or to its plies, is taken in one sentence, and which hole is asked where two could be meant, amendment 9; such a change is stated by the model in numbers with their working, and held to the message by code, amendment 10)
 
 ## Context
 
@@ -260,3 +260,103 @@ Without a patch, damage through the wall was right; damage part of the way throu
 **Not in it.** The coordinates of a plan in inches. The layup's thickness and the criterion in the tree after a reload: they come from the setup's check, which is not asked again when a part is opened. The server's own words, which other pages share.
 
 **Evidence.** `api/tests/test_part_stack.py`, `tests/damage-again.test.ts`, `tests/part-inches.test.ts`, `tests/part-damage.test.ts`, and scenarios of `tests/browser/part.spec.ts` and `tests/browser/part-start.spec.ts`.
+
+## Amendment 9, 2026-12-31 (a change to the damage worked, or to its plies, is taken in one sentence; not yet confirmed by the founder)
+
+**Found.** The demo was walked once on the live site with the real model. Two of its four changes were not taken. "The hole is 4 in across now, not 3.5 in." was answered as something the agents here do not do, though the Repair agent does it. "Add two more 45 degree plies, one on each face. Work the damaged panel and its patch again." stopped with nothing changed. No wrong number was shown. Three causes, each seen in the code:
+
+- The model that lists a request's stages was shown nothing of what the page holds, so it could not know that the hole was the damage.
+- A stage whose plan was refused went back to the same agents. The Repair agent alone has no tool that adds plies, so its second try failed as its first.
+- The second message was joined to the question the first left open, because "Work the damaged panel" names the damage the question was about.
+
+**Decision.**
+
+- The model that lists the stages is told that the part held has a damage that was worked, and whether that run had a patch, with one rule: its size, depth and place are the Repair agent's, and other changes in the sentence go in one stage with it (`holds_damage`, `DAMAGED_RULE`, `orchestrator.py`). No size, no place, no wall and no name of the file is shown. The rule is shown only on such a part, so what any other sentence is listed as cannot change.
+- Where a plan is refused with words that no tool of its stage's agents covers (`not_offered`), the agents are picked again, once, by the same model shown those words (`agents_again`). The agents the stage had stay, the ones added join them, and the stage is planned on its last try as before. A new list that is not one working stage, or adds no agent, changes nothing. The request's limits on calls and cost hold, and are read again after the pick.
+- What a message only asks to work again is not a thing it names (`ownRequest`, `lib/own-request.ts`). A message about plies that ends with "Work the damaged panel again" goes alone, and the question stays open. An answer still answers it.
+- "The hole" given a new size or place, on a part that has a worked damage and drawn holes, is asked about with no model: which hole, each by its size (`which_hole`, `part_damage_plan.py`). It is not asked where the words tell them apart, as when they say damage, a hole's number, or the size the damage has now; nor twice of one message.
+- The damage held, called "the hole", keeps the depth it has unless the sentence gives another. A new hole ("there is a 30 mm hole now") goes right through, as before.
+
+A writer who built none of this wrote ten unseen messages, and tried them with no model before any was asked of one. Five could not come out right. What they showed, in general:
+
+- A damage moved from where it is ("20 mm towards the loaded end", "further from the clamped end", "10 mm in -x") is read from the place it has (`_by_shift`). Before, a step that left the words out worked the damage again at its old place with no word of it. A sentence that says the damage moved and gives no place that can be read is now asked where it is.
+- While the page holds a worked damage, a statement about an impact or a delamination is planned. A question of theory is still answered from the reference pages (`readPartAsk`, `lib/part-chat.ts`).
+- A new layup "in the same material" takes the walls' own material and ply thickness, where every ply has the same (`material_held`). Where there are two, or the sentence names one, nothing is chosen.
+- A length in mil is read as thousandths of an inch in a part's sentence (`mils_in_inches`).
+
+Then ten unseen messages were asked of the real model, once, five of them the writer's own that were left and five by a second writer. The mark was nine right and no wrong setup planned. **It was not met**: six were right, two were refused and two planned a wrong setup. The two demo sentences were right. What they showed, in general:
+
+- A depth told by what is left sound ("all but the last 4 plies", "5 plies are still good", "leaving 1 mm of the laminate") was planned right through. It is now the rest of the wall, worked out from the plies the wall has (`_left_sound`, `_plies_deep`); a ply only partly sound counts as damaged, and the side of the sound plies is the side the damage is not on. Words that keep the damage from going right through and give no amount ask how deep it is (`NOT_ALL`).
+- A new width whose words name neither the damage nor the patch ("make it 40 mm across") was taken as the damage's. It is asked, with how wide each is now, unless the words write what it was (`_whose`).
+- A width told from the middle of the damage to its edge, or as a radius, is doubled (`_halves`). It was refused, or read as the whole width where the word hole stood beside it. The same for a patch. "Its middle" is not read as the middle of the wall.
+- A layup told in words ("two plies at 45, four at 0 and two at 45") is read where every word is known and they have one meaning (`worded_layup.py`), and the plan writes it as a code. Where they have two, or the copy leaves out part of the list, the layup is asked. "Two plies at 45, four at 0 and two at 45" could also be read before as two plies at 45, which it no longer is.
+- A partial damage whose side is not said again stays on its own side, and the plan says so.
+- Tried here after it, with no model: a size told by how much it changes was read as the size itself ("10 mm wider" as 10 mm wide), or the damage was worked again unchanged ("twice as wide"). A change of the damage's width or of its depth in plies is worked out from the damage held, and any other such words, those of the patch too, ask for the new value (`_changes`).
+
+These ten are spent: they show nothing more of messages not seen before, and a new set is needed for that.
+
+Ten more unseen messages, by a writer who built none of this, were asked of the real model once. The mark was the same, and **it was not met** again: four were right, three asked a question that was not needed and three planned a wrong setup. In each wrong setup something the message said was left out with no word of it. So a plan is now held to its whole message in code, on every try, whatever the wording (`whole_message.py`):
+
+- Every number. A length, or a count or a bare number among the damage's own words, that no step uses is asked about; any other, such as a load a question names, is named on the run's card as not used (`unused`). A size copied with no unit asks for the unit, and words for a depth that are not read ask for the depth; before, the old value was worked again.
+- What the words keep. "Same ply thickness", "leave the layup alone" and "keep the patch as it is" are read (`keeps`). A new material's plies keep the thickness they have where the words say so, and anything else kept that the plan changes is asked about (`broken`).
+- What a distance is measured from. Only an end or an edge of the part is measured from, and only the one the words name: a rivet row, a stiffener or a hole is asked about, whatever edge the step names, and so is "the clamped end" for an edge no support holds (`measured_from`, `_not_an_edge`). "The middle" of an edge or of half the wall is not the wall's middle.
+
+Three questions that were not needed are gone:
+
+- A size told against the one it has ("half again as wide", "20 % smaller", "5 mm wider on each side", "two more steps") is worked out from the damage or the patch held, the old size shown beside the new (`size_changes.py`). Growth on each side is counted twice.
+- A depth told by which plies are cut ("plies 1 to 5", "down through the 7th ply") is read against the wall's own plies, counted from side A as the page lists them (`named_plies.py`). "Down to ply 7" asks whether ply 7 is cut.
+- Some plies turned ("make the 90 degree plies 45", "swap the 0s and the 90s") is a layup step the server works out from the layup the wall has (`turned_plies`). Where the words fit plies at + and at - alike, which ones is asked.
+
+A third check of ten more unseen messages, held to these rules, was not met either: two right, seven refused or asked needlessly and one wrong setup. Amendment 10 follows from it.
+
+**Rejected.** Showing the damage's size and place to the model that lists the stages: it needs neither to choose, and they are the engineer's. Planning every stage of a damaged part with all the agents: each plan would carry every agent's words, which ADR-0206 amendment 11 took out. Reading "the hole" in code as the damage: with a drawn hole beside it, a wrong guess solves another problem than the one asked. Picking the agents again more than once: the second try is the stage's last.
+
+**Not in it.** A drawn hole's size on a part that is not one of our designs still cannot be changed. An answer worked before a change stays in the chat, marked as before.
+
+**Evidence.** `api/tests/test_orchestrator.py`, `api/tests/test_part_damage_plan.py`, `api/tests/test_worded_layup.py`, `api/tests/test_whole_message.py`, `tests/own-request.test.ts`, and the questions of `tests/assistant-questions/orchestrator.json` and `part-agent.json` that name this amendment.
+
+## Amendment 10, 2026-12-31 (a change to a damaged part is stated in numbers with their working, and code checks the working; decided by the founder, 2026-12-31: "Go" on the brief)
+
+**Found.** Three checks of ten unseen messages each were not met: six, four and two right. The model understood nearly all of them. It could only copy the message's words, and code then read the English: each new wording ("runs from 85 to 121 mm", "past the hole", "3.04 mm in total", "take two plies out") was one more rule missing, and each rule added for one set did not help the next.
+
+**Options.**
+
+1. **The model states the new value, how it follows and the words it comes from; code works it again and holds it to the message and the part (chosen).** The model does what it is good at, reading; code does what must not be wrong, the arithmetic and the check that nothing was made up or left out.
+2. **More rules for reading English in code.** Rejected: that is what failed three times.
+3. **The model states the new value alone.** Rejected: a wrong sum or a value of its own making would look like any other.
+4. **A second model checks the first.** Rejected for now: it costs a second call each time, and it can share the first one's mistake.
+
+**Decision.** While the page holds a damaged part, a change to its damage, its patch, or the plies or material of its wall is one step, `change_damaged` (`damage_form.py`). It takes the place of the `damage` step, and on a part of one wall of `layup`, `add_plies` and `change_material`, which copy words. The model is shown the part in numbers (`held_part`): the damage and its middle, each ply from side A, the wall's reach, its ends and edges, its drawn holes, the patch. It fills in, for each value that is new:
+
+- what it is, the value it has now and its unit;
+- the working, as plain arithmetic: `24 mm + 2 * 5 mm`, `(85 mm + 121 mm) / 2`, `16 - 5`, `3.04 mm / 16`;
+- the words it comes from, and the end, edge or drawn hole a place is measured from.
+
+Plies are a list of every ply of the wall as it then is, from side A: `3` or `1-8` as they were, `4=45` turned, `new 45` put in. A ply taken out is one the list does not name, so plies can be taken out, which no step could do before.
+
+Code holds the form to the message and the part, and never reads a value out of the words:
+
+- The words are in the message.
+- Each number of a working is one the message writes, with its unit, or one the part has. Halves, doubles and the like are allowed, since words say them with no digit.
+- The arithmetic is done again, with units, and gives the value stated.
+- A value told by how much it changes is worked from the value it had. A place moved nearer to an end does get nearer to it, and one measured from an end starts there.
+- Every number about the plies is answered for by the list: how many went in, came out or turned, at which angle, how many on each face.
+- No number of the message is left over, and what the words keep is kept (`whole_message.py`, amendment 9).
+- What the words say has changed and the form leaves out is refused.
+- Words that plainly say another thing than the working send the form back (`damage_doubts.py`): a radius or a growth on every side taken once, the plies left sound taken as the ones cut, a move the wrong way, the other face, plies changed away from where the words put them. The words are looked at only to doubt the form.
+
+One that fails is told to the model once. If it fails again, the engineer is asked about that one point. A number with no unit, a width that may be the damage's or the patch's, plies whose place is not said and a place measured from something the part does not have are asked at once. The card gives the new value, the one before and the working: "34 mm (24 mm before; 24 mm + 10 mm) across".
+
+A question back may name the part's own holes, by size and place, and its plies by number, so it asks for the missing point alone ("the 10 mm hole at x = 50 mm or the 16 mm hole at x = 150 mm?"). Plies of the wall that change places are listed in their new order, and the words must say so.
+
+**Tried.** 148 messages with an answer each are kept as tests (`tests/fixtures/part-page/damage-changes.json`), held to values worked by hand: the 35 of the unseen checks already scored, and 113 more. They show the code on answers as a model gives them, not what a model answers.
+
+The run, its request, its answer and every other step are as before. A part's first damage, stated with none held, is still read by the `damage` step. The rules of amendment 9 that read a change of a held damage out of the words are taken out (`_changes`, `_by_shift` and their patterns); some of their words are still looked for, only to doubt a form that leaves a change out.
+
+**Evidence.** `api/tests/test_damage_form.py`: each way a value can follow from another, the kinds of message the three checks missed, and wrong forms, which are refused or asked. The questions of `tests/assistant-questions/part-agent.json` that name this amendment. No solver file is changed.
+
+**Not known.** Whether the real model fills the form in rightly on messages nobody here has seen. A small try and a sealed set of ten new messages, with the mark written before the run, are to show it. A form can be sound arithmetic on a wrong reading, such as a distance taken from a hole's middle that the engineer meant from its rim: the card shows the working for that reason.
+
+**Wrong if** the sealed set is not met. Then this form stops here too, and the demonstration is given without such messages.
+
+**Not in it.** A new kind of damage, a patch on both sides, the repair and scarf pages, and any solver.
