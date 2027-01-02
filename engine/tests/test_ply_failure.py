@@ -123,7 +123,7 @@ def test_the_plies_a_step_holds_follow_from_its_thickness_and_where_they_end():
 
 def test_a_layup_is_read_as_it_is_written():
     assert layup_angles("[0/±45/90]s") == [0, 45, -45, 90, 90, -45, 45, 0]
-    assert layup_angles("0, 45, −45, 90") == [0, 45, -45, 90] and layup_angles("0") == [0] and layup_angles("the usual one") is None
+    assert layup_angles("0, 45, −45, 90") == [0, 45, -45, 90] and layup_angles("0") == [0] and layup_angles("[+45/-45/0]s") == [45, -45, 0, 0, -45, 45] and layup_angles("the usual one") is None
 
 
 @pytest.mark.parametrize("changed, words", [

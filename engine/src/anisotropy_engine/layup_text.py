@@ -4,10 +4,10 @@ tables and the API's setups (ADR-0144 amendment 5; here since ADR-0184 amendment
 
 import re
 
-# Plies between brackets, bottom ply first, split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓
-# a pair, a repeat after the bracket and s for symmetric.
+# Plies between brackets, bottom ply first, split by slashes, commas or spaces, each an angle with its sign, + or -, and an optional count (45_2,
+# 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric.
 LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
-_LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
+_LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
 MOST_LAYUP_PLIES = 500  # a layup read before its mirror
 
 

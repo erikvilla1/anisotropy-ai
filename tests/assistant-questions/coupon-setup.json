@@ -6,6 +6,7 @@
   "questions": [
     {"ask": "IM7/8552", "kind": "change", "style": "terse", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"library": "im7-8552"}}, "live": {"proposals": {"library": "im7-8552"}}},
     {"ask": "make it [0/90]2s", "kind": "change", "style": "plain", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"ply_1": "0", "ply_2": "90", "symmetric": "yes"}}},
+    {"ask": "change the layup to [+45/-45/0/90]s", "kind": "change", "style": "plain", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"ply_1": "45", "ply_2": "-45", "symmetric": "yes"}}},
     {"ask": "use AS4/8552 with [45/-45]2s", "kind": "change", "style": "plain", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"library": "as4-8552", "ply_1": "45", "ply_2": "-45"}}},
     {"ask": "250 x 25 mm, 56 mm tabs", "kind": "change", "style": "units", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"length": "250", "width": "25", "tab_length": "56"}}, "live": {"proposals": {"length": "250", "width": "25", "tab_length": "56"}}},
     {"ask": "ply thickness 0.125", "kind": "change", "style": "terse", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"ply_thickness": "0.125"}}},
