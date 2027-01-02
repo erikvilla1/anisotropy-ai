@@ -57,6 +57,7 @@ def _stroke(value: Any, control: str, form: dict[str, str]) -> str:
 def _stack(values: dict[str, Any]) -> Iterator[Said]:
     angles = [values[key] for key in setup_tools._ply_keys() if key in values]
     if not angles:
+        yield Said(("plies",), _LAMINATE, "no plies set yet", True)
         return
     mirrored = str(values.get("symmetric", "")).lower() in ("yes", "true")
     n = len(angles) * (2 if mirrored else 1)
@@ -85,6 +86,8 @@ def _material(values: dict[str, Any], form: dict[str, str]) -> Iterator[Said]:
         yield Said(("library",), _PLY, str(values.get("own_name", "your own ply")), True)
         if not all(f"own_{key}" in values for key in STRENGTHS):
             yield Said(("library", "strengths"), _PLY, "no whole set of strengths set", True)
+        return
+    yield Said(("library",), _PLY, "none set yet", True)
 
 
 def _plate(content: dict[str, Any], values: dict[str, Any], form: dict[str, str]) -> Iterator[Said]:
@@ -128,12 +131,20 @@ def said_of(content: dict[str, Any], every: bool) -> list[Said]:
     out += _material(values, form)
     sent = {key: str(value) for key, value in values.items() if key not in ("supports", "loads", "regions")}
     judged = coupon_chosen.criteria_of(sent, plate or every)
+    ply = any(key in values for key in ("library", "own_name", "own_E1"))
     asked = str(values.get("criteria", "all"))
     short = f", though {asked} is asked for: the ply has no whole set of strengths" if asked not in ("all", "none") else ""
-    out.append(Said(("criteria",), _JUDGED, f"judged by {' and '.join(judged)}" if judged else f"not judged against any strength{short}", True))
+    out.append(Said(("criteria",), _JUDGED, f"judged by {' and '.join(judged)}" if judged else f"not judged against any strength{short}" if ply else "no ply to judge yet", True))
     for row in run_rows.not_used(form, values):
+        if run_rows.same(row.held, _default(row.key, form)):  # the blank form's own value, which nobody set
+            continue
         out.append(Said(("held", row.key), f"{_row_of(row.key)}, not used by this run", f"{_word(row.key)} {_amount(row.key, row.held, form)}", row.key in ("test", "criteria", "value", "control")))
     return sorted(out, key=lambda said: next((i for i, what in enumerate(ORDER) if said.what.startswith(what)), len(ORDER)))
+
+
+def _default(key: str, form: dict[str, str]) -> Any:
+    f = setup_tools._field(key) or {}
+    return (f.get("defaults") or {}).get(setup_tools.units_of(form), f.get("default"))
 
 
 def _row_of(key: str) -> str:

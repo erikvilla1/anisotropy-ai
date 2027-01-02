@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { keepUnits } from "@/lib/number-format";
 import { CHECK_THESE, type RunCardShown } from "@/lib/plan-steps";
 
-const Values = ({ rows }: { rows: { what: string; value: string }[] }) => (
+export const Values = ({ rows }: { rows: { what: string; value: string }[] }) => (
   <dl className="run-values">{rows.map((r) => <div key={r.what}><dt>{r.what}</dt><dd>{keepUnits(r.value)}</dd></div>)}</dl>
 );
 

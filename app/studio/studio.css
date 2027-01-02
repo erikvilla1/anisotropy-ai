@@ -321,6 +321,7 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .plan-card[data-state="approved"] .plan-aside, .plan-card[data-state="edited"] .plan-aside { color: var(--muted); }
 /* the message whole, what the plan changes, and what the run is worked at (ADR-0251) */
 .run-card { display: grid; gap: 10px; min-width: 0; padding-top: 10px; border-top: 1px solid #2a2d33; }
+.chat-lines + .run-card { margin-top: 10px; }
 .run-card section { display: grid; gap: 4px; min-width: 0; }
 .run-card h5 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
 .run-card p, .run-card dl, .run-card dd, .run-card .chat-details { margin: 0 !important; }

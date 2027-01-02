@@ -199,7 +199,7 @@ def _ranged_unit(path: str, file: dict[str, Any]) -> str:
     return f" {UNIT_SYSTEMS[file['units']][kind][1]}" if kind else ""
 
 
-def _tested_at(file: dict[str, Any]) -> Iterator[Said]:
+def tested_at(file: dict[str, Any]) -> Iterator[Said]:
     """The condition the library's values were tested at, in their records' own words: a run takes no other."""
     for table, what in (("parent", "Laminate ply"), ("patch", "Patch ply"), ("cover", "Cover ply")):
         held = file.get(table)
@@ -306,7 +306,7 @@ def of(repair: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
             before = said_of(*repair_from_dict(held), held, tools)
         except planner_kinds.REFUSALS:  # the plan mends a repair no run took: its values before are not known in words
             before = None
-    return run_card.card_of(before, now, [*_tested_at(after), *_runs(repair, steps, stated, tools)] if tools else [])
+    return run_card.card_of(before, now, [*tested_at(after), *_runs(repair, steps, stated, tools)] if tools else [])
 
 
 def _stated(file: dict[str, Any], at: Path) -> bool:
