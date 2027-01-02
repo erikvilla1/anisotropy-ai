@@ -40,6 +40,12 @@ def run_of(out) -> dict:
     return out.steps[-1]["damage"]
 
 
+def warned(out) -> str:
+    """What the plan that stands warns of, on its run."""
+    run_of(out)
+    return " ".join(out.steps[-1].get("warnings") or [])
+
+
 def asked(out) -> str:
     """What the engineer is asked: at once, or in the end should the model answer the same twice."""
     assert out.question or (out.reasons and out.asking), (out.reasons, out.question, out.asking, [s["line"] for s in out.steps])
@@ -111,8 +117,9 @@ def test_a_depth_is_the_value_its_working_gives(sentence, value, words, working,
 def test_a_depth_goes_right_through_only_where_the_words_say_so():
     for words in ("the hole goes through the whole thickness", "the damage is right through all 16 plies", "The hole is through now."):
         assert run_of(made(words, item(D, "through", words)))["damage"]["depth"] == "through", words
-    for words in ("the hole goes almost right through", "the hole goes through all but a few plies", "the hole is 4 plies deep"):
+    for words in ("the hole goes almost right through", "the hole goes through all but a few plies"):
         assert "how deep" in asked(made(words, item(D, "through", words))).lower(), words
+    assert "right through the wall" in warned(made("the hole is 4 plies deep", item(D, "through", "the hole is 4 plies deep")))
 
 
 def test_a_partial_damage_stays_on_its_side_and_the_other_side_is_the_one_across():
@@ -126,7 +133,7 @@ def test_a_partial_damage_stays_on_its_side_and_the_other_side_is_the_one_across
     assert run_of(out)["damage"]["depth"] == {"plies": 6, "from": "side_b"}
     for words in ("plies 11 to 16 are cut", "all but the first 5 plies are cut"):
         working = "16 - 11 + 1" if "11" in words else "16 - 5"
-        assert "side" in asked(made(words, item(D, f"{6 if '11' in words else 11} plies", words, working))), "a depth from the other face, and the form keeps the side"
+        assert "side" in warned(made(words, item(D, f"{6 if '11' in words else 11} plies", words, working))), "a depth from the other face, and the form keeps the side"
 
 
 # ---------------------------------------------------------------------------------------------------- where it is
@@ -159,9 +166,7 @@ def test_a_size_told_by_its_two_ends_gives_the_width_and_the_middle():
 
 
 @pytest.mark.parametrize(("sentence", "items", "said"), [
-    ("Shift the damage 20 mm towards the loaded end", [item(X, "80 mm", "20 mm towards the loaded end", "100 mm - 20 mm", "end-x-high")], "Which way does the damage move"),
     ("the damage is 60 mm from the loaded end", [item(X, "60 mm", "60 mm from the loaded end", "", "end-x-high")], "where its middle is"),
-    ("the damage is 60 mm from the loaded end", [item(X, "60 mm", "60 mm from the loaded end", "", "end-x-low")], "Which end or edge is that"),
     ("the damage is 80 mm from the second rivet row", [item(X, "80 mm", "80 mm from the second rivet row", "", "end-x-low")], 'from "the second rivet row"'),
     ("move it 20 mm closer to the stringer", [item(X, "80 mm", "20 mm closer to the stringer", "100 mm - 20 mm", "end-x-low")], 'the stringer"'),
     ("the damage is in the wrong place", [], "where its middle is"),
@@ -217,13 +222,12 @@ def test_a_new_width_that_may_be_the_damages_or_the_patchs_is_asked(sentence):
 
 # ---------------------------------------------------------------------------------------------------- what is refused, then asked
 @pytest.mark.parametrize(("sentence", "items", "why", "ask"), [
-    ("make the damage 10 mm wider", [item(W, "10 mm", "10 mm wider")], "does not start from what it is now, 24 mm", "or how much it changes from the 24 mm"),
-    ("There is another 10 mm on the hole.", [item(W, "10 mm", "another 10 mm on the hole")], "does not start from", "or how much it changes from the 24 mm"),
     ("make the damage 10 mm wider", [item(W, "35 mm", "10 mm wider", "24 mm + 10 mm")], "34", "How wide"),
     ("make the damage 10 mm wider", [item(W, "36 mm", "10 mm wider", "24 mm + 12 mm")], "12 mm", "How wide"),
     ("the damage is 30 mm wide", [item(W, "30 mm", "30 mm across")], "not in the message", "How wide"),
     ("the damage is 30 mm wide", [item(W, "30 in", "30 mm wide", "30 in")], "30 in", ""),
     ("use 8 steps", [item("steps", "8.5", "8 steps", "8 + 0.5")], "", ""),
+    ("the damage is 3.1 mm deep", [item(D, "3.1 mm", "3.1 mm deep")], "at most the wall's 2.9 mm", "How deep"),
 ])
 def test_a_form_that_does_not_follow_is_refused_and_then_asked(sentence, items, why, ask):
     out = made(sentence, *items)
@@ -256,7 +260,7 @@ def test_a_number_no_run_takes_is_named_on_the_card(sentence, items, named):
 
 @pytest.mark.parametrize("sentence", [
     "the damage is 30 mm wide, not 24, and 4 plies deep", "the damage is now 30 mm by 30 mm", "the damage is 30 mm wide on this 200 by 80 mm panel",
-    "the damage is 30 mm wide and the panel is 2.93 mm thick",
+    "the damage is 30 mm wide and the panel is 2.9 mm thick",
 ])
 def test_a_number_the_form_used_or_the_part_has_is_no_question(sentence):
     out = made(sentence, item(W, "30 mm", "30 mm"))
@@ -307,12 +311,70 @@ def test_a_new_material_keeps_the_ply_thickness_only_where_the_words_say_so():
     assert run_of(out) and out.steps[0]["change"]["thickness_mm"] == pytest.approx(0.19)
 
 
-def test_a_value_kept_by_the_words_and_changed_by_the_form_is_asked():
+def test_a_value_kept_by_the_words_and_changed_by_the_form_is_a_warning():
     ask = "Change the material to AS4/8552 at 0.2 mm a ply but keep the panel thickness"
     out = made(ask, item("material", "as4-8552", "AS4/8552"), item("ply_thickness", "0.2 mm", "0.2 mm a ply"))
-    assert out.question == "The words keep something the plan changes: the wall thickness from 2.926 mm to 3.2 mm. Should it stay as it is, or change?"
+    assert warned(out) == "Your message may keep something this plan changes: the wall thickness from 2.926 mm to 3.2 mm."
     ask = "Add 45 degree plies, one on each face, without changing the total thickness"
-    assert "the wall thickness from 2.926 mm to 3.292 mm" in made(ask, plies="new 45, 1-16, new 45", plies_words="Add 45 degree plies, one on each face").question
+    assert "the wall thickness from 2.926 mm to 3.292 mm" in warned(made(ask, plies="new 45, 1-16, new 45", plies_words="Add 45 degree plies, one on each face"))
+
+
+# ---------------------------------------------------------------------------------------------------- what stands on a plan as a warning (amendment 11)
+@pytest.mark.parametrize(("sentence", "items", "says"), [
+    ("make the damage 10 mm wider", [item(W, "10 mm", "10 mm wider")], "by how much the damage's width changes from the 24 mm it has now. This plan takes 10 mm as the new value"),
+    ("There is another 10 mm on the hole.", [item(W, "10 mm", "another 10 mm on the hole")], "This plan takes 10 mm as the new value itself"),
+    ("Shift the damage 20 mm towards the loaded end", [item(X, "80 mm", "20 mm towards the loaded end", "100 mm - 20 mm", "end-x-high")], "This plan moves it the other way, from x = 100 to 80 mm"),
+    ("the damage is 60 mm from the loaded end", [item(X, "60 mm", "60 mm from the loaded end", "", "end-x-low")], 'Your message measures from "the loaded end". This plan measures from the end at x = 0 mm'),
+    ("only the first 4 plies are sound", [item(D, "through", "only the first 4 plies are sound")], "This plan has the damage right through the wall"),
+])
+def test_a_doubt_of_the_wording_is_a_warning_and_the_plan_stands(sentence, items, says):
+    assert says in warned(made(sentence, *items))
+
+
+def test_a_plan_with_nothing_in_doubt_carries_no_warning():
+    assert warned(made("the damage is 30 mm wide", item(W, "30 mm", "30 mm wide"))) == ""
+
+
+@pytest.mark.parametrize(("sentence", "value", "working", "plies", "says"), [
+    ("0.079 in of good laminate is left", "0.91948 mm", f"{16 * MM:.5f} mm - 0.079 in", 5, "which is 5.03 plies and is taken as 5"),
+    ("the damage is 1 mm deep", "1 mm", "1 mm", 6, "reaches into 6"), ("the damage is 0.9 mm deep", "0.9 mm", "0.9 mm", 5, "reaches into 5"),
+    ("the damage is 0.01 mm deep", "0.01 mm", "0.01 mm", 1, "reaches into 1"),
+])
+def test_a_depth_a_little_past_a_ply_is_that_ply(sentence, value, working, plies, says):
+    out = made(sentence, item(D, value, sentence, working))
+    assert run_of(out)["damage"]["depth"]["plies"] == plies and says in out.steps[-1]["line"]
+
+
+def test_pi_is_a_number_a_working_may_use():
+    for working in ("110 mm / pi", "110 mm / π", "110 mm / 3.14159"):
+        out = made("the rim of the damage is 110 mm round", item(W, "35.01 mm", "110 mm round", working))
+        assert run_of(out)["damage"]["diameter_mm"] == pytest.approx(35.014, abs=1e-3)
+
+
+@pytest.mark.parametrize(("sentence", "value", "state"), [
+    ("Keep the IM7 fibre but go to the BT250E-6 resin at 0.14 mm a ply", "im7-bt250e-6", "warned"), ("Change it to AS4/8552 at 0.2 mm a ply", "as4-8552", "clean"),
+    ("Change it to AS4 at 0.2 mm a ply", "as4-3501-6", "refused"), ("Go to a stiffer fibre at 0.2 mm a ply", "im7-bt250e-6", "refused"),
+])
+def test_a_material_named_in_pieces_is_taken_with_a_warning_and_one_not_named_is_refused(sentence, value, state):
+    size = "0.14 mm" if "0.14" in sentence else "0.2 mm"
+    out = made(sentence, item("material", value, sentence), item("ply_thickness", size, f"{size} a ply"))
+    assert ("refused" if out.reasons else "warned" if warned(out) else "clean") == state, out.reasons
+
+
+def test_two_sizes_that_disagree_are_set_against_each_other():
+    ask = "Damage now measures 1.25 in (38 mm) across"
+    for value in ("1.25 in", "38 mm"):
+        assert made(ask, item(W, value, ask)).question == "Your message gives 1.25 in and 38 mm for one size, and they differ: 1.25 in is 31.75 mm. Which one is right?"
+    assert run_of(made("Damage now measures 1.25 in (32 mm) across", item(W, "1.25 in", "1.25 in (32 mm) across")))
+
+
+def test_a_unit_the_message_gives_is_not_asked():
+    offer = pp.read_offer(part_map(PANEL), SETUP, HELD)
+    asks = {**plan(service="repair"), "steps": [], "question": "Is the ply thickness of 0.0075 in inches or in millimetres?"}
+    out = pp.check_part_plan(asks, pp.mils_in_inches("the tape cured to 7.5 mil a ply, work the damage again"), offer, checker)
+    assert out.question is None and "0.0075 in" in out.reasons[0]
+    asks["question"] = "Is the 30 in millimetres or in inches?"
+    assert pp.check_part_plan(asks, "the damage is 30 wide", offer, checker).question
 
 
 # ---------------------------------------------------------------------------------------------------- the arithmetic alone

@@ -1141,7 +1141,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       // a question the server asked on a setup not ready lists the steps read above it, the check aside, as PlanFrame does (ADR-0172
       // amendment 1)
       const read = plan.state === "question" ? plan.steps.filter((s) => s.tool !== "check").map((s) => `Read: ${s.line ?? s.tool}`) : [];
-      const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
+      const lines = plan.state === "proposed" ? [...plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`), ...plan.steps.flatMap((s) => s.warnings ?? []).map((w) => `Check before you approve: ${w}`)]
         : plan.state === "question" ? [...read, customerText(plan.question) ?? "Which region do you mean?"]
         : reasons.length ? reasons : [plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer."];

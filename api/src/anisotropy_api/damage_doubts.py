@@ -1,7 +1,7 @@
-"""Doubts of a damaged part's form (ADR-0237 amendment 10): where the words copied for a value plainly say another thing than its working.
+"""Doubts of a damaged part's form (ADR-0237 amendments 10 and 11): where the words copied for a value seem to say another thing than its working.
 
-No value is read here. Each doubt is a reason given to the model once, or a question where the words leave out what the form filled in, so a
-slip of the model's (a radius taken as the width, a move the wrong way, the plies left sound taken as the ones cut) is not planned in silence."""
+No value is read here. A doubt of the wording is a warning on the plan, never a refusal: code reads English badly, and most of what it doubted in the
+real model's answers was right. What the words leave out and the form filled in is a question."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import part_damage_plan as dp
+from . import part_planner as pp
 from . import size_changes
 from .proposals import _plain
 
@@ -53,8 +54,10 @@ def _target(words: str, known: dict[str, Any]) -> tuple[str, float, bool] | None
     return found[0] if len(found) == 1 else None
 
 
-def of(items: dict[str, Any], read: Any, message: Any, sentence: str, known: dict[str, Any], was: tuple[float, list[float], str, Any], plies_changed: bool) -> tuple[str | None, str | None]:
-    """A reason to give the model, or a question for the engineer; both None where nothing is in doubt. `was`: the width, the middle, the side and the depth held."""
+def of(items: dict[str, Any], read: Any, message: Any, sentence: str, known: dict[str, Any], was: tuple[float, list[float], str, Any], plies_changed: bool,
+       warnings: dict[str, str]) -> str | None:
+    """A question for the engineer, None where nothing is left out. What is in doubt is added to `warnings`, one for each value. `was`: the width, the middle, the
+    side and the depth held."""
     whole = _plain(sentence)
     old_across, old_at, old_side, old_depth = was
     width, depth, side = items.get("damage_width"), items.get("damage_depth"), items.get("damage_side")
@@ -63,40 +66,43 @@ def of(items: dict[str, Any], read: Any, message: Any, sentence: str, known: dic
     if width is not None and width.worked is not None and abs(float(read.diameter) - old_across) > 0.01:  # one kept is not doubted
         text = words["damage_width"]
         if not _NUMBERED.search(text) and not _NUMBERED.search(re.sub(r"\ban?\b", " ", whole)):
-            return None, "How wide is the damage now, with its unit?"
+            return "How wide is the damage now, with its unit?"
         if _ROUND.search(text) and not dp.AREA.search(text):
             plain = [n for n in width.worked.literals if not n.unit]
             lengths = [n.mm for n in width.worked.literals if n.unit]
             if not any(n.number in (Decimal(2), Decimal("0.5")) for n in plain) and len(set(lengths)) == len(lengths):
-                return "the words for how wide the damage is give a radius, or what is added on every side: the width takes it twice", None
+                warnings.setdefault("damage_width", f"Your message may give a radius, or an amount on every side. This plan makes the damage {pp._mm(float(read.diameter))} mm across.")
         ends = re.findall(r"\bx\s*=\s*(\d+(?:\.\d+)?)", text)
         if len(set(ends)) == 2 and re.search(r"\b(?:start\w*|begin\w*|runs?|from|between|ends?|to)\b", text):
             middle = (float(ends[0]) + float(ends[1])) / 2
             if abs(middle - read.at[0]) > 0.02:
-                return "the words give the damage by its two ends along x, so its middle is half way between them: give damage_x too", None
-    if width is None and "damage_x" in items and re.search(r"\b(?:start\w*|begin\w*|runs?)\b", words["damage_x"]) and len(set(re.findall(r"\bx\s*=\s*(\d+(?:\.\d+)?)", words["damage_x"]))) == 2:
-        return "the words give the damage by its two ends along x, so its width is the distance between them: give damage_width too", None
+                warnings.setdefault("damage_x", f"Your message gives the damage from x = {ends[0]} to {ends[1]} mm, whose middle is x = {pp._mm(middle)} mm. This plan has its middle at x = {pp._mm(read.at[0])} mm.")
+    if width is None and "damage_x" in items and re.search(r"\b(?:start\w*|begin\w*|runs?)\b", words["damage_x"]):
+        ends = re.findall(r"\bx\s*=\s*(\d+(?:\.\d+)?)", words["damage_x"])
+        if len(set(ends)) == 2:
+            warnings.setdefault("damage_width", f"Your message gives the damage from x = {ends[0]} to {ends[1]} mm, which is {pp._mm(abs(float(ends[1]) - float(ends[0])))} mm across. This plan keeps it {pp._mm(float(read.diameter))} mm across.")
 
     if depth is not None and depth.worked is not None and read.depth != old_depth:
         text = words["damage_depth"]
         if not _NUMBERED.search(re.sub(r"\ban?\b(?!\s+(?:ply|layer))", " ", text)) and not re.search(r"\bpl(?:y|ies)\b", text):
-            return None, "How deep does the damage go now: how many plies, a depth with its unit, or right through?"
+            return "How deep does the damage go now: how many plies, a depth with its unit, or right through?"
         only = depth.worked.literals
         if len(only) == 1 and not depth.worked.length:
             n = only[0].number
             if n in message.bare and not re.search(r"\b(?:pl(?:y|ies)|layers?|laminae?|lamina)\b", whole) and re.search(rf"(?<![\d.]){n}(?![\d.])", text):
-                return None, f"Is the {n} for how deep the damage goes a number of plies, or a length in mm?"
+                return f"Is the {n} for how deep the damage goes a number of plies, or a length in mm?"
             sound = (rf"\b{n}\s+(?:of\s+(?:the\s+|its\s+|our\s+)?\d+\s+)?(?:\w+\s+){{0,2}}?(?:pl(?:y|ies)|layers?)\s+(?:\w+\s+){{0,3}}?{_LEFT_OF}\b", rf"\b{n}\s+{_LEFT_OF}\s+(?:pl(?:y|ies)|layers?)\b",
                      rf"\b{_LEFT_OF}\s+(?:\w+\s+){{0,3}}?ply\s+(?:no\.?\s*|number\s+)?{n}\b")
             if any(re.search(p, text) for p in sound) and not re.search(r"\b(?:cut|gone|broken|cracked|removed|lost|damaged)\b", text):
-                return f"the words say {n} is the plies left sound, or the first of them, and the form takes it as how many are cut", None
+                warnings.setdefault("damage_depth", f"Your message may count {n} as the plies left sound, or the first of them. This plan takes {n} as how many are cut.")
 
     now = read.side or old_side
     if not plies_changed and read.depth != "through":
         text = words["damage_side"] if side is not None else whole
         low, high = _BOTTOM.search(text) is not None, _TOP.search(text) is not None
         if low != high and not _BOTH.search(text) and (now == "side_a") == (known.get("sides", {}).get("side_a", "the top") == "the top" if low else known.get("sides", {}).get("side_a") == "the bottom"):
-            return f"the message says {(_BOTTOM if low else _TOP).search(text).group(0)}, and the form has the damage on side {now[-1].upper()}", None
+            named = (_BOTTOM if low else _TOP).search(text).group(0)
+            warnings.setdefault("damage_side", f"Your message says \"{named}\". This plan has the damage on side {now[-1].upper()}, {known.get('sides', {}).get(now, 'the other face')}.")
 
     for k, what in enumerate(("damage_x", "damage_y", "damage_z")):
         item = items.get(what)
@@ -104,26 +110,26 @@ def of(items: dict[str, Any], read: Any, message: Any, sentence: str, known: dic
             continue
         text, value = words[what], read.at[k]
         if _FROM_LINE.search(text) and abs(value - old_at[k]) > 0.02 and not _A_WAY.search(_FROM_LINE.sub(" ", whole)):
-            return None, "Which way is the damage off that line: toward which end or edge?"
+            return "Which way is the damage off that line: toward which end or edge?"
         if len(known.get("drawn_holes", {})) > 1 and _THE_HOLE.search(text) and not _HOLE_TOLD.search(whole):
             holes = [f"the {h['across_mm']:g} mm hole at x = {h['x']:g} mm" for h in known["drawn_holes"].values()]
-            return None, f"Which hole is the damage measured from: {' or '.join(holes)}?"
+            return f"Which hole is the damage measured from: {' or '.join(holes)}?"
         aim = _target(text, known)
         if aim is None or aim[0] != "xyz"[k]:
             continue
         lengths = [m for m in message.measured if m.unit != "%" and re.search(rf"(?<![\d.]){m.number}(?![\d.])\s*-?\s*(?:mm|cm|m|in|inch\w*|\")", text) and not re.search(rf"(?<![\d.]){m.number}\s*-?\s*mm\s*-?\s*hole", text)]
         if _CLOSER.search(text):
             if abs(value - aim[1]) >= abs(old_at[k] - aim[1]):
-                return f"the words move the damage nearer to what stands at {aim[0]} = {aim[1]:g} mm, and the form moves it away", None
-            if len(lengths) == 1 and not re.search(r"\bfrom\b", text) and abs(abs(value - old_at[k]) - float(lengths[0].mm)) > 0.02:
-                return f"the words move the damage by {lengths[0].number} {lengths[0].unit} from where it was, at {aim[0]} = {old_at[k]:g} mm, and the form moves it by another length", None
+                warnings.setdefault(what, f"Your message may move the damage nearer to what stands at {aim[0]} = {aim[1]:g} mm. This plan moves it from {aim[0]} = {old_at[k]:g} to {value:g} mm.")
+            elif len(lengths) == 1 and not re.search(r"\bfrom\b", text) and abs(abs(value - old_at[k]) - float(lengths[0].mm)) > 0.02:
+                warnings.setdefault(what, f"Your message may move the damage by {lengths[0].number} {lengths[0].unit}. This plan moves it from {aim[0]} = {old_at[k]:g} to {value:g} mm.")
         elif len(lengths) == 1 and not re.search(r"\b(?:edge|rim|nearest|closest|further|farther)\b", text) and abs(abs(value - aim[1]) - float(lengths[0].mm)) > 0.02:
-            return f"the words put the damage's middle {lengths[0].number} {lengths[0].unit} from what stands at {aim[0]} = {aim[1]:g} mm, and the form does not", None
-    return None, None
+            warnings.setdefault(what, f"Your message may put the damage's middle {lengths[0].number} {lengths[0].unit} from what stands at {aim[0]} = {aim[1]:g} mm. This plan has it at {aim[0]} = {value:g} mm.")
+    return None
 
 
 def of_plies(words: str, count: int, gone: list[int], turned: list[int], put: list[int], known: dict[str, Any]) -> str | None:
-    """A reason to give the model where the words name one face, or the middle, and the list changes plies elsewhere. `put`: for each ply put in, how many
+    """A warning where the words name one face, or the middle, and the list changes plies elsewhere. `put`: for each ply put in, how many
     of the wall's own plies stand before it, from side A."""
     text = _plain(words)
     at = [n - 0.5 for n in (*gone, *turned)] + [float(n) for n in put]  # where each stands through the wall, in plies from side A
@@ -135,7 +141,7 @@ def of_plies(words: str, count: int, gone: list[int], turned: list[int], put: li
     if low != high and not _MIDDLE.search(text):
         on_a = high if re.search(r"\bside\s+[ab]\b", text) or top_is_a else low
         if any((p > count / 2) if on_a else (p < count / 2) for p in at):
-            return f"the words change plies on side {'A' if on_a else 'B'} alone, and the list changes plies nearer the other face"
+            return f"Your message may change plies on side {'A' if on_a else 'B'} alone. This plan changes plies nearer the other face."
     if _MIDDLE.search(text) and not low and not high and not re.search(r"\b(?:outer\w*|from|above|below|half)\b", text) and min(abs(p - count / 2) for p in at) > 1:
-        return "the words change plies at the middle of the wall, and the list changes none there"
+        return "Your message may change the plies at the middle of the wall. This plan changes none there."
     return None

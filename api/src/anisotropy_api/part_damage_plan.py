@@ -867,6 +867,9 @@ def _region(wall: str, setup: dict[str, Any]) -> list[dict[str, Any]]:
     return [p for p in (region or {}).get("plies") or [] if isinstance(p, dict)]
 
 
+NEAR_A_PLY = 0.1  # a depth measured so little past a whole number of plies is that number: a ply's thickness is known no better (ADR-0237 amendment 11)
+
+
 def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> None:
     """A depth given as a length or a share of the thickness, in the wall's own plies from the side it is on: every ply it reaches into
     is damaged. Then the side of a partial damage: the one said, or side A, said so."""
@@ -891,7 +894,7 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
         else:  # a ply only partly sound is damaged
             sizes = [float(p.get("thickness_mm") or 0) for p in (plies if side == "side_b" else plies[::-1])]
             most = float(sound["mm"]) if "mm" in sound else float(sound["share"]) * sum(sizes)
-            kept = next((n for n in range(total, -1, -1) if sum(sizes[:n]) <= most + 1e-6), 0)
+            kept = next((n for n in range(total, -1, -1) if sum(sizes[:n]) <= most + NEAR_A_PLY * (sizes[n - 1] if n else 0) + 1e-6), 0)
         if not 0 < kept < total or read.depth.get("deep") not in (None, total - kept):
             read.asks.append("depth")
             return
@@ -902,11 +905,13 @@ def _plies_deep(read: DamageRead, setup: dict[str, Any], offer: pp.Offer) -> Non
         if "share" in read.depth or "mm" in read.depth:
             deep = float(read.depth["mm"]) if "mm" in read.depth else float(read.depth["share"]) * sum(through)
             count, reached = 0, 0.0
-            while count < len(through) and reached < deep - 1e-6:
+            while count < len(through) and deep > 1e-6 and (not count or reached + NEAR_A_PLY * through[count] < deep - 1e-6):
                 reached += through[count]
                 count += 1
             read.depth = {"plies": count}
-            read.depth_words += f", which reaches into {count} of the wall's {len(plies)} plies"
+            over = (deep - reached) / through[count - 1] if count else 0
+            read.depth_words += (f", which is {count + over:.2f} plies and is taken as {count} of the wall's {len(plies)}" if over > 0.005
+                                 else f", which reaches into {count} of the wall's {len(plies)} plies")
         if read.depth.get("plies", 1) < 1:
             read.asks.append("depth")
             return

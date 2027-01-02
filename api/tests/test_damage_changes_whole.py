@@ -37,6 +37,8 @@ def test_the_first_answer_comes_to_what_the_message_says(message):
         assert plan.state == "question" and message["asks"].lower() in plan.question.lower()
         return
     assert plan.state == "proposed", plan.question or plan.reason
+    warned = " ".join(w for step in plan.steps for w in step.get("warnings") or [])
+    assert message["warns"] in warned if "warns" in message else not warned, warned
     setup = pp.change_part_setup(offer.setup, pp.changes_of(plan.steps))[0]
     request = next(step["damage"] for step in plan.steps if step["tool"] == "damage")
     plies, depth = part_stack.region_of(setup, "W1"), request["damage"]["depth"]

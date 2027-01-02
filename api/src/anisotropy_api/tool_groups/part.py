@@ -311,7 +311,7 @@ STEPS: tuple[Tool, ...] = (
                 'sentence and to held_part, so use only their numbers, copied with their units, each as it is written: "2.8 cm" or "1/8 in" stands so in the working and adds to one in mm as it is. '
                 'Every number the sentence writes as a value must be used by some item. A thing the sentence does not change is left out, and so is all it says stays as it was. '
                 'Ask one short question, and plan nothing, only when the sentence truly has two meanings that give different parts, or leaves out a value that neither it nor held_part gives: a width that may be the '
-                'damage\'s or the patch\'s, plies added or taken out with nothing that says which or where, a number with no unit, a place measured from something held_part does not have. '
+                'damage\'s or the patch\'s, plies added or taken out with nothing that says which or where, a number with no unit, one size written twice with two values that differ, a place measured from something held_part does not have. '
                 'Ask for the missing point alone. Never ask for what the sentence or held_part settles: ends_and_edges says which end is clamped and which the load is on. The service is repair.'),
          takes={'walls': 'the wall the damage is in, or null',
                 'changes': ('one item for each value that is new, each with: what (damage_width: how wide across; damage_x, damage_y, damage_z: where its middle is, one item for each axis it is moved or placed along, '
@@ -319,7 +319,7 @@ STEPS: tuple[Tool, ...] = (
                             'patch: none, suggested (its sizes left to the software again) or kept, and only when the sentence says so: "with the patch" alone, or a size of it, needs none; patch_width: the whole patch, edge to edge; step_length; steps; plies_per_step; adhesive: its name; adhesive_shear_modulus; '
                             'adhesive_shear_strength; adhesive_thickness; cover_layup: between brackets, such as [45]; cover_overlap; material: the new material of every ply, by id from materials, or "stated"; ply_thickness: of every ply; '
                             'added_material and added_thickness: of the plies put in alone, when the sentence gives them their own); value (what it is now, the result); unit (of the value: mm, in, plies, steps, or empty; for a sentence in cm or another unit give the value in mm); '
-                            'working (how the value follows, as plain arithmetic with + - * / and brackets, each length with its unit: "30 mm" when the sentence says the value itself; "24 mm + 2 * 3 mm" for 3 mm more all round; '
+                            'working (how the value follows, as plain arithmetic with + - * / pi and brackets, each length with its unit: "30 mm" when the sentence says the value itself; "24 mm + 2 * 3 mm" for 3 mm more all round; '
                             '"24 mm * (1 + 20 %)"; "2 * 9 mm" for a radius; "95 mm - 60 mm" for a width told by its two ends, its middle then "(60 mm + 95 mm) / 2"; "200 mm - 45 mm" for 45 mm in from an edge at 200; "16 - 5" plies deep '
                             'when 5 of 16 are left sound; "7 - 3 + 1" for plies 3 to 7; "16 / 2" for down to the middle plane; "2.56 mm / 16" for a ply when the whole wall is given; the number alone for a count the sentence says itself; empty for a name or a word); '
                             'words (the words of the sentence the value comes from, copied character for character, with every number the working takes from them); '

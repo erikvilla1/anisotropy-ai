@@ -5592,6 +5592,19 @@ def _zero_read(quote: str, typed: list["Typed | None"], offer: Offer) -> bool:
                and _direction_named(ident, quote, offer) for ident, d in offer.directions.items())
 
 
+_UNIT_ASKED = re.compile(r"\b(?:what|which)\s+units?\b|\b(?:mm|millimet\w+|in|inch\w*|mils?)\s+or\s+(?:in\s+)?(?:mm|millimet\w+|inch\w*|mils?)\b")
+
+
+def unit_given(question: str, sentence: str) -> str | None:
+    """The length a question back asks the unit of, where the sentence writes that number with a unit each time; None otherwise (ADR-0237 amendment 11)."""
+    from . import damage_form
+    if _UNIT_ASKED.search(_plain(question)) is None:
+        return None
+    message = damage_form.read_message(sentence)
+    return next((f"{m.number} {m.unit}" for m in message.measured if m.unit != "%" and m.number not in message.bare
+                 and re.search(rf"(?<![\d.]){m.number}(?![\d.]*\d)", _plain(question))), None)
+
+
 def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
     """A part's plan judged against the sentence, the map and the setup it was worked out on (see the module). A question asked back
     stands alone, with no step; otherwise every check must pass, or the plan is not kept and each reason says which step failed and why."""
@@ -5620,6 +5633,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if steps is None:
         if out.question and "layup" in tools_on_offer(offer):  # in the server's words where it asks how thick (ADR-0171 amendment 29)
             out.question = thicker_question(sentence, out.question, "design" in tools_on_offer(offer)) or out.question
+        if out.question and "change_damaged" in tools_on_offer(offer) and (size := unit_given(out.question, sentence)) is not None:
+            out.reasons.append(f"the question back asks the unit of a number the sentence writes with its unit: {size}. Plan it as written, and ask nothing of it")
+            out.question = None
+            return out
         sizes = damaged_part.patch_alone(sentence, offer) if out.question else None
         if sizes is not None:  # "use 2 steps" beside a damaged part is of its patch: planned, not asked back (ADR-0237)
             out.question = None
@@ -5651,6 +5668,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
         tools |= {"damage"} if reworks else set()
     form_used: list[Decimal] = []
+    warned: list[str] = []  # doubts of the wording of a change to the damaged part, shown on the plan (ADR-0237 amendment 11)
     finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
                   else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence))
                   else "carried" if "damage" in tools and damaged_part.CARRIES_ASKED.search(_plain(sentence)) else None)
@@ -5682,6 +5700,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 bond_asked = bond_asked or form.ask
                 continue
             form_used = form.used
+            warned += form.warnings.values()
             planned += [(index, name, typed, quote, None) for name, typed in form.typed]
             if reworks:
                 solved_at, run_tool, damage = index, "damage", form.damage
@@ -5974,7 +5993,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made) + part_stack.gone_words(made), quote=quote, regions=typed.walls,
                               change={**typed.change, "effect": made}))
     if asked_back is None and (damage is not None and run_tool == "damage" or tools & {"add_plies", "change_material", "change_damaged"}):  # held to the whole message (ADR-0237 amendment 9)
-        asked_back = _whole_message(sentence, setup, offer, damage, planned, kept, out, form_used)
+        asked_back = _whole_message(sentence, setup, offer, damage, planned, kept, out, form_used, warned if "change_damaged" in tools else None)
+    if warned and kept:
+        next((step for step in kept if step["tool"] == "damage"), kept[0])["warnings"] = list(dict.fromkeys(warned))
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
@@ -5988,22 +6009,29 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
 
 
 def _whole_message(sentence: str, setup: dict[str, Any], offer: Offer, damage: Any, planned: list, kept: list[dict[str, Any]], out: Checked,
-                   form_used: list[Decimal]) -> str | None:
+                   form_used: list[Decimal], warned: list[str] | None) -> str | None:
     """What a plan that changes a damaged part or a wall's plies leaves of its message, asked: a value the words keep that the plan changes, and a length or a count no
     step uses. Any other number no step uses, such as a load a question names, is said on the run's card."""
     run = next((step for step in kept if step["tool"] == "damage"), None)
     request = None if run is None else run["damage"]
     walls = dict.fromkeys([*([] if damage is None else [damage.wall]), *(w for _, tool, typed, _, _ in planned if typed is not None and tool in ("layup", *part_stack.TOOLS) for w in typed.walls)])
     for wall in walls:
-        asked = whole_message.broken(sentence, wall, offer.setup, setup, offer.damaged, request)
-        if asked is not None:
-            return asked
+        changed = whole_message.broken(sentence, wall, offer.setup, setup, offer.damaged, request)
+        if changed is not None and warned is not None:
+            warned.append(f"Your message may keep something this plan changes: {changed}.")
+        elif changed is not None:
+            return f"The words keep something the plan changes: {changed}. Should it stay as it is, or change?"
     quote = next((quote for _, tool, _, quote, _ in planned if tool == "damage"), "")
     plies = [part_stack.region_of(one, w) for w in walls for one in (offer.setup, setup)]
     sizes = [Decimal(repr(size)) for p in plies if p for size in (float(p[0].get("thickness_mm") or 0), round(sum(float(q.get("thickness_mm") or 0) for q in p), 6))]
     from . import part_damage_plan as damaged_part
     ask, say = whole_message.unused(damaged_part.standing(sentence), quote, [str(u.get("quote") or "") for u in out.unread], kept, [offer.damaged, [len(p) for p in plies]], form_used if damage is None else damage.used,
                                     account.part_lengths(offer.part_map), sizes)
+    if ask:
+        two, again = whole_message.two_sizes(sentence, ask)
+        if two is not None:
+            return two
+        ask = [size for size in ask if size not in again]
     if ask:
         return f"The words give {_listed(ask)}, and nothing in the plan uses {'it' if len(ask) == 1 else 'them'}: what is {'it' if len(ask) == 1 else 'each'}?"
     if say and run is not None:

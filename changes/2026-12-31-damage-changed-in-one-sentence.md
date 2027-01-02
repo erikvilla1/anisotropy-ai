@@ -15,3 +15,6 @@ Added: a depth told by which plies are cut, and a layup changed by turning some 
 Changed: a change to a damaged part that was worked is stated by the model as each new value with its working and the words it comes from; the software works it again and holds every number to the message and the part (ADR-0237 amendment 10).
 Added: plies can be taken out of a damaged part's wall in words, and the plan's line says which came out and how thick the wall was and is (ADR-0237 amendment 10).
 Added: the plan's line for a changed damage or patch gives the new value, the one before and the working (ADR-0237 amendment 10).
+Changed: where the software doubts how a message about a worked damaged part is worded, the plan stands with a plain warning above Approve, and only a number, a sum or a missing value it can be sure of stops the plan (ADR-0237 amendment 11).
+Fixed: a depth told as a length that is a few hundredths of a ply past a whole number of plies is that number, and the card says so, where it was one ply more (ADR-0237 amendment 11).
+Added: two sizes written for one thing that do not agree are set against each other in the question (ADR-0237 amendment 11).

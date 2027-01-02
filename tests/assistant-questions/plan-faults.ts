@@ -44,7 +44,7 @@ export type PlanSeen = {
   /** what it plans on, where the answer names it: on a part (ADR-0171) its solve is its run */
   kind?: string | null;
   state: string;
-  steps: { tool: string; role: string; state: string; line?: string; change?: Record<string, unknown> | null; regions?: string[] }[];
+  steps: { tool: string; role: string; state: string; line?: string; change?: Record<string, unknown> | null; regions?: string[]; warnings?: string[] }[];
   question?: string | null;
   reason?: string | null;
   /** What the sentence asked that no step takes, which the card lists beside a proposed or a refused plan (the API's answer holds it). */
@@ -61,7 +61,8 @@ export function planSeen(answer: Record<string, unknown>): PlanSeen {
     kind: typeof answer.kind === "string" ? answer.kind : null,
     state: String(answer.state),
     steps: steps.map((s) => ({ tool: String(s.tool), role: String(s.role), state: String(s.state), line: typeof s.line === "string" ? s.line : undefined,
-      change: (s.change ?? null) as Record<string, unknown> | null, regions: Array.isArray(s.regions) ? (s.regions as string[]) : undefined })),
+      change: (s.change ?? null) as Record<string, unknown> | null, regions: Array.isArray(s.regions) ? (s.regions as string[]) : undefined,
+      ...(Array.isArray(s.warnings) ? { warnings: s.warnings as string[] } : {}) })),
     question: typeof answer.question === "string" ? answer.question : null,
     reason: typeof answer.reason === "string" ? answer.reason : null,
     unread: Array.isArray(answer.unread) ? (answer.unread as { quote: string; reason: string }[]) : [],

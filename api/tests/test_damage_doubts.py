@@ -1,5 +1,6 @@
-"""Slips a model may make in the form of a change to a damaged part (ADR-0237 amendment 10, `damage_doubts.py`): each is sent back with its reason, or
-asked, and none is planned. The right answers to messages like these are in `test_damage_changes_whole.py`, where no doubt may stop them."""
+"""Slips a model may make in the form of a change to a damaged part (ADR-0237 amendments 10 and 11, `damage_doubts.py`): each is planned with a warning that
+says what the message seems to say and what the plan does, or is asked where the words leave a value out. The right answers to messages like these are in
+`test_damage_changes_whole.py`, where no warning may stand on them but those named there."""
 
 import pytest
 from test_damage_form import item, made
@@ -11,28 +12,35 @@ ENDS, RADIUS, FIRST = "the damage starts at x = 84 mm and ends at x = 112 mm", "
 MIDDLE, BOTTOM = "Remove the two 90s at the mid-plane", "add a 0 ply on the bottom face"
 
 
+def warned(out) -> str:
+    """The warnings of a plan that stands, on its run and nowhere else."""
+    assert not out.reasons and out.question is None, (out.reasons, out.question)
+    assert all("warnings" not in step for step in out.steps[:-1]) and out.steps[-1]["tool"] == "damage"
+    return " ".join(out.steps[-1].get("warnings") or [])
+
+
 @pytest.mark.parametrize(("sentence", "form", "why"), [
-    (GROWN, ("damage_width", "27.175 mm", "24 mm + 0.125 in"), "takes it twice"),
-    (GROWN, ("damage_width", "3.175 mm", "0.125 in"), "takes it twice"),
-    (OUT, ("damage_width", "0.6 in", "0.6 in"), "takes it twice"),
-    (RADIUS, ("damage_width", "14 mm", "14 mm"), "takes it twice"),
-    (SOUND, ("damage_depth", "13 plies", "13"), "left sound"),
+    (GROWN, ("damage_width", "27.175 mm", "24 mm + 0.125 in"), "a radius, or an amount on every side"),
+    (GROWN, ("damage_width", "3.175 mm", "0.125 in"), "a radius, or an amount on every side"),
+    (OUT, ("damage_width", "0.6 in", "0.6 in"), "a radius, or an amount on every side"),
+    (RADIUS, ("damage_width", "14 mm", "14 mm"), "a radius, or an amount on every side"),
+    (SOUND, ("damage_depth", "13 plies", "13"), "as the plies left sound"),
     (SOUND, ("damage_depth", "3 plies", "16 - 13"), "side b"),
-    (FIRST, ("damage_depth", "3 plies", "3"), "left sound"),
-    (NEARER, ("damage_x", "110 mm", "100 mm + 10 mm"), "moves it away"),
-    (NEARER, ("damage_x", "10 mm", "10 mm"), "by another length"),
-    (NEARER, ("damage_x", "190 mm", "200 mm - 10 mm", "end-x-high"), "clamped end"),
+    (FIRST, ("damage_depth", "3 plies", "3"), "as the plies left sound"),
+    (NEARER, ("damage_x", "110 mm", "100 mm + 10 mm"), "nearer to what stands at x = 0 mm"),
+    (NEARER, ("damage_x", "10 mm", "10 mm"), "by 10 mm"),
+    (NEARER, ("damage_x", "190 mm", "200 mm - 10 mm", "end-x-high"), 'measures from "the clamped end"'),
     (HOLE, ("damage_x", "46 mm", "46 mm"), "x = 50 mm"),
     (HOLE, ("damage_x", "104 mm", "150 mm - 46 mm", "hole-W1-H2"), "x = 50 mm"),
     (PULLED, ("damage_x", "106.68 mm", "0 mm + 4.2 in", "end-x-low"), "the end we pull on"),
-    (ENDS, ("damage_width", "28 mm", "112 mm - 84 mm"), "give damage_x too"),
-    (ENDS, ("damage_x", "98 mm", "(84 mm + 112 mm) / 2"), "give damage_width too"),
+    (ENDS, ("damage_width", "28 mm", "112 mm - 84 mm"), "whose middle is x = 98 mm"),
+    (ENDS, ("damage_x", "98 mm", "(84 mm + 112 mm) / 2"), "28 mm across"),
     ("the damage is on the bottom, same depth", ("damage_side", "side_a", ""), "on the bottom"),
 ])
-def test_a_slip_is_sent_back_with_its_reason(sentence, form, why):
+def test_a_slip_is_planned_with_a_warning(sentence, form, why):
     what, value, working, *frm = form
     out = made(sentence, item(what, value, sentence, working, *frm))
-    assert any(why in reason for reason in out.reasons), (out.reasons, out.question, [s["line"] for s in out.steps])
+    assert why in warned(out)
 
 
 @pytest.mark.parametrize(("sentence", "form", "asks"), [
@@ -48,13 +56,13 @@ def test_a_value_the_words_leave_out_is_asked(sentence, form, asks):
 
 
 @pytest.mark.parametrize(("sentence", "plies", "why"), [
-    (MIDDLE, "1-3, 5-12, 14-16", "none there"), (BOTTOM, "new 0, 1-16", "side B alone"), (BOTTOM, "new 0, 1-16, new 0", "side B alone")])
-def test_plies_changed_where_the_words_do_not_say_are_sent_back(sentence, plies, why):
+    (MIDDLE, "1-3, 5-12, 14-16", "changes none there"), (BOTTOM, "new 0, 1-16", "side B alone"), (BOTTOM, "new 0, 1-16, new 0", "side B alone")])
+def test_plies_changed_where_the_words_do_not_say_are_planned_with_a_warning(sentence, plies, why):
     out = made(sentence, plies=plies, plies_words=sentence)
-    assert any(why in reason for reason in out.reasons), (out.reasons, out.question)
+    assert why in warned(out)
 
 
 def test_plies_changed_where_the_words_say_are_planned():
     for sentence, plies in ((MIDDLE, "1-7, 10-16"), (BOTTOM, "1-16, new 0")):
         out = made(sentence, plies=plies, plies_words=sentence)
-        assert not out.reasons and out.question is None, (out.reasons, out.question)
+        assert not warned(out)

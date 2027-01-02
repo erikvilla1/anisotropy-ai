@@ -142,7 +142,7 @@ def _written_or_repeated(sentence: str, old: list[float], new: list[float]) -> b
 
 
 def broken(sentence: str, wall: str, before: dict[str, Any], after: dict[str, Any], damaged: dict[str, Any] | None, request: dict[str, Any] | None) -> str | None:
-    """The question for something the words keep that the plan changes; None where it changes none. What an answer or a change of the plan names again is the engineer's
+    """What the words keep and the plan changes all the same; None where it changes none. What an answer or a change of the plan names again is the engineer's
     own newer word, and stands."""
     change = _plain(change_words())
     lost = []
@@ -162,7 +162,30 @@ def broken(sentence: str, wall: str, before: dict[str, Any], after: dict[str, An
         lost.append(f"the {what}" + (f" from {was} to {now}" if was and now else ""))
     if not lost:
         return None
-    return f"The words keep something the plan changes: {' and '.join(lost)}. Should it stay as it is, or change?"
+    return " and ".join(lost)
+
+
+_TWO_SIZES = re.compile(r"(?<![\w.])(?P<a>\d+(?:\.\d+)?|\.\d+)\s*-?\s*(?P<u>mm|cm|in(?:ch(?:es)?)?|\")\s*[,(/=]?\s*(?:(?:or|which\s+is|that\s+is|i\.?e\.?|about|=|is)\s+)?(?P<b>\d+(?:\.\d+)?|\.\d+)\s*-?\s*(?P<v>mm|cm|in(?:ch(?:es)?)?|\")(?![a-z])")
+
+
+def two_sizes(sentence: str, left: list[str]) -> tuple[str | None, set[str]]:
+    """The question for one size the message writes twice, in two units, where the two are not the same size and the plan uses one: "1.25 in (38 mm)". `left`: the
+    numbers no step uses, as `unused` gives them. Then those of them that only say the other again, rounded: "1.25 in (32 mm)"."""
+    def unit(u: str) -> str:
+        return "in" if u.startswith("in") or u == '"' else u
+    again: set[str] = set()
+    for m in _TWO_SIZES.finditer(size_changes.in_digits(_plain(sentence))):
+        one, two = (m["a"], unit(m["u"])), (m["b"], unit(m["v"]))
+        if one[1] == two[1] or not {f"{n} {u}" for n, u in (one, two)} & set(left):
+            continue
+        first, second = (Decimal(n) * account.LENGTH_MM[u] for n, u in (one, two))
+        if abs(first - second) <= Decimal("0.02") * max(first, second):
+            again |= {f"{n} {u}" for n, u in (one, two)}
+            continue
+        other = first if two[1] == "mm" else first / account.LENGTH_MM[two[1]]
+        return (f"Your message gives {one[0]} {one[1]} and {two[0]} {two[1]} for one size, and they differ: {one[0]} {one[1]} is {float(other):.4g} {two[1]}. "
+                "Which one is right?"), again
+    return None, again
 
 
 # ------------------------------------------------------------------------------------------------- what a distance is told from

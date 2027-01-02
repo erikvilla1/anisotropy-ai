@@ -423,11 +423,14 @@ def decimal_points(sentence: str, fractions: bool = True) -> str:
 
 _MILS = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?|\.\d+)(\s*-?\s*)(?:mils?|thou)\b(?!\s*/)", re.IGNORECASE)
 
+_LIKE_THE_WORD_IN = re.compile(r"\s+(?:an?|the|each|every|this|that|these|those|our|its|their|all|one|both|any|total)\b", re.IGNORECASE)
+
 
 def mils_in_inches(sentence: str) -> str:
     """The sentence with each length in mil, a thousandth of an inch, written in inches ("8 mil plies" as "0.008 in plies"), since no step
-    takes a mil: what a part's planner is shown and its checks read, so the value is read once, exactly (ADR-0237 amendment 9)."""
-    return _MILS.sub(lambda m: f"{format((Decimal(m.group(1)) / 1000).normalize(), 'f')}{m.group(2) or ' '}in", sentence)
+    takes a mil: what a part's planner is shown and its checks read, so the value is read once, exactly (ADR-0237 amendment 9). Before a word such as "a" or
+    "each" the unit is written out: "0.0075 in a ply" reads as a number with no unit (amendment 11)."""
+    return _MILS.sub(lambda m: f"{format((Decimal(m.group(1)) / 1000).normalize(), 'f')}{m.group(2) or ' '}{'inch' if _LIKE_THE_WORD_IN.match(sentence, m.end()) else 'in'}", sentence)
 
 
 # what names a number: the word right after it, or, in a list or a size, the word after the list's last number (ADR-0139 amendment 1)
