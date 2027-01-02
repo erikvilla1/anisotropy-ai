@@ -156,6 +156,7 @@ class _Work:
         self.notes: list[Note] = []
         self.steps: int | None = None
         self.per: int | None = None
+        self.even_steps: int | None = None  # steps of a laminate told by one modulus, each as deep as the next
 
     # ---- reading what was said
 
@@ -223,6 +224,8 @@ class _Work:
         plies = self.plies(member)
         if plies is not None:
             return len(plies)
+        if member == "laminate" and self.even_steps:
+            return self.even_steps
         said = self.of(member, "plies")
         if said is None and (whole := self.of(member, "thickness")) is not None and (ply := self.of(member, "ply_thickness")) and abs(whole / ply - round(whole / ply)) <= COUNT_NEAR:
             return round(whole / ply)
@@ -238,6 +241,8 @@ class _Work:
             whole = self.through_run()
         if whole is not None and count:
             return whole / count
+        if whole is not None and member != "laminate" and self.even_steps and not self.own_material(member):
+            return whole / self.even_steps
         if whole is not None and self.isotropic(member):
             return whole
         if (record := self.library(member)) is not None and (member == "laminate" or self.own_material(member)):
@@ -251,6 +256,10 @@ class _Work:
         """How many steps there are, and how many plies each holds."""
         per, steps = self.one("taper.plies_per_step"), self.one("taper.steps")
         of = "patch" if self.kind == "external" else None
+        if not of and steps is not None and steps > 1 and per is None and self.isotropic("laminate") and self.of("laminate", "thickness") is not None and self.count("laminate") is None \
+                and self.said.get("through") is not False and not any(f"taper.{key}" in self.values for key in ("depth", "plies_removed")):
+            self.even_steps = int(steps)
+            self.note("taper", "even_steps", f"The words give the laminate as one material and no plies, so I take the {count_words(int(steps))} steps as equally deep.")
         total = self.count("patch") if of else self.removed()
         if total is None and of and self.isotropic("patch"):
             total = 1 if steps is None else int(steps * (per or 1))
@@ -267,6 +276,9 @@ class _Work:
                 if total is not None:
                     self.steps, self.per = 1, total
                     self.note("taper", "one_edge", "The words give no steps, so all the patch's plies end at one edge." if total > 1 else "The patch is one piece, so it ends at one edge.")
+                else:
+                    self.steps = 1
+                    self.note("taper", "one_edge", "The words give no steps, so I take the patch as ending at one edge.")
                 return
             if not stepped and self.kind != "flush":
                 return
@@ -634,6 +646,8 @@ def _not_twice(work: _Work, missing: list[str]) -> list[str]:
     """What is missing less what follows from a value already read once the rest is there, and less a length that a choice put beside it settles."""
     if any(n.code == "ledges" for n in work.notes):
         missing = [words for words in missing if words != "the length of each step"]
+    if work.steps == 1:  # one edge has no step to its reach
+        missing = [words for words in missing if not words.startswith(("the length of each step", "the number of steps", "the number of plies in each"))]
     waits = [words for words in missing if any(words.startswith(start) and any(key in work.values for key in keys) for start, keys in _FROM)]
     rest = [words for words in missing if words not in waits]
     if not rest and A_LOAD in waits and "load.stress" in work.values:
@@ -665,10 +679,12 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
             whole = work.of("patch", "thickness")
             if whole is not None and "patch.ply_thickness" not in work.values:
                 thick = whole / (work.steps * work.per)
-        copied = member != "laminate" and not own and thick is not None and base is not None and thick != base
+        removed = even and member == "patch" and not external and not own  # what was cut out of an even laminate, put back: the engine wants its material said
+        thick = base if removed and thick is None else thick
+        copied = member != "laminate" and not own and thick is not None and base is not None and (thick != base or removed)
         if member == "laminate" or own or copied:
             _material(work, table, source, thick, put, entries)
-        if member == "patch" and not external and not own and not copied and not shared:
+        if member == "patch" and not external and not own and (removed or not copied) and not shared:
             work.note("patch", "patch_as_removed", "The words give the patch no material of its own, so its plies are the laminate's.")
         if member == "patch" and external and not own and not shared and not work.said["same"].get("patch", {}).get("material"):
             work.note("patch", "patch_of_laminate", "The words give the patch no material of its own, so I take the laminate's.")

@@ -380,3 +380,23 @@ def test_a_glue_line_past_the_thickness_of_a_step_is_worked_on_the_same_curve():
                                                  ("all woven fabric", None)])
 def test_plies_that_run_one_way_are_known_from_words_that_say_so_alone(written, angle):
     assert repair_reader._one_way(written) == angle
+
+
+def test_equal_steps_through_a_part_told_by_one_modulus_need_no_plies():
+    message = "Flush stepped repair right through a 2.4 mm aluminium skin, 62 GPa, 8 steps of 10 mm, 40 mm hole, 300 N/mm tension. Glue 700 MPa shear modulus, 0.15 mm, 30 MPa. Peak shear?"
+    raw = reading(place=said("cut_in", "Flush"), cut=said("steps", "stepped"), through=said("through", "right through"), sense=PULL, asks=[ask("bond_shear", "Peak shear")],
+                  values=[value("laminate", "E", "62", "GPa"), value("laminate", "thickness", "2.4", "mm"), value("taper", "steps", "8", "", "8 steps"), value("taper", "step_length", "10", "mm"), value("damage", "diameter", "40", "mm"),
+                          value("load", "load_force_per_width", "300", "N/mm"), value("glue", "shear_modulus", "700", "MPa"), value("glue", "thickness", "0.15", "mm"), value("glue", "shear_strength", "30", "MPa")])
+    made, reasons = repair_reader.judge(raw, message)
+    assert reasons == [] and repair_reader.to_settle(made) == []
+    # by hand, the load of the full skin going into the 2.1 mm under the first ledge: (700 / 0.15) x 300 / (62000 x 2.1) / sqrt(700 / 0.15 / 62000 x (1 / 2.1 + 1 / 0.3)) = 20.1 MPa
+    assert repair_reader.worked(made)["answers"][0]["value"] == pytest.approx(20.16, rel=0.01)
+
+
+def test_a_patch_on_top_with_a_reach_and_no_steps_has_one_edge():
+    message = "Titanium patch bonded on top over a 40 mm hole, reaching 30 mm past it. 300 N/mm tension. Average shear, and how wide is it?"
+    raw = reading(place=said("on_top", "on top"), sense=PULL, members=[member("patch", "Titanium", given="words")], asks=[ask("average_shear", "Average shear"), ask("size", "how wide is it")],
+                  values=[value("damage", "diameter", "40", "mm"), value("patch", "overlap", "30", "mm"), value("load", "load_force_per_width", "300", "N/mm")])
+    made, reasons = repair_reader.judge(raw, message)
+    text = " ".join(each["words"] for each in repair_reader.worked(made)["answers"])
+    assert reasons == [] and repair_reader.to_settle(made) == [] and "is 10 MPa" in text and "100 mm across" in text
