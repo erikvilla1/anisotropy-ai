@@ -234,7 +234,7 @@ export type ResultWords = {
   lowest: PartResultWall | null;
   /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
   walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean;
-    notKnown: boolean }[];
+    notKnown: boolean; /** the ratio shown is read at a clamped edge or hole */ clamped: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
@@ -253,6 +253,9 @@ export type ResultWords = {
   /** Said when walls' lowest strength ratios lie beside a point where the model's stress has no single value (ADR-0182 amendment 14);
    * null when none does. */
   singular: NotKnown | null;
+  /** Said when walls' lowest strength ratios are read at a clamped edge or hole, where they are less certain (ADR-0182 amendment 21);
+   * null when none is. */
+  clamped: AtClamp | null;
   /** Said when it is not known whether the part buckles before its plies fail (ADR-0202 amendments 5 and 7); null otherwise. */
   unbuckled: Unbuckled | null;
   /** The lowest factor on the loads that buckles the part, found beside the answer (ADR-0202 amendment 7); null where it was not. */
@@ -518,6 +521,7 @@ export function resultWords(result: PartResult, map: PartMap, units: ShownIn = n
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
       ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: edgeRead(w), lowest: w === lowest,
       coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id), notKnown: Boolean(w.not_known),
+      clamped: !w.not_known && Boolean(w.at_held_edge),
     })),
     supports: result.supports.map((s) => ({
       id: s.id, holds: holdWords(s), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
@@ -530,6 +534,7 @@ export function resultWords(result: PartResult, map: PartMap, units: ShownIn = n
     edges: edgePlies(result),
     curved: curvedWalls(result),
     singular: notKnown(result),
+    clamped: atClamp(result),
     unbuckled: unbuckled(result),
     beside: bucklesBeside(result),
     second: secondSolver(result),
@@ -616,6 +621,24 @@ export function lowestElsewhere(result: PartResult, map: PartMap): { ratio: numb
   return { ratio: read.lowest_strength_ratio!, words: `${ratioText(read.lowest_strength_ratio)}, on ${name}${ply}${place}` };
 }
 
+/** The walls whose lowest strength ratio is read at a clamped edge or hole (ADR-0182 amendment 21), and the sentence that says it is less
+ * certain: the model's clamp gives nowhere, a real support gives a little, and how much changes the stress right there. Where a wall's
+ * lowest is not known, its lowest away from that point is the one said. No number changes, and the verdict stands. Null where none is. */
+export type AtClamp = { line: string; walls: string[] };
+
+export function atClamp(result: PartResult): AtClamp | null {
+  const read = wallsByRatio(result).map((w) => ({ id: w.id, at: w.not_known ? w.away ?? null : w }))
+    .filter((w) => w.at?.at_held_edge && w.at.lowest_strength_ratio !== null);
+  if (!read.length) return null;
+  const one = read.length === 1;
+  return { walls: read.map((w) => w.id),
+    line: `At a clamped edge or hole, the strength ${one ? "ratio" : "ratios"} of ${wallList(read.map((w) => w.id))} (${read.map((w) => ratioText(w.at!.lowest_strength_ratio)).join(", ")}) `
+      + `${one ? "is" : "are"} less certain: the model holds the part perfectly rigidly there, and how firmly the real support holds it changes the stress.` };
+}
+
+/** What a line that gives one wall's ratio adds where it is read at a clamp (ADR-0182 amendment 21). */
+const CLAMP_SHORT = "at a clamped edge or hole, where the strength is less certain";
+
 /** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
  * plane-stress elements of the laminate as one layer in its plane. */
 const elementWords = (result: PartResult): string =>
@@ -647,7 +670,7 @@ export function solvedLine(result: PartResult): string {
   }
   const lowest = wallsByRatio(result)[0];
   const d = result.displacement;
-  const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
+  const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}${!lowest.not_known && lowest.at_held_edge ? `, ${CLAMP_SHORT}` : ""}; ` : "";
   const coarse = coarseMesh(result);
   const unknown = unknownPast(holeStress(result), coarse);
   const cases = result.cases?.cases ?? [];  // a part solved once for each value listed: the line is the first case's (ADR-0171 amendment 7)
@@ -732,14 +755,15 @@ export function partVerdict(result: PartResult, map: PartMap, units: ShownIn = n
   }
   // Pushed walls whose buckling was not checked: no ply fails, but it is not said to hold (ADR-0202 amendment 5).
   const pushed = unbuckled(result);
+  const clamp = lowest.at_held_edge ? `, ${CLAMP_SHORT}` : "";
   if (pushed && r >= 1) {
     return { lead: "No ply fails.", text: "Lowest strength ratio ", value: ratioText(r),
-      after: `, on ${where}. ${pushed.run ? "Whether the part buckles before that is not known from this mesh"
+      after: `, on ${where}${clamp}. ${pushed.run ? "Whether the part buckles before that is not known from this mesh"
         : pushed.walls.length ? `The loads push ${pushedWalls(pushed.walls)}, and whether the part buckles was not checked` : "Whether the part buckles was not checked"}.`, tone: "none" };
   }
   return r >= 1
-    ? { lead: "Holds.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: no ply fails under the loads stated.`, tone: "holds" }
-    : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
+    ? { lead: "Holds.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}${clamp}: no ply fails under the loads stated.`, tone: "holds" }
+    : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}${clamp}: below 1, a ply fails under the loads stated.`, tone: "past" };
 }
 
 /** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 8), as the wing's view marks its lowest margin: the
@@ -1043,7 +1067,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const coarse = words.mesh;
   const holes = holesUnknown(words.holes) ? words.holes : null;
   const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.singular ? [words.singular.line] : []),
-    ...(words.edges ? [words.edges.line] : [])];
+    ...(words.clamped ? [words.clamped.line] : []), ...(words.edges ? [words.edges.line] : [])];
   const spot = lowest?.not_known ? SINGULAR_PLACES[lowest.not_known.is].place : "";
   const away = spot ? lowestElsewhere(result, map) : null;
   const awayLine = away ? [`Away from it the lowest is ${away.words}.`] : [];
@@ -1052,7 +1076,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const standing = standingWords(result);
   const checked = [...(standing
     ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.singular ? [words.singular.line] : []),
-      ...(words.edges ? [words.edges.line] : [])]
+      ...(words.clamped ? [words.clamped.line] : []), ...(words.edges ? [words.edges.line] : [])]
     : said)];
   const beside = words.beside;
   const buckling = words.unbuckled?.line ?? (beside?.said ? beside.line : null); // said beside every answer (ADR-0202 am. 5 and 7)
@@ -1101,13 +1125,14 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const heading = held === weighed.length ? `Every value followed has settled over ${study.meshes.length} meshes.`
       : `${held} of the ${weighed.length} values followed ${held === 1 ? "has" : "have"} settled over ${study.meshes.length} meshes.`;
     return { state: "done", heading,
-      more: [...judged.map((n) => n.says), ...(study.model ?? []).map((m) => `${m.kind === "second solver" ? "Second solver" : "Model"}: ${m.says}`)],
+      more: [...judged.map((n) => n.says), ...(study.model ?? []).map((m) => `${m.kind === "second solver" ? "Second solver" : "Model"}: ${m.says}`),
+        ...(words.clamped ? [words.clamped.line] : [])],
       note: "Each value judged by the coupon's settle rule: settled when three meshes move one way and the error estimated left is under 0.5 %." };
   }
   if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
     const heading = standing.trusted ? "Yes: every check of its own that ran holds."
       : `Not yet: ${standing.against.length === 1 ? "one of its own checks stands" : `${standing.against.length} of its own checks stand`} against it.`;
-    return { state: "done", heading, more: [...(standing.trusted ? [] : standing.against), ...[standing.held, standing.notChecked].filter((l): l is string => !!l)],
+    return { state: "done", heading, more: [...(standing.trusted ? [] : standing.against), ...[words.clamped?.line, standing.held, standing.notChecked].filter((l): l is string => !!l)],
       note: null };
   }
   // a criterion the result is not by: said so, with the governing one's answer below it
