@@ -126,7 +126,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
         return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
                 "base": base, "question": made.question, "unread": made.unread, "reason": made.reason,
                 "writer": made.writer, "model": made.model}
-    listed = part_damage_plan.stages_known(read.sentence, offer) or orchestrator.make_stages(assistant, read.sentence, "part", [])
+    listed = part_damage_plan.stages_known(read.sentence, offer) or orchestrator.make_stages(assistant, read.sentence, "part", [], damaged=damaged)
     answer = {"kind": "part", "state": listed.state, "steps": [], "done": [], "base": base, "question": listed.question, "unread": [],
               "reason": listed.reason, "writer": listed.writer, "model": listed.model, "stages": [list(s["agents"]) for s in listed.stages]}
     if listed.state != "staged":
@@ -134,8 +134,18 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     steps: list[dict[str, Any]] = []
     for stage in listed.stages:
         mine = part_clicks.carried(body.get("picks"), part_map, orchestrator.sentence_of(stage["words"]), read.sentence)
-        made = part_planner.make_part_plan(assistant, mine.sentence, part_planner.with_clicks(part_planner.read_offer(part_map, setup, damaged), mine.clicks),
-                                           checker, [], stage["agents"], past)
+
+        def plan_it(stage: dict[str, Any] = stage, mine: Any = mine, setup: Any = setup) -> Any:
+            with planner.given_back(stage.pop("given_back", None)):
+                return part_planner.make_part_plan(assistant, mine.sentence, part_planner.with_clicks(part_planner.read_offer(part_map, setup, damaged), mine.clicks),
+                                                   checker, [], stage["agents"], past)
+
+        made = plan_it()
+        # a stage whose agents have no tool for words it carries is given its agents again and planned once more, as the route does
+        # (ADR-0237 amendment 9); a plan refused for anything else is not planned again here, so a bank's question shows it
+        left = orchestrator.left_undone(made)
+        if left and orchestrator.plan_again(stage, [], made.reason) and orchestrator.agents_again(assistant, stage, left, "part", [], damaged=damaged):
+            made = plan_it()
         answer.update(state=made.state, question=made.question, reason=made.reason, writer=made.writer, model=made.model)
         answer["unread"] = [*answer["unread"], *made.unread]
         if made.state != "proposed":
@@ -293,7 +303,8 @@ def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, A
         # before a part is held, the library's designs close to the sentence are shown as the requests route shows them (ADR-0215 am. 3)
         designs = None if held or question["project"] != "part" else part_start.library_for(question["ask"])[0]
         return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], held,
-                                                                         sized=question.get("sized", False), designs=designs))
+                                                                         sized=question.get("sized", False), designs=designs,
+                                                                         damaged=question.get("damaged")))
     stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
     chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
     return orchestrator_bank.next_as_got(chosen, reason)

@@ -31,9 +31,10 @@ def test_the_part_planner_offers_exactly_the_steps_the_list_fits_to_a_part():
 
 def test_each_step_is_carried_by_the_step_of_its_name_and_each_run_stands_for_the_service_its_tool_starts():
     for step in part_group.STEPS:
-        assert step.carries == step.name and step.route is None and step.fits == ("part",), step.id
+        # the form of a change to the damaged part shown is the damage run, worked again (ADR-0237 amendment 10)
+        assert step.carries == ("damage" if step.name == "change_damaged" else step.name) and step.route is None and step.fits == ("part",), step.id
         assert set(step.takes) <= set(part_planner.ARGS), f"{step.id} takes {sorted(set(step.takes) - set(part_planner.ARGS))}"
-        if step.name in part_planner.RUNS:
+        if step.carries in part_planner.RUNS:
             assert step.kind == "starts_run" and step.service in part_services.SERVICE_IDS, step.id
             assert part_tools.starting(step.service) is not None, f"{step.id}: no part tool starts {step.service}"
         elif step.name == "answer":

@@ -17,6 +17,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
+from test_damage_form import item
 from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, TAPE, plan, step
 from test_planner import scripted
 
@@ -93,6 +94,11 @@ PULL_FIRST_STEPS = (
 def said(**values: str) -> list[dict[str, str]]:
     """Each value a step copies from its sentence, by what it is."""
     return [{"what": what, "text": text} for what, text in values.items()]
+
+
+def changed(quote: str, *items: dict[str, str], plies: str = "", plies_words: str = "") -> dict:
+    """The one step a change to the damaged part shown is stated in (`damage_form`)."""
+    return plan(step("change_damaged", quote, walls=["W1"], changes=list(items), plies=plies.split(", ") if plies else [], plies_words=plies_words), service="repair")
 
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
@@ -585,22 +591,49 @@ ANSWERS: dict[str, dict | None] = {
     "There is a burn 1 inch wide in the middle of the panel, right through. Work out a step patch 60 mm across for it":
         plan(step("damage", "There is a burn 1 inch wide in the middle of the panel, right through", walls=["W1"],
                   quantities=said(damage="1 inch wide", at="in the middle of the panel", depth="right through", patch_width="60 mm across")), service="repair"),
-    "use 2 steps": plan(step("damage", "use 2 steps", walls=["W1"], quantities=said(steps="2 steps")), service="repair"),
+    "use 2 steps": changed("use 2 steps", item("steps", "2 steps", "2 steps")),
     "try it with FM 73 and make every step 5 mm long":
-        plan(step("damage", "try it with FM 73 and make every step 5 mm long", walls=["W1"],
-                  quantities=said(adhesive_name="FM 73", step_length="5 mm long")), service="repair"),
+        changed("try it with FM 73 and make every step 5 mm long", item("adhesive", "FM 73", "FM 73"), item("step_length", "5 mm", "every step 5 mm long")),
     "what if the damage was 30 mm wide and went right through":
-        plan(step("damage", "what if the damage was 30 mm wide and went right through", walls=["W1"],
-                  quantities=said(damage="30 mm wide", depth="right through")), service="repair"),
+        changed("what if the damage was 30 mm wide and went right through", item("damage_width", "30 mm", "30 mm wide"), item("damage_depth", "through", "went right through")),
     PULL_FIRST: plan(*PULL_FIRST_STEPS),
     "Add two more 45 degree plies, one on each face, and change the material to AS4/8552 with 0.19 mm plies. Then work out what the damaged panel carries now":
-        plan(step("add_plies", "Add two more 45 degree plies, one on each face", walls=["W1"], layup="45 degree", place="each_face",
-                  quantities=said(plies_added="two more", plies_each_face="one on each face")),
-             step("change_material", "change the material to AS4/8552 with 0.19 mm plies", walls=["W1"], material="as4-8552", value="0.19", unit="mm"),
-             step("damage", "Then work out what the damaged panel carries now", walls=["W1"]), service="repair"),
-    "could we try AS4/8552 instead?": plan(step("change_material", "could we try AS4/8552 instead?", walls=["W1"], material="as4-8552"), service=None),
-    "put another pair of 45s on it": plan(step("add_plies", "put another pair of 45s on it", walls=["W1"], layup="45s",
-                                               quantities=said(plies_added="another pair")), service=None),
+        changed("Add two more 45 degree plies, one on each face, and change the material to AS4/8552 with 0.19 mm plies", item("material", "as4-8552", "AS4/8552"),
+                item("ply_thickness", "0.19 mm", "0.19 mm plies"), plies="new 45, 1-16, new 45", plies_words="Add two more 45 degree plies, one on each face"),
+    "could we try AS4/8552 instead?": changed("could we try AS4/8552 instead?", item("material", "as4-8552", "AS4/8552")),
+    "put another pair of 45s on it": changed("put another pair of 45s on it", plies="new 45, 1-16, new 45", plies_words="another pair of 45s"),
+    "The hole is 30 mm across now, not 24 mm.": changed("The hole is 30 mm across now, not 24 mm", item("damage_width", "30 mm", "30 mm across")),
+    "Add two more 45 degree plies, one on each face. Work the damaged panel and its patch again.":
+        changed("Add two more 45 degree plies, one on each face", plies="new 45, 1-16, new 45", plies_words="Add two more 45 degree plies, one on each face"),
+    "The damage goes through all but the last 5 plies now.":
+        changed("The damage goes through all but the last 5 plies now", item("damage_depth", "11 plies", "through all but the last 5 plies", "16 - 5")),
+    "The damage reaches 18 mm from its middle in every direction.":
+        changed("The damage reaches 18 mm from its middle in every direction", item("damage_width", "36 mm", "reaches 18 mm from its middle in every direction", "2 * 18 mm")),
+    "Make it 40 mm across.": changed("Make it 40 mm across", item("damage_width", "40 mm", "40 mm across")),
+    "Lay the panel up again in IM7/8552 with two plies at 45, four at 0 and two at 45, then work the damaged panel again.":
+        changed("Lay the panel up again in IM7/8552 with two plies at 45, four at 0 and two at 45", item("material", "im7-8552", "IM7/8552"),
+                plies="new 45, new 45, new 0, new 0, new 0, new 0, new 45, new 45", plies_words="two plies at 45, four at 0 and two at 45"),
+    "The damage is 1.4 deep now.": changed("The damage is 1.4 deep now", item("damage_depth", "1.4 mm", "1.4 deep")),
+    "The damage sits 70 mm from the row of rivets now.":
+        changed("The damage sits 70 mm from the row of rivets now", item("damage_x", "70 mm", "70 mm from the row of rivets", "", "end-x-low")),
+    "Make the damage 25 % wider.": changed("Make the damage 25 % wider", item("damage_width", "30 mm", "25 % wider", "24 mm * (1 + 25 %)")),
+    "Plies 1 to 7 are cut now.": changed("Plies 1 to 7 are cut now", item("damage_depth", "7 plies", "Plies 1 to 7")),
+    "Turn the 90 degree plies to 45, then work the damaged panel again.":
+        changed("Turn the 90 degree plies to 45", plies="1-3, 4=45, 5-7, 8=45, 9=45, 10-12, 13=45, 14-16", plies_words="Turn the 90 degree plies to 45"),
+    "Make the panel AS4/8552 without changing how thick each ply is, then work the damaged panel again.":
+        changed("Make the panel AS4/8552 without changing how thick each ply is", item("material", "as4-8552", "AS4/8552"),
+                item("ply_thickness", "0.18288 mm", "without changing how thick each ply is")),
+    "Take the two middle plies out and work it again.":
+        changed("Take the two middle plies out", plies="1-7, 10-16", plies_words="Take the two middle plies out"),
+    "The cut-out runs from 85 mm to 121 mm from the clamped end now.":
+        changed("The cut-out runs from 85 mm to 121 mm from the clamped end now", item("damage_width", "36 mm", "from 85 mm to 121 mm from the clamped end", "121 mm - 85 mm"),
+                item("damage_x", "103 mm", "from 85 mm to 121 mm from the clamped end", "(85 mm + 121 mm) / 2", "end-x-low")),
+    "The damage sits 28 mm past the 10 mm hole.":
+        changed("The damage sits 28 mm past the 10 mm hole", item("damage_x", "78 mm", "28 mm past the 10 mm hole", "50 mm + 28 mm", "hole-W1-H1")),
+    "Switch the panel to AS4/8552, 3.04 mm thick in total.":
+        changed("Switch the panel to AS4/8552, 3.04 mm thick in total", item("material", "as4-8552", "AS4/8552"),
+                item("ply_thickness", "0.19 mm", "3.04 mm thick in total", "3.04 mm / 16")),
+    "Drop one of the 0 degree plies.": changed("Drop one of the 0 degree plies", plies="1, 2, 4-16", plies_words="Drop one of the 0 degree plies"),
 }
 
 

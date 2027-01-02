@@ -328,6 +328,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   const aside = stage === "proposed" ? "Nothing changes until you approve" : stage === "approving" ? "Approving…" : stage === "approved" ? "Approved by you"
     : stage === "stale" ? "Not applied" : "Put back in the message box";
   const of = planCase(plan);
+  const warnings = plan.steps.flatMap((s) => s.warnings ?? []);
   return (
     <div className="plan-card" data-testid="plan-card" data-state={stage} data-plan-state={plan.state} data-in-stage={inStage || undefined}>
       {inStage ? null : <div className="plan-head"><h4 data-testid="plan-heading">{heading}</h4><span className="plan-aside">{aside}</span></div>}
@@ -351,6 +352,13 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       {stage === "approving" ? waiting : null}
       {children}
       {of?.next && stage === "approved" && count.ended ? <p className="chat-note" data-testid="plan-next-case">Case {of.n + 1} of {of.of} is planned next, below.</p> : null}
+      {/* what the software doubts of its reading, right above the button that approves it (ADR-0237 amendment 11) */}
+      {warnings.length ? (
+        <div className="plan-warning" role="note" data-testid="plan-warning">
+          <strong>Check before you approve</strong>
+          {warnings.map((line) => <p key={line}>{line}</p>)}
+        </div>
+      ) : null}
       {stage === "proposed" || stage === "approving" ? (
         <div className="chat-actions">
           <button type="button" className="chat-primary" data-testid="plan-approve" disabled={stage === "approving"} onClick={onApprove}>

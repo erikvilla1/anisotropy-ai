@@ -38,7 +38,9 @@ def questions(route: str | None = None) -> list[dict[str, Any]]:
     for n, question in enumerate(bank()["questions"], 1):
         if route is None or question["route"] == route:
             out.append({**question, "id": f"{FEATURE}#{n}", "feature": FEATURE, "project": KIND_OF_PAGE[question["page"]],
-                        "part_held": question["page"] not in NO_PART_PAGES, "sized": bool(question.get("sized"))})  # sized: ADR-0215
+                        "part_held": question["page"] not in NO_PART_PAGES, "sized": bool(question.get("sized")),  # sized: ADR-0215
+                        # the page holds a damage it worked, with its patch: the model is told that alone (ADR-0237 amendment 9)
+                        "damaged": {"repaired": True} if question.get("damaged") else None})
     return out
 
 

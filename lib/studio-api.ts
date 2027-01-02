@@ -1623,6 +1623,8 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   damage?: Record<string, unknown> | null;
   /** a part's solve the page asks on three meshes, each finer by 1.5 (ADR-0189 amendment 2) */
   mesh_study?: boolean;
+  /** where the software doubts that the plan is what the message says, a plain sentence each, shown above Approve (ADR-0237 amendment 11) */
+  warnings?: string[];
   /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
   sweep?: PartSweep;
   /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling; or followed
@@ -1688,6 +1690,7 @@ function readPlanStep(value: unknown): PlanStep | null {
     ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
     ...(value.tool === "damage" && isObject(value.damage) ? { damage: value.damage } : {}),
     ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
+    ...(Array.isArray(value.warnings) && value.warnings.some(isText) ? { warnings: value.warnings.filter(isText) } : {}),
     ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
     ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}),
     ...(value.tool === "solve" && value.analysis === "progressive" && isObject(value.progressive) && isObject(value.progressive.setup)

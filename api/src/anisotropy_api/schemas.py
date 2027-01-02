@@ -2517,16 +2517,18 @@ class PlanStep(Contract):
     # a coupon's or a plate's change whose value the server worked out from values the sentence writes (ADR-0207 amendment 2): the
     # working, also said in the step's line; on that step alone
     derived: str | None = None
+    # where the software doubts that the plan is what the message says (ADR-0237 amendment 11): one plain sentence each, shown above Approve; on that step alone
+    warnings: list[str] | None = None
     # the place and the quantity an answer of a confirmed reading reads, so the page reads it with no model (ADR-0233): on that step alone
     read: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
-        `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, or `read`, ADR-0233), so no other kind's
+        `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, `read`, ADR-0233, or `warnings`, ADR-0237 amendment 11), so no other kind's
         contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "damage", "mesh_study", "sweep", "analysis", "progressive", "derived", "read"):
+        for key in ("design", "repair", "damage", "mesh_study", "sweep", "analysis", "progressive", "derived", "read", "warnings"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out

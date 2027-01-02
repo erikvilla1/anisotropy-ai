@@ -238,7 +238,7 @@ export type Question = {
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
   /** On page "part", with a `setup`: the page holds the damage and the patch its fixture was asked for (`asked`), as the page keeps those of
-   * the last damaged part it worked and sends them with a sentence (ADR-0237). */
+   * the last damaged part it worked and sends them with a sentence (ADR-0237). On route "stages", the orchestrator is told that alone. */
   damaged?: true;
   /** On page "part": the places clicked for the sentence, in the order clicked (ADR-0255), each as the model names it: "W1 E2", "W1 H1", a
    * corner "W1 E1/E2", a face "W3", or a face where the pointer was, "W1 @ 100,40,3". They go with it as `lib/part-clicks.ts` sends them. */
@@ -948,7 +948,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
     if (question.page === "part") { // the part's chat plans a message with the API (part-chat.tsx, ADR-0172) and nothing changes until the
       // plan is approved, so the page's own answer is the card's heading, as on a coupon's page; a question of rules or theory is answered
       // from our pages, whose sections the API finds (ADR-0127 amendment 1), so here its heading only says where it is answered from
-      if (readPartAsk(text, question.asking === "plan").route === "part-reference") {
+      if (readPartAsk(text, question.asking === "plan", !!question.damaged).route === "part-reference") {
         const routed: PartAsk = { route: "part-reference" };
         last = { route: routed.route, said: said("reference", "Answered from our reference pages", []), routed };
         continue;
@@ -1141,7 +1141,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       // a question the server asked on a setup not ready lists the steps read above it, the check aside, as PlanFrame does (ADR-0172
       // amendment 1)
       const read = plan.state === "question" ? plan.steps.filter((s) => s.tool !== "check").map((s) => `Read: ${s.line ?? s.tool}`) : [];
-      const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
+      const lines = plan.state === "proposed" ? [...plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`), ...plan.steps.flatMap((s) => s.warnings ?? []).map((w) => `Check before you approve: ${w}`)]
         : plan.state === "question" ? [...read, customerText(plan.question) ?? "Which region do you mean?"]
         : reasons.length ? reasons : [plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer."];

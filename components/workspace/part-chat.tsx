@@ -229,7 +229,7 @@ export function PartChat() {
       setAside(stillOpen.id, false);
       asking = stillOpen.ask;
     }
-    if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
+    if (readPartAsk(message, !!asking, !!damaged).route === "part-reference") { answerFromPages(message); return; }
     const mine = map ? [...clicks] : [];
     setClicks([]); // the tags go with the message
     const back = asking === null ? undefined : [...entries].reverse().find((e) => questionOf(e)?.ask === asking);

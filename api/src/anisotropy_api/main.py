@@ -5070,7 +5070,7 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     try:
         for stage in kept.stages:
             plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
-            shown = {key: value for key, value in stage.items() if key != "answered"}  # how a stage was picked up is the server's (amendment 17)
+            shown = {key: value for key, value in stage.items() if key not in ("answered", "agents_before")}  # how a stage was picked up, or given its agents again, is the server's (amendment 17)
             stages.append(StageOutput(**{**shown, "plan": None if plan is None else _plan_output(request, engine, plan),
                                          "step_agents": {} if plan is None else _step_agents(kept.kind, plan)}))
         made, _ = trace_calls(engine, kept.id)
@@ -5262,8 +5262,16 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         # a plan refused after its planner's two answers goes back once more, with why, before the request stops (amendment 16)
         if plan.state != "refused" or not orchestrator.plan_again(stage, [], plan.reason):
             break
-        spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
-        capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+
+        def over() -> str | None:
+            spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
+            return orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+
+        capped = over()
+        left = orchestrator.left_undone(plan) if not capped and "pick_again" in content else []
+        if left:  # its agents have no tool for these words: they are picked again before its last try (ADR-0237 amendment 9)
+            plan_stage = content["pick_again"](stage, left, calls) or plan_stage
+            capped = over()
         if capped:
             stage.pop("given_back", None)
             return {"state": "capped", "reason": capped}
@@ -5625,13 +5633,13 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 ANSWER_WITHIN = dt.timedelta(hours=2)  # how long after a stage's question a sentence that continues its own is read as the answer
 
 
-def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> tuple[str | None, Any]:
+def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str, listed: bool = True) -> tuple[str | None, Any]:
     """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14), and the request that asked it: the
     asker's latest request of this kind ended with a stage's plan asking, and this sentence is that one with words after it, as each
     page sends an answer. (None, None) otherwise, and when the earlier requests cannot be read: the stages are then listed as for any
-    sentence."""
+    sentence. With `listed` False, the request asked back before any stage was listed."""
     try:
-        earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN)
+        earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN, listed)
     except SQLAlchemyError:
         return None, None
     answer = None if earlier is None else orchestrator.answer_of(earlier.ask, ask)
@@ -5653,11 +5661,12 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
                     endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
-                    designs: list[dict[str, Any]] | None = None, known: Callable[[], orchestrator.Staged | None] = lambda: None,
-                    stopped: planner.Planned | None = None) -> AgentRequestOutput:
+                    designs: list[dict[str, Any]] | None = None, known: Callable[[bool], orchestrator.Staged | None] = lambda answered: None,
+                    stopped: planner.Planned | None = None, damaged: dict[str, Any] | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
-    before any call to the model; then as a project's request. `known` gives the stages code knows from what the page holds, and the
-    model is then not asked for them (ADR-0237). `stopped`: what the places clicked leave to ask, with no model asked (ADR-0255). `kept_input` is what the run record keeps of the body. `designs`: the
+    before any call to the model; then as a project's request. `known` gives the stages code knows from what the page holds, told whether
+    the sentence carries an answer, and the model is then not asked for them (ADR-0237). `damaged`: the damaged part the page holds, of which
+    that model is told only that it is there. `stopped`: what the places clicked leave to ask, with no model asked (ADR-0255). `kept_input` is what the run record keeps of the body. `designs`: the
     library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
@@ -5674,9 +5683,9 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
-            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: known() or orchestrator.make_stages(
+            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: known(answer is not None) or orchestrator.make_stages(
                 _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
-                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs))
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs, damaged=damaged))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -7856,7 +7865,7 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     """An engineer's sentence on a part read from a STEP file listed as stages (ADR-0191 amendment 11), as a repair's request is: a part
     is no kept project, so its map and setup come with the sentence and with every later call, read with the part plan's size limit
     (413) and checked first as the part's plan route checks them (422). Nothing of the map or the setup is shown to the model that
-    lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
+    lists the stages, only that the part has a damage that was worked, where it has one (ADR-0237 amendment 9), and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
     run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
     it is no model), the request goes with that model and is deleted with it, its stages' plans too. With `picks`, the places clicked are
     written into the sentence first (ADR-0255), and one that cannot be told is asked back with no model asked."""
@@ -7878,7 +7887,9 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     designs = None if held else _designs_for(request, actor, ask)[0]
     return _list_a_request(request, response, actor, "part", ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
                            sized=held and _is_sized(request, actor, problem.design), designs=designs,
-                           stopped=_click_stops(clicked), known=lambda: part_damage_plan.stages_known(ask, offers[0]) if offers else None)
+                           stopped=_click_stops(clicked), damaged=problem.damaged if held else None,
+                           known=lambda answered: None if not offers else part_damage_plan.stages_known(
+                               ask, offers[0], answered or _stage_answer(request, _records_engine(request), actor, "part", ask, listed=False)[0] is not None))
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -7909,18 +7920,27 @@ def advance_a_part_request(request_id: uuid.UUID, actor: Actor, request: Request
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
     return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance",
-                            _part_stage_content(request, actor, engine, problem), _plan_stage_of_a_part(request, actor, engine, kept, problem))
+                            _part_stage_content(request, actor, engine, problem, kept.ask), _plan_stage_of_a_part(request, actor, engine, kept, problem))
 
 
-def _part_stage_content(request: Request, actor: str, engine, problem: PartAdvanceIn) -> dict[str, Any]:
+def _part_stage_content(request: Request, actor: str, engine, problem: PartAdvanceIn, whole: str = "") -> dict[str, Any]:
     """What a part's stage that only reads is read from (ADR-0221 amendment 1): the map and the setup sent with the step, the solve
     the page names, and what plans a step a verification's round offers: the part's planner on that map and setup, by the FEA agent
-    alone where stages are planned by their agents (`agents_plan`)."""
+    alone where stages are planned by their agents (`agents_plan`). There, `pick_again` gives a stage its agents again when they have no
+    tool for words it carries, and answers with what plans it by them (`orchestrator.agents_again`, ADR-0237 amendment 9)."""
+    alone = bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
+
     def plan_step(sentence: str, calls: list[ModelCall]) -> PlanOutput:
-        alone = bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
         return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, ["fea"] if alone else None)(sentence, calls)
 
-    return {"part_map": problem.part_map, "setup": problem.setup, "job_id": problem.job_id, "plan_step": plan_step}
+    def pick_again(stage: dict[str, Any], left: list[str], calls: list[ModelCall]) -> Callable[[str], PlanOutput] | None:
+        if not orchestrator.agents_again(_assistant(request, actor), stage, left, "part", calls, _is_sized(request, actor, problem.design), problem.damaged):
+            return None
+        plan = _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]), problem.damaged, picks_sent(problem.picks), whole)
+        return lambda sentence: plan(sentence, calls)
+
+    content = {"part_map": problem.part_map, "setup": problem.setup, "job_id": problem.job_id, "plan_step": plan_step}
+    return {**content, "pick_again": pick_again} if alone and problem.part_map is not None and problem.setup is not None else content
 
 
 @app.post(PART_REQUESTS + "/{request_id}/stages/{n}/round", response_model=AgentRequestOutput)

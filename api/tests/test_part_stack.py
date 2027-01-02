@@ -12,6 +12,7 @@ from anisotropy_api import part_stack
 
 from part_check import checker, part_map
 from test_part_damage_plan import SETUP
+from test_damage_form import item
 from test_part_planner import plan, step
 
 STACK = [45, 45, 90, -45, 45, 0, 45, 90, -45, 0, 0, -45, 90, 45, 0, -45, 90, 45, 45]  # FAA TC-24/38 panel 2, as fea/tests/test_damaged_part.py
@@ -42,6 +43,11 @@ def planned(sentence, *steps, setup=None, damaged=None, check=checker):
     return pp.check_part_plan(plan(*steps), sentence, offer, check)
 
 
+def form(sentence, plies="", words="", *items):
+    """A change to the damaged part shown (`damage_form`): its plies as they then are, one by one, and each new value."""
+    return step("change_damaged", sentence, walls=["W1"], changes=list(items), plies=plies.split(", ") if plies else [], plies_words=words)
+
+
 def left(out, setup=None) -> dict:
     """The setup the plan's approval makes, as the server makes it again from the kept steps."""
     assert out.ok and out.question is None, (out.reasons, out.question)
@@ -54,8 +60,8 @@ def angles(setup, n=0):
 
 def test_one_sentence_adds_plies_changes_the_material_and_works_the_damage_again():
     sentence = f"{ADD}, and {SWAP}, 0.19 mm a ply. How much load does the damaged panel carry now?"
-    out = planned(sentence, add(), swap(f"{SWAP}, 0.19 mm a ply", value="0.19", unit="mm"),
-                  step("damage", "How much load does the damaged panel carry now?"), damaged=HELD)
+    out = planned(sentence, form(sentence, f"new 45, 1-{len(STACK)}, new 45", ADD, item("material", "as4-8552", SWAP), item("ply_thickness", "0.19 mm", "0.19 mm a ply")),
+                  damaged=HELD)
     assert [s["tool"] for s in out.steps] == ["add_plies", "change_material", "check", "damage"], (out.reasons, out.question)
     after = left(out)
     assert angles(after) == [45, *STACK, 45]
@@ -70,31 +76,32 @@ def deep(plies, side="side_a", wall="W1") -> dict:
     return {**HELD, "damage": {**HELD["damage"], "wall": wall, "depth": {"plies": plies, "from": side}}}
 
 
-@pytest.mark.parametrize("plies, side, given, says", [
-    (4, "side_a", {}, "The damage stays 4 plies deep from side A: it now takes in the added ply and 3 of the old ones. Say its depth if that is not so"),
-    (4, "side_b", {}, "from side B: it now takes in the added ply and 3 of the old ones"),
-    (1, "side_a", {}, "The damage stays 1 ply deep from side A: it now takes in the added ply and none of the old ones"),
-    (4, "side_a", {"total": "two more", "each": None, "place": "side_a", "quote": "Add two more 45 degree plies on side A"}, "takes in the 2 added plies there and 2 of the old ones"),
-    (1, "side_a", {"total": "two more", "each": None, "place": "side_a", "quote": "Add two more 45 degree plies on side A"}, "takes in 1 of the 2 added plies there and none of the old ones"),
-    (4, "side_a", {"total": "two more", "each": None, "place": "side_b", "quote": "Add two more 45 degree plies on side B"}, None),
-    (4, "side_a", {"total": "two more", "each": None, "place": "middle", "quote": "Add two more 45 degree plies in the middle"}, None),
-    (9, "side_b", {"total": "two more", "each": None, "place": "middle", "quote": "Add two more 45 degree plies in the middle"}, "from side B: it now takes in 1 of the 2 added plies there and 8 of the old ones"),
+@pytest.mark.parametrize("plies, side, words, listed, says", [
+    (4, "side_a", ADD, "new 45, 1-16, new 45", "The damage stays 4 plies deep from side A: it now takes in the added ply and 3 of the old ones. Say its depth if that is not so"),
+    (4, "side_b", ADD, "new 45, 1-16, new 45", "from side B: it now takes in the added ply and 3 of the old ones"),
+    (1, "side_a", ADD, "new 45, 1-16, new 45", "The damage stays 1 ply deep from side A: it now takes in the added ply and none of the old ones"),
+    (4, "side_a", "Add two more 45 degree plies on side A", "new 45, new 45, 1-16", "takes in the 2 added plies there and 2 of the old ones"),
+    (1, "side_a", "Add two more 45 degree plies on side A", "new 45, new 45, 1-16", "takes in 1 of the 2 added plies there and none of the old ones"),
+    (4, "side_a", "Add two more 45 degree plies on side B", "1-16, new 45, new 45", None),
+    (4, "side_a", "Add two more 45 degree plies in the middle", "1-8, new 45, new 45, 9-16", None),
+    (9, "side_b", "Add two more 45 degree plies in the middle", "1-8, new 45, new 45, 9-16", "from side B: it now takes in 1 of the 2 added plies there and 8 of the old ones"),
 ])
-def test_plies_added_inside_the_damages_depth_are_said_before_the_plan_is_approved(plies, side, given, says):
+def test_plies_added_inside_the_damages_depth_are_said_before_the_plan_is_approved(plies, side, words, listed, says):
     """Damage counted in plies keeps its count, so plies added at its side change which plies it means (ADR-0237 amendment 8)."""
-    out = planned(given.get("quote", ADD), add(**given), setup=panel(STACK[:16]), damaged=deep(plies, side))
+    out = planned(words, form(words, listed, words), setup=panel(STACK[:16]), damaged=deep(plies, side))
     assert out.ok and out.question is None, (out.reasons, out.question)
     assert (says in out.steps[0]["line"]) if says else ("damage" not in out.steps[0]["line"])
 
 
 def test_damage_through_the_wall_on_another_wall_or_said_anew_is_not_said_to_take_in_the_added_plies():
-    assert "damage" not in planned(ADD, add(), damaged=HELD).steps[0]["line"]
+    listed = f"new 45, 1-{len(STACK)}, new 45"
+    assert "damage" not in planned(ADD, form(ADD, listed, ADD), damaged=HELD).steps[0]["line"]
     ask = "How much load does the damaged panel carry now?"
-    kept = planned(f"{ADD}. {ask}", add(), step("damage", ask), damaged=deep(4))
+    kept = planned(f"{ADD}. {ask}", form(ADD, listed, ADD), damaged=deep(4))
     assert "it now takes in the added ply and 3 of the old ones" in kept.steps[0]["line"]
     assert kept.steps[-1]["damage"]["damage"]["depth"] == {"plies": 4, "from": "side_a"}
     anew = "How much load does the panel carry with the damage 5 plies deep?"
-    said = planned(f"{ADD}. {anew}", add(), step("damage", anew, quantities=[{"what": "depth", "text": "5 plies deep"}]), damaged=deep(4))
+    said = planned(f"{ADD}. {anew}", form(ADD, listed, ADD, item("damage_depth", "5 plies", "5 plies deep")), damaged=deep(4))
     assert "takes in" not in said.steps[0]["line"] and said.steps[-1]["damage"]["damage"]["depth"]["plies"] == 5
     change = {"action": "add_plies", "walls": ["W1"], "angles": [45.0], "place": "side_a"}
     assert part_stack.damage_words(change, panel(), deep(4, wall="W2")) == ""

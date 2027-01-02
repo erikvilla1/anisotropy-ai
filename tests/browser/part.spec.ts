@@ -1282,6 +1282,31 @@ const DAMAGE_PLAN = planner("part-plan-damage"), DAMAGE_APPROVAL = planner("part
 const DAMAGE_STATES = DAMAGE.polls.at(-1).result.states;
 const kN = (newtons: number): string => `${shown(newtons / 1e3)} kN`;
 
+// A doubt of the wording stands on the plan, right above the button that approves it, and blocks nothing (ADR-0237 amendment 11).
+test("a plan that carries a warning shows it above Approve, and one without shows none", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const warning = 'Your message says "on the bottom". This plan has the damage on side A, the top.';
+  const warned = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000003", steps: DAMAGE_PLAN.steps.map((s: { tool: string }) => (s.tool === "damage" ? { ...s, warnings: [warning] } : s)) };
+  const clean = { ...DAMAGE_PLAN, id: "5d1f2c3a-7777-4888-9999-000000000004", ask: "The damage is on side A" };
+  await api(page, DAMAGED_PANEL, [warned, clean], DAMAGE_APPROVAL, PANEL.polls, undefined, undefined, { polls: DAMAGE.polls, fields: DAMAGE.fields });
+  await drop(page, "panel.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, DAMAGE_PLAN.ask);
+  const note = page.getByTestId("plan-warning");
+  await expect(note).toContainText(warning);
+  const [box, approve] = [await note.boundingBox(), await page.getByTestId("plan-approve").boundingBox()];
+  expect(box!.y + box!.height).toBeLessThanOrEqual(approve!.y);
+  await expect(page.getByTestId("plan-approve")).toBeEnabled();
+  await note.scrollIntoViewIfNeeded();
+  await page.getByTestId("plan-approve").scrollIntoViewIfNeeded();
+  if (process.env.WARNING_SHOT) await page.screenshot({ path: process.env.WARNING_SHOT });
+  await say(page, clean.ask);
+  await expect(page.getByTestId("plan-card")).toHaveCount(2);
+  await expect(page.getByTestId("plan-card").last().getByTestId("plan-warning")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("damage on a part: drawn before it is approved, solved in stages, its three loads side by side, the patch and each state over the model, and a follow-up keeps it (ADR-0237)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

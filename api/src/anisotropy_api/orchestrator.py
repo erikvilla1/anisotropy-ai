@@ -183,6 +183,23 @@ def is_shape_stage(stage: dict[str, Any]) -> bool:
     return stage.get("agents") == [SHAPE_AGENT]
 
 
+# A part whose damage was worked (ADR-0237 amendment 9): the model that lists the stages is told that the part held has one, and whether
+# it has a patch, and nothing else of it. Told nothing, it answered that a new size of the hole was not something the agents here do, and
+# gave a sentence that added plies to the agent of the damage alone, which cannot add one.
+DAMAGED_RULE = ("The part held has a damage the engineer stated, a hole, a dent, a crack or a burn, and the loads it carries with it were "
+                "worked. The damage's size, its depth and where it is are the repair agent's to change, and so are the patch's values and "
+                "working the damaged part again. When the sentence also changes the plies, the material, the supports or the loads, the "
+                "agents that make those changes go in one stage with the repair agent, since the damaged part is worked on what they "
+                "leave. A change of the plies, the material, the supports or the loads alone is the stage of the agents that make it. "
+                "A hole drawn in the part's own shape is no damage, and its size is not the repair agent's to change.")
+
+
+def holds_damage(damaged: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the model that lists the stages is told of the damaged part the page holds (`part_planner.Offer.damaged`): that there is one,
+    and whether its last run had a patch. No size, no place and no name of the engineer's file. None where the page holds none."""
+    return None if damaged is None else {"rule": DAMAGED_RULE, "with_a_patch": damaged.get("repaired") is not False}
+
+
 def _held_as(kind: str, part_held: bool, sized: bool) -> None:
     if sized and (not part_held or kind != "part"):
         raise ValueError("only a held part is a library design whose sizes change: sized goes with part_held, on a part")
@@ -228,10 +245,10 @@ def shared_tools(kind: str) -> list[dict[str, str]]:
 
 
 def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None, part_held: bool = True, sized: bool = False,
-                designs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                designs: list[dict[str, Any]] | None = None, damaged: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the model is shown to choose the stages: the sentence, the kind of project, the most stages, the agents and the tools any
-    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself. Before a part
-    is held, `designs` (what `part_start.library_for` finds for the sentence) are shown by name with `LIBRARY_DESIGNS_RULE`."""
+    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself, except that a
+    part held has a damage that was worked (`holds_damage`, ADR-0237 amendment 9). Before a part is held, `designs` (what `part_start.library_for` finds for the sentence) are shown by name with `LIBRARY_DESIGNS_RULE`."""
     view: dict[str, Any] = {"sentence": sentence, "project": kind, "most_stages": MAX_STAGES, "agents": offer(kind, part_held, sized),
                             "tools_of_any_working_stage": shared_tools(kind)}
     if not part_held:
@@ -242,6 +259,8 @@ def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None,
             view["library_designs"] = {"rule": LIBRARY_DESIGNS_RULE, "designs": library_designs(designs)}
     if sized:
         view["part_is_a_design"] = PART_IS_A_DESIGN
+    if part_held and kind == "part" and damaged is not None:
+        view["part_is_damaged"] = holds_damage(damaged)
     if refused is not None:
         view["refused"] = refused
     return view
@@ -668,6 +687,47 @@ def plan_again(stage: dict[str, Any], steps: list[dict[str, Any]], reason: str |
     return True
 
 
+def left_undone(plan: Any) -> list[str]:
+    """The words of a refused plan's stage that no tool of the stage's agents covers, as its planner listed them (`not_offered`); none
+    for a plan refused for anything else. `plan` is the plan as kept or as answered: its state and the words it left unread."""
+    get = plan.get if isinstance(plan, dict) else lambda key: getattr(plan, key, None)
+    if get("state") != "refused":
+        return []
+    parts = [part if isinstance(part, dict) else part.model_dump() for part in get("unread") or []]
+    return [part["quote"] for part in parts if part.get("reason") == "not_offered"]
+
+
+def agents_again(assistant: Any, stage: dict[str, Any], left: list[str], kind: str, calls: list, sized: bool = False,
+                 damaged: dict[str, Any] | None = None) -> bool:
+    """A stage whose agents have no tool for words it carries (`left`) is given its agents again, once (ADR-0237 amendment 9): the model is
+    shown its choice with those words and lists the stage anew, on the stage's own words. True, and the stage holds the agents it had
+    with the ones added, when the new list is one working stage that adds an agent. Otherwise False, and the stage keeps its agents:
+    those had the tools of their work, so none is taken away, and a change of the part's shape is a stage of its own that another
+    stage does not turn into. The stage is planned again on its last try either way (`plan_again`)."""
+    if not left or stage.get("agents_before") or stage["only_reads"]:
+        return False
+    sentence = sentence_of(stage["words"])
+    mine = {key: stage[key] for key in ("agents", "does", "words")}
+    refused = {"list": {"stages": [{**mine, "from_result": False}], "question": None},
+               "reasons": [f"the agents of the stage, {', '.join(stage['agents'])}, have no tool for {'; '.join(f'“{words}”' for words in left)}: "
+                           "give the one stage again with every agent whose tools its words need"]}
+    reading = _billed(calls, assistant.stages(stages_view(sentence, kind, refused, sized=sized, damaged=damaged), stages_schema(kind, sized=sized),
+                                              specialists.orchestrator().instructions("stages")))
+    if reading.raw is None:
+        return False
+    found = check_stages(reading.raw, sentence, kind, sized=sized, plain_lines=True, whole=True)
+    if not found.ok or len(found.stages) != 1 or found.stages[0]["only_reads"]:
+        return False
+    picked = set(found.stages[0]["agents"]) - set(stage["agents"])
+    if not picked or (sized and picked & {SHAPE_AGENT, STUDY_AGENT}):
+        return False
+    both = [a for a in offer(kind, sized=sized) if a["name"] in picked or a["name"] in stage["agents"]]
+    stage.update(agents_before=stage["agents"], agents=[a["name"] for a in both], shown=[a["shown_as"] for a in both], does=found.stages[0]["does"])
+    if stage.get("given_back"):
+        stage["given_back"]["reasons"].append(f"the stage now also has the tools of the agents added to it: {', '.join(sorted(picked))}")
+    return True
+
+
 REFUSED_LEAD = "No plan for this stage passed the checks, so nothing was changed"
 REFUSED_NEXT = "Say that part again in other words, or set it yourself on the page"
 
@@ -770,7 +830,8 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
 
 
 def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True, answer: str | None = None,
-                sized: bool = False, sizes_mm: list[Decimal] | None = None, designs: list[dict[str, Any]] | None = None) -> Staged:
+                sized: bool = False, sizes_mm: list[Decimal] | None = None, designs: list[dict[str, Any]] | None = None,
+                damaged: dict[str, Any] | None = None) -> Staged:
     """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
     with no model (the page then asks the open page's planner as before). `answer` is the part of the sentence that answers a stage's
     question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`). A list of one stage that works
@@ -778,7 +839,8 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     the sentence in no stage is refused like any other fault of a list, so the model is asked once more with what it left out
     (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths. Before a part is held, a sentence that is a page's own
     work ends `done` with that page (`opens`) and its fixed reason, and no stage (amendment 21); `designs` are the library's designs
-    close to the sentence, shown by name before a part is held (ADR-0215 amendment 3)."""
+    close to the sentence, shown by name before a part is held (ADR-0215 amendment 3). `damaged` is the damaged part the page holds, of
+    which the model is told only that it is there (`holds_damage`)."""
     sentence, answer = decimal_points(sentence, fractions=False), None if answer is None else decimal_points(answer, fractions=False)
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
@@ -786,7 +848,7 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
                              sizes_mm)
 
     # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
-    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized, designs),
+    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized, designs, damaged),
                                       stages_schema(kind, part_held, sized), system, check, "list", lambda raw: check(raw, True))
     if reading is None:
         return Staged("unavailable", reason=reason)
