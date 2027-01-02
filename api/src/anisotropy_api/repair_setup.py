@@ -381,7 +381,7 @@ class _Work:
                     self.note("taper", "step_from_size", f"A cut {self.write(outer, 'length')} across at the top and {self.write(damage, 'length')} at the bottom makes each step {self.write(length, 'length')} long.", "read")
                     return [length]
                 if run > 0:
-                    self.note("taper", "ledges", f"The cut is {self.write(outer, 'length')} across at the top and {self.write(damage, 'length')} at the bottom, {self.write(run, 'length')} on each side. How long is each of the {self.steps} steps?", "check",
+                    self.note("taper", "ledges", f"The cut is {self.write(outer, 'length')} across at the top and {self.write(damage, 'length')} at the bottom, {self.write(run, 'length')} on each side. How long is each of the {self.steps} steps, {self.write(fewer, 'length')} or {self.write(all_, 'length')}?", "check",
                               ("ledges", (("fewer", f"{self.write(fewer, 'length')}: the last step is the bottom of the cut"), ("all", f"{self.write(all_, 'length')}: every step is a ledge"))))
                 return []
             if past is not None:
@@ -1165,7 +1165,7 @@ def _average(work: _Work, out: Case, wants: set[str], load: Decimal | None) -> b
                  "members": {member: number(None if (own := strength(member)) is None or whole is None else own * whole, line) for member in ("laminate", "patch")},
                  "across": number(None if damage is None or not run else damage + 2 * run, length)}
     work.note("taper", "average_shear", "The words give no stiffness for the members or the glue, and these questions do not need it. I work the average shear: the load over the length of the slope."
-              if work.along("laminate") is None or not work.glue().get("shear_modulus") else "These questions take only the average shear: the load over the length of the slope." if not _even(work) else "Both sides of the scarf are alike, so the shear is even along the slope: the load over its length.")
+              if work.along("laminate") is None or not work.glue().get("shear_modulus") else "For the average shear I take the load over the length of the slope." if not _even(work) else "Both sides of the scarf are alike, so the shear is even along the slope: the load over its length.")
     return True
 
 
@@ -1326,7 +1326,9 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
         one = run.one
         if one.get("compares"):
             if i == 0 or made_of.runs[i - 1].n != run.n:
-                out["answers"].append({"n": run.n, "what": "compare", "quote": one["quote"], **_compared([each for each in made_of.runs if each.n == run.n], answer)})
+                out["answers"].append({"n": run.n, "what": "compare", "quote": one["quote"], **_compared(said, [each for each in made_of.runs if each.n == run.n], answer)})
+                if out["answers"][-1]["value"] is not None and not out["caution"]:
+                    out["caution"] = UPPER_ESTIMATE if made_of.kind == "scarf" else NOT_A_STRENGTH
             continue
         held, changes = _worked_on(said, run, made_of.runs)
         out["cases"] += bool(changes)
@@ -1363,11 +1365,22 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
 NEXT_TO_NONE = 0.02  # of the larger: two answers this near are the same to a hand calculation
 
 
-def _compared(runs: list[Run], answer: Any) -> dict[str, Any]:
+def _as_it_stands(said: dict[str, Any], runs: list[Run]) -> str:
+    """The repair without a change, named by its own size of what the other cases change: each change's words with the number the repair has."""
+    names = []
+    for change in {each["key"]: each for run in runs for each in run.changes}.values():
+        own, number = said["values"].get(change["key"], []), re.search(r"\d+(?:\.\d+)?(?![\d,/])", change["words"])
+        if len(own) != 1 or "si" not in change or number is None or change.get("lowered") or not Decimal(change["si"]) or not Decimal(number[0]):
+            return "the repair as described"
+        names.append(f"{change['words'][:number.start()]}{shown(float(Decimal(own[0]) * Decimal(number[0]) / Decimal(change['si'])))}{change['words'][number.end():]}")
+    return ", ".join(names) or "the repair as described"
+
+
+def _compared(said: dict[str, Any], runs: list[Run], answer: Any) -> dict[str, Any]:
     """Which of the cases carries most, or strains its glue least, and by how much: from the same numbers that answer the other questions."""
     got, left = [], []
     for run in runs:
-        name = ", ".join(each["words"] for each in run.changes) or "the repair as described"
+        name = ", ".join(each["words"] for each in run.changes) or _as_it_stands(said, runs)
         made = None if run.held.problem or run.held.missing or run.held.waits or run.held.table is None else answer(run.held, run.one)
         (left if made is None or made["value"] is None else got).append((name, made))
     if len(got) < 2:
@@ -1377,7 +1390,7 @@ def _compared(runs: list[Run], answer: Any) -> dict[str, Any]:
     (best, first), (worst, last) = got[0], got[-1]
     unit, high, low = first["unit"], max(first["value"], last["value"]), min(first["value"], last["value"])
     sizes = "; ".join(f"{name}: {shown(made['value'])} {unit}" for name, made in got)
-    of = "load carried" if carried else "shear stress in the glue"
+    of = ("load carried" if runs[0].held.kind == "scarf" else "load where the glue first yields") if carried else "shear stress in the glue"
     if low <= 0 or high / low - 1 <= NEXT_TO_NONE:
         words = f"It makes next to no difference to the {of}, by this calculation. {sizes[:1].upper()}{sizes[1:]}."
     else:

@@ -66,7 +66,7 @@ def graded(want: dict[str, Any], got: dict[str, Any] | None) -> dict[str, list[s
     if more:
         out["nothing else read"] = more
     for of, plies in want.get("layups", {}).items():
-        had = "/".join(f"{angle:g}" for angle in said["layups"].get(of, []))
+        had = "/".join(f"{angle:g}" for angle in next((said["layups"][name] for name in of.split("|") if name in said["layups"]), []))
         if had != plies:
             out["layups"].append(f"{of} is {had or None}, not {plies}")
     for key in ("sense", "through", "across"):

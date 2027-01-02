@@ -346,9 +346,12 @@ def test_what_is_said_of_one_side_as_the_same_as_the_other_is_carried_either_way
 
 
 def test_two_whole_plans_are_two_cases_and_the_better_one_is_named():
-    told("30", "With 8 mm steps, plies in each step 1", "With 16 mm steps, plies in each step 2", "Better by the load carried: 8 mm steps")
+    told("30", "With 8 mm steps, plies in each step 1", "With 16 mm steps, plies in each step 2", "Better by the load where the glue first yields: 8 mm steps")
     assert sum(each.startswith("The margin") or "margin is" in each for each in words("30")) == 2
-    told("35", "0.3 mm, 1.52 times")
+    asked = RAW["35"]["asks"][0]
+    for raw in (RAW["35"], RAW["35"] | {"asks": [asked | {"changed": asked["changed"][:1]}]}):  # the repair as it stands is named by its own size
+        got = repair_reader.worked(repair_reader.judge(raw, BANK["35"]["ask"])[0])
+        assert "0.3 mm, 1.52 times the load of the glue's thickness 0.13 mm" in got["answers"][0]["words"] and got["caution"].startswith("Not the repair's strength")
 
 
 @pytest.mark.parametrize(("pick", "length"), [("fewer", "15"), ("all", "11.25")])

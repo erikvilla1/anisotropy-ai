@@ -992,7 +992,7 @@
       "load.force_per_width": 200000.0
      },
      "layups": {
-      "laminate": "45/-45/0/90/90/0/-45/45"
+      "laminate|both": "45/-45/0/90/90/0/-45/45"
      },
      "sense": "tension",
      "asks": [
@@ -1179,7 +1179,7 @@
      "sense": "tension",
      "through": true,
      "asks": [
-      "holds",
+      "holds|elastic_limit_load",
       "margin"
      ]
     },
