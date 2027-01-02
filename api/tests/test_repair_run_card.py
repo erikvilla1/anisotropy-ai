@@ -111,11 +111,11 @@ def test_a_new_ply_or_adhesive_says_which_old_values_it_leaves_behind():
                        "was": "Shear modulus 1000 MPa, bondline thickness 0.1 mm, shear strength 30 MPa"}
 
 
-def test_a_repair_begun_by_the_plan_says_each_value_it_states_as_a_change_and_its_defaults_as_what_the_run_takes():
+@pytest.mark.parametrize("begun", [{"units": "mm-MPa"}, {}], ids=["units-alone", "nothing"])
+def test_a_repair_begun_by_the_plan_says_each_value_it_states_as_a_change_and_its_defaults_as_what_the_run_takes(begun):
     stated = [{"path": "units", "text": "mm-MPa"}, {"path": "parent.library", "text": "im7-8552"}, *({"path": "parent.layup", "value": a} for a in (0, 45, -45, 90)), {"path": "damage.diameter", "value": 25.0},
               {"path": "steps.count", "value": 2}, {"path": "steps.length", "value": 10.0}, {"path": "steps.plies", "value": 1}, {"path": "kind", "text": "flush"}, {"path": "adhesive.shear_modulus", "value": 900.0}, {"path": "adhesive.thickness", "value": 0.1},
               {"path": "adhesive.shear_strength", "value": 30.0}]
-    begun = {"units": "mm-MPa"}
     card = repair_run_card.of(begun, [step("describe", action="describe", stated=stated), step("answer")])
     rows = {c["what"]: c for c in card["changes"]}
     assert all(c["was"] is None for c in rows.values())
@@ -129,6 +129,9 @@ def test_a_plan_that_puts_the_repair_in_other_units_moves_no_value():
     card = repair_run_card.of(EXAMPLE, [step("describe", action="describe", stated=[{"path": "units", "text": "US"}]), step("answer")])
     assert card["changes"] == []
     assert "Shear strength 4.35113 ksi" in str(card["worked_at"])
+    solved = repair_run_card.of(REPAIRS["flat"], [step("describe", action="describe", stated=[{"path": "units", "text": "US"}]), step("solve")])
+    size, = [v for r in solved["rest"] if r["what"] == "Finite element model" for v in r["values"] if "elements at most" in v.lower()]
+    assert " in long" in size and " mm " not in size, "the run's own sizes are in the units the plan leaves"
 
 
 def test_the_load_a_run_to_failure_does_not_use_says_so():

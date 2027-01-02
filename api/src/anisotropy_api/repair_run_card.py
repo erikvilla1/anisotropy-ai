@@ -220,15 +220,14 @@ def _condition(table: dict[str, Any]) -> str:
 
 def _runs(file: dict[str, Any], steps: list[dict[str, Any]], repair: Repair, tools: set[str]) -> Iterator[Said]:
     """How each run of the plan is worked: what its step says of it, and what the software sets."""
-    at = file
-    system = UNIT_SYSTEMS[file["units"]]
+    at = file  # nothing at all where the plan states the repair itself: the units are read from what its steps leave
     target = None
     for step in steps:
         tool, change = step.get("tool"), step.get("change") or {}
         if tool in (*planner_kinds.REPAIR_CHANGES, "use_pick"):
             at = change_repair(at, RepairChange(**change))
         elif tool == "sweep":
-            target = yield from _sweep(at, change, system)
+            target = yield from _sweep(at, change, UNIT_SYSTEMS[at["units"]])
         elif tool == "solve":
             if not repair.external:
                 yield Said(("solve", "cut_faces"), "Solve of the slice", "the adhesive on the cut faces bonded" if change.get("cut_faces") == "bonded" else
@@ -243,7 +242,7 @@ def _runs(file: dict[str, Any], steps: list[dict[str, Any]], repair: Repair, too
             yield Said((tool, "pull"), _LOADS, words, True)
     if tools & SLICES:
         for tool in sorted(tools & SLICES, key=("solve", "bond", "plies").index):
-            scale, unit = system["length"]
+            scale, unit = UNIT_SYSTEMS[at["units"]]["length"]
             size = float(f"{repair.adhesive.thickness_m / FINE_PER_BONDLINE[tool] / scale:.4g}")
             yield Said((tool, "mesh"), "Finite element model", f"elements at most {number(size)} {unit} long beside the edges of the bond "
                        f"{ {'solve': 'in the solve', 'bond': 'as the bond is followed', 'plies': 'as the plies are followed'}[tool]}")

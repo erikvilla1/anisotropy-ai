@@ -167,7 +167,93 @@
   "withheld": false,
   "run_id": null,
   "cases": [],
-  "case": null
+  "case": null,
+  "run_card": {
+   "changes": [
+    {
+     "what": "Load",
+     "now": "100 N/mm of width, pulling",
+     "was": null
+    },
+    {
+     "what": "Adhesive",
+     "now": "Shear modulus 1000 MPa, bondline thickness 0.1 mm, shear strength 30 MPa",
+     "was": null
+    },
+    {
+     "what": "Repair",
+     "now": "A flush patch in a stepped cut, 4 steps, 1 ply in each step, step length 12.5 mm, damage diameter 25 mm",
+     "was": null
+    },
+    {
+     "what": "Laminate",
+     "now": "[45/0/−45/90/90/−45/0/45], 8 plies, from the bottom face up",
+     "was": null
+    },
+    {
+     "what": "Laminate ply",
+     "now": "IM7 / 8552, E1 158510 MPa, E2 8963.18 MPa, G12 4688.43 MPa, nu12 0.316, ply thickness 0.18288 mm, fibres one way",
+     "was": null
+    },
+    {
+     "what": "Laminate ply, not used by this run",
+     "now": "F1t 2500.66 MPa, F1c 1716.38 MPa, F2t 64.0523 MPa, F2c 285.719 MPa, F6 91.1487 MPa",
+     "was": null
+    },
+    {
+     "what": "Patch ply",
+     "now": "The same as the laminate's",
+     "was": null
+    }
+   ],
+   "stops": null,
+   "worked_at": [
+    {
+     "what": "Laminate ply",
+     "values": [
+      "Test condition: 70 °F (21.1 °C), dry as fabricated"
+     ]
+    }
+   ],
+   "rest": [
+    {
+     "what": "Panel, not used by this run",
+     "values": [
+      "Held flat on its back face"
+     ]
+    },
+    {
+     "what": "Repair",
+     "values": [
+      "Round"
+     ]
+    },
+    {
+     "what": "Patch",
+     "values": [
+      "[90/−45/0/45], 4 plies, from the laminate up"
+     ]
+    },
+    {
+     "what": "Cover plies",
+     "values": [
+      "None"
+     ]
+    },
+    {
+     "what": "Left out",
+     "values": [
+      "Temperature, moisture, repeated loading and buckling"
+     ]
+    },
+    {
+     "what": "Method",
+     "values": [
+      "Its own numerical settings are fixed and not listed here"
+     ]
+    }
+   ]
+  }
  },
  "repair": {
   "units": "mm-MPa",
