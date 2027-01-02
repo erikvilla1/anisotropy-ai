@@ -221,7 +221,7 @@ def test_every_field_of_the_record_has_words_and_one_with_none_still_prints(monk
         repair, load = repair_from_dict(REPAIRS[name])
         rows = {v.what.split(",")[0] for v in repair_run_card.said_of(repair, load, REPAIRS[name], {"plies"})}
         assert rows <= set(repair_run_card.ORDER), rows - set(repair_run_card.ORDER)
-    monkeypatch.delitem(repair_run_card.WORDS, ("damage_diameter_m",))
+    monkeypatch.setattr(repair_run_card, "WORDS", {path: words for path, words in repair_run_card.WORDS.items() if path != ("damage_diameter_m",)})  # never taken out and put back: its order is the card's
     repair, load = repair_from_dict(EXAMPLE)
     assert any("0.025" in v.words for v in repair_run_card.said_of(repair, load, EXAMPLE, {"solve"}))
 
