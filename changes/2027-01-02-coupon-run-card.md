@@ -1,0 +1,1 @@
+Added: before the approval, a coupon's or a plate's plan card shows the message whole, what the plan changes with the value before it, the test, load, supports, criterion and ply its run is worked at, and every other value folded, those the software chooses among them (ADR-0251).

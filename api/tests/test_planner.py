@@ -5,6 +5,7 @@ files. A scripted client plays the model, as api/tests/test_model_costs.py does;
 
 import dataclasses
 import json
+import os
 import sys
 import uuid
 from importlib import util
@@ -571,6 +572,10 @@ def test_a_plan_is_proposed_in_the_contracts_shape_and_its_call_kept(planning, m
     for ours, theirs in zip(body["steps"], PROPOSED["steps"]):
         assert set(ours) == set(theirs)
     assert body["steps"] == PROPOSED["steps"] and body["done"] == PROPOSED["done"]
+    if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES") == "1":
+        (FIXTURES / "plan-proposed.json").write_text(json.dumps({**PROPOSED, "run_card": body["run_card"]}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    else:
+        assert body["run_card"] == PROPOSED["run_card"]  # what the card says of its run (ADR-0251 amendment 2)
     assert (body["state"], body["project"], body["ask"], body["writer"], body["model"]) == ("proposed", pid, ASK, "anthropic", "claude-opus-5-5")
     assert body["base"] == tools.content_digest(PLATE) and body["requests_left"] == 29 and body["job"] is None and body["version"] is None
     assert body["question"] is None and body["reason"] is None and body["approved_at"] is None and body["withheld"] is False

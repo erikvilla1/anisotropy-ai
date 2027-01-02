@@ -34,7 +34,7 @@ import difflib
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any
@@ -2098,7 +2098,7 @@ class Planned:
     model: str | None = None
     cases: list[str] = field(default_factory=list)
     case: str | None = None
-    run_card: dict[str, Any] | None = None  # what the plan changes and every value its run is sent, in words (`run_card`, ADR-0251); a wing's so far
+    run_card: dict[str, Any] | None = None  # what the plan changes and every value its run is sent, in words (`run_card`, ADR-0251); a part's page sends none yet
 
 
 def _billed(calls: list, reading: Any) -> Any:
@@ -2245,8 +2245,10 @@ def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: lis
     questions asked back of this sentence, each with its answer."""
     sentence, strengths = ply_strengths.told(sentence, asked)
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done, every), schema=plan_schema(content, every),
+    made = plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done, every), schema=plan_schema(content, every),
                      check=lambda raw: check_plan(raw, sentence, content, cases_done, every, strengths))
+    from . import coupon_run_card  # it reads this module's words
+    return made if made.state != "proposed" else replace(made, run_card=coupon_run_card.of(content, made.steps, every))
 
 
 # ----------------------------------------------------------------------------------------------- the values a run takes
