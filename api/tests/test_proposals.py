@@ -439,3 +439,10 @@ def test_a_reading_is_recorded_with_the_model_that_read_it(recording, monkeypatc
     assert run["endpoint"] == "/v1/workspace/proposals" and run["inputs"]["message"] == "a 250 mm long strip"
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5"
     assert run["response"]["proposals"][0]["value"] == "250"
+
+
+def test_a_sentence_s_layup_keeps_the_repeat_written_below_the_line():
+    from anisotropy_api.written_layup import layup_written, layups_in
+    assert layups_in("The skin is [+45/-45]_2s, 0.125 mm plies") == [[45, -45, 45, -45, -45, 45, -45, 45]]
+    assert layup_written("[+45/-45]", "The skin is [+45/-45]_2s", "skin.layup") is not None  # a plan that drops the repeat is not the sentence's
+    assert layups_in("The skin is [45/-45]^2 and its plies are 0.125 mm") == []

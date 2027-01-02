@@ -1,0 +1,3 @@
+Fixed: a layup written with plus signs, such as [+45/-45/0]s, is read as [45/-45/0]s is, in the pages and in the solvers' tables; it was refused or left unread (ADR-0144 amendment 5).
+Fixed: a layup whose repeat or mirror is written below the line, such as [0/90]_2s or [0/90]₂s, is read with it, and one with a mark that is not read, such as [0/90]^2, is refused; the pages took both as [0/90] (ADR-0144 amendment 5).
+Fixed: a word or a size behind a layup, as in "[0/90] skin" or "[0/90] 2 mm thick", is no longer taken as its mirror or its repeat, and a layup called symmetric is asked about where its plies as listed are not (ADR-0144 amendment 5).

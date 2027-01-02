@@ -35,7 +35,7 @@ pool pools pooled pooling laid lay lays laying layer layers stacked such die die
 fly flies temperature temperatures hot hotter warm warmer cold colder meant mesh meshes meshed remesh fem converge converged converges numerical numerically calculix tau_p gamma_p gamma_e g_xy nxy nx xt xc yt yc e1 e2 g12 g13 g23 nu12 t1 t2 ta tb ti to go gi ga eta lambda 2c c x g e l
 type types stepped non-stepped unstepped nonstepped step-lap stepped-lap single-step geometry geometries profile profiles tip tips i.e e.g ii iii iv vi sinh cosh tanh coth exp sqrt simplification simplifications expression expressions hint hints pmax pmin tmax resultant resultants adjacent
 """.split())
-_PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_alone` reads it
+_PHRASES = (re.compile(r"\[[^\]]*\]\s*_?[\d₀-₉]*_?[sSTtₛ]*(?!\w)"),  # a layup: `_layup_alone` reads it
             re.compile(r"(?<![\w.])(?:\d++(?:\.\d++)?+|\.\d++)(?:e[+-]?\d+|\s*x\s*10\s*\^?\s*[-−]?\d+)", re.I),
             re.compile(r"\bplastic\s+(?:shear\s+)?(?:strains?|zones?|regions?|parts?|ranges?|one|flow|deformation)\b|(?<![\w.])\d[tc]\b", re.I),  # "2t thick"
             re.compile(r"\b(?:joint|case|option|design|version|variant)\s+[A-Z0-9]\b"),
@@ -45,7 +45,7 @@ _PHRASES = (re.compile(r"\[[^\]]*\]\s*\d*[sSTt]*(?!\w)"),  # a layup: `_layup_al
 _KINDS = re.compile(r"\b(?:an?|another|into|of|as|for|use)\s+(?:(?!(?:the|our|its|this|that|these|those|each|both|either|every|your)\s)[A-Za-z][\w-]*\s+)?(films?|pastes?|laminates?)\b", re.I)  # "a film" where a paste was; "the film" is the one there is
 _NOUN = re.compile(r"(?<!\bfor )(?<!\bto )(?<!\binto )\bthe\s+$", re.I)  # "the titanium at 68 GPa": the one there is
 _OTHER = re.compile(r"(?:stiff|soft|strong|weak|light|heavi|hard|tough|cheap|new|bett)er\b|(?:high|low)(?:er)?[\s-](?:modulus|strength|grade)\b", re.I)  # "the stiffer alloy" is never the one there
-_LAYUP = re.compile(r"\[[^\]]*\d[^\]]*\]\s*\d*[sSTt]*(?!\w)")
+_LAYUP = re.compile(r"\[[^\]]*\d[^\]]*\]\s*_?[\d₀-₉]*_?[sSTtₛ]*(?!\w)")
 NO_STRENGTH = frozenset({"peak", "stations", "forces", "steps", "equations", "place", "outside"})  # the answers that ask no strength of an adherend
 
 
