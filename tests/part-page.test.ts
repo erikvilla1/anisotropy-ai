@@ -5,7 +5,7 @@ import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartReg
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
   casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
-  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, referenceLoad, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
+  MESH_CHECK, atClamp, notKnown, partPeakSpot, partPlanAnswer, referenceLoad, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
   UNSOLVED_RGB,
 } from "../lib/part-page";
@@ -68,7 +68,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notKnown: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notKnown: false, clamped: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -319,6 +319,49 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
   const point = { ...held.plate.walls[0], at_held_edge: undefined, not_known: { is: "point force", walls: [] } };
   assert.match(notKnown({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not known from this model: .* so how the real load is spread decides it\.$/);
   for (const [is, place] of Object.entries(SINGULAR_PLACES)) assert.deepEqual(bannedIn(place.place), [], is);
+});
+
+test("a strength ratio read at a clamped edge or hole is said to be less certain on every answer that gives it, and no number or verdict changes (ADR-0182 amendment 21)", () => {
+  const held = JSON.parse(readFileSync("tests/fixtures/part-page/held-edges.json", "utf8"));
+  const before = resultOf(PANEL), map = mapOf(PANEL);
+  const clamped: PartResult = { ...before, walls: held.plate.walls };
+  const free: PartResult = { ...before, walls: [{ ...held.plate.walls[0], at_held_edge: undefined }] };
+  assert.equal(atClamp(free), null, "a ratio read elsewhere says nothing of it");
+  const said = atClamp(clamped)!;
+  assert.deepEqual(said, { walls: ["W1"], line: "At a clamped edge or hole, the strength ratio of W1 (4.94) is less certain: the model holds the part perfectly rigidly there, "
+    + "and how firmly the real support holds it changes the stress." });
+  const words = resultWords(clamped, map);
+  assert.equal(words.clamped?.line, said.line);
+  assert.deepEqual([words.walls[0].clamped, words.walls[0].ratio, resultWords(free, map).walls[0].clamped], [true, "4.94", false]);
+  // the verdict keeps its lead, its value and its tone, and its sentence says it beside the wall
+  const clause = ", at a clamped edge or hole, where the strength is less certain";
+  for (const ratio of [4.93798, 0.8]) {
+    const at = (r: PartResult): PartResult => ({ ...r, walls: [{ ...r.walls[0], lowest_strength_ratio: ratio }] });
+    const [a, b] = [partVerdict(at(clamped), map), partVerdict(at(free), map)];
+    assert.deepEqual([a.lead, a.value, a.tone], [b.lead, b.value, b.tone]);
+    assert.equal(a.after.replace(clause, ""), b.after);
+    assert.ok(a.after.includes(clause), a.after);
+  }
+  assert.ok(solvedLine(clamped).includes(`${clause};`) && !solvedLine(free).includes(clause));
+  for (const ask of ["Does it hold?", "Which wall has the lowest strength ratio?", "What load does it fail at?", "Where does it fail first?", "What is the margin of safety at a factor of safety of 1.5?"]) {
+    const [a, b] = [partPlanAnswer(ask, clamped, map), partPlanAnswer(ask, free, map)];
+    assert.equal(a.heading, b.heading, ask);
+    assert.equal(a.more.filter((line) => line === said.line).length, 1, `${ask}: ${a.more.join(" | ")}`);
+    assert.ok(!b.more.includes(said.line), ask);
+  }
+  // asked whether it can be trusted, its checks may all hold: the clamp is said before them
+  const standing: PartStanding = { schema: "anisotropy.part-standing.v1", trusted: true, opening: "", checks: [{ name: "balance", verdict: "pass", says: "the reactions balance the loads", walls: [] }] };
+  const trusted = partPlanAnswer("Can I trust this?", { ...clamped, standing }, map);
+  assert.deepEqual([trusted.heading, trusted.more[0]], ["Yes: every check of its own that ran holds.", said.line]);
+  // the example wing: a wall whose lowest is not known has the lowest away from that point said, where that is at the clamp
+  const wing: PartResult = { ...resultOf(WING), walls: held.wing.walls };
+  assert.deepEqual(atClamp(wing)?.walls, held.wing.walls.filter((w: PartResult["walls"][number]) => w.at_held_edge).map((w: PartResult["walls"][number]) => w.id));
+  const away = { lowest_strength_ratio: 19.53, ply: 4, angle_degrees: 0, at_mm: [0, 20, 0], mode: "fibre tension", at_held_edge: true };
+  const beside = { ...clamped, walls: [{ ...clamped.walls[0], at_held_edge: undefined, not_known: { is: "point force" as const, walls: [] }, away }] };
+  assert.match(atClamp(beside)!.line, /of W1 \(19\.5\) is less certain/);
+  assert.equal(resultWords(beside, map).walls[0].clamped, false, "the table's own number is the one not known");
+  assert.deepEqual(bannedIn(said.line), []);
+  assert.deepEqual(bannedIn(clause), []);
 });
 
 test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {
