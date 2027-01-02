@@ -74,8 +74,8 @@
   "changes": [
    {
     "what": "Shape",
-    "now": "Half span 2.5 m, ribs every 0.5 m, so at 0, 0.5, 1, 1.5, 2 and 2.5 m from the root",
-    "was": "Half span 2 m, ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
+    "now": "Half span 2.5 m; ribs every 0.5 m, so at 0, 0.5, 1, 1.5, 2 and 2.5 m from the root",
+    "was": "Half span 2 m; ribs every 0.5 m, so at 0, 0.5, 1, 1.5 and 2 m from the root"
    }
   ],
   "stops": null,

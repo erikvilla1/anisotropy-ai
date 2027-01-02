@@ -140,10 +140,12 @@ export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
  * loads and conditions the run is worked at, and one closed line with everything else and its count. It claims nothing of which words were used. */
 export type RunCardShown = { changesHeading: string; changes: PlanRunCard["changes"]; none: string | null; stops: string | null; workedAt: { what: string; value: string }[];
   rest: { summary: string; rows: { what: string; value: string }[] } | null };
+/** Values in one line: a semicolon between them where one lists things of its own, as the service joins a change (`run_card._joined`). */
+export const inLine = (values: string[]): string => values.join(values.length > 1 && values.some((v) => v.includes(", ")) ? "; " : ", ");
 export function runCard(plan: Pick<Plan, "run_card" | "kind">): RunCardShown | null {
   const card = plan.run_card;
   if (!card) return null;
-  const rows = (values: PlanRunCard["rest"]) => values.map((r) => ({ what: r.what, value: r.values.join(", ") }));
+  const rows = (values: PlanRunCard["rest"]) => values.map((r) => ({ what: r.what, value: inLine(r.values) }));
   const n = card.rest.reduce((sum, r) => sum + r.values.length, 0);
   return { changesHeading: "This plan changes", changes: card.changes, none: card.changes.length || card.stops ? null : `Nothing. The ${plan.kind ?? "setup"} stays as it is.`, stops: card.stops,
     workedAt: rows(card.worked_at), rest: n ? { summary: `Everything else this run uses (${n} value${n === 1 ? "" : "s"})`, rows: rows(card.rest) } : null };

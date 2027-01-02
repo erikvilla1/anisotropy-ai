@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, planPastJobs, runCard, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, inLine, runCard, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -112,11 +112,13 @@ test("a wing's card says what the plan changes with the value before it, what th
   assert.deepEqual(said.workedAt.map((r) => r.what), ["Flight loads", "Strength check", "Ply material"]);
   const n = card.rest.flatMap((r: { values: string[] }) => r.values).length;
   assert.equal(said.rest?.summary, `Everything else this run uses (${n} values)`);
-  for (const r of [...card.worked_at, ...card.rest]) assert.ok([...said.workedAt, ...said.rest!.rows].some((row) => row.what === r.what && row.value === r.values.join(", ")));
+  for (const r of [...card.worked_at, ...card.rest]) assert.ok([...said.workedAt, ...said.rest!.rows].some((row) => row.what === r.what && row.value === inLine(r.values)));
   // a row that cannot be read takes the whole card away, and never a line of it
   assert.equal(readPlanOutput({ ...kept, run_card: { ...card, rest: [...card.rest, { what: "Air" }] } }).run_card, null);
   assert.equal(readPlanOutput({ ...kept, run_card: { ...card, changes: [{ what: "Skins" }] } }).run_card, null);
   assert.equal(runCard(readPlanOutput({ ...kept, run_card: { ...card, changes: [] } }))?.none, "Nothing. The wing stays as it is.");
-  assert.equal(runCard(readPlanOutput(planner("part-plan-proposed"))), null);
+  assert.equal(runCard(readPlanOutput({ ...kept, run_card: null })), null);
+  const part = runCard(readPlanOutput(planner("part-plan-proposed")))!; // a part's (amendment 4)
+  assert.deepEqual([part.changes.map((c) => c.what), part.workedAt.map((r) => r.what)], [["Loads", "Supports", "Ply material", "Layup"], ["Analysis", "Strength check"]]);
   assert.deepEqual(runCard(readPlanOutput(planner("plan-proposed")))?.changes.map((c) => c.what), ["Loads", "Supports"]); // a plate's, on the coupon's page (amendment 2)
 });

@@ -60,7 +60,10 @@ def _grouped(said: Iterable[Said]) -> list[dict[str, Any]]:
 
 
 def _joined(said: list[Said]) -> str | None:
-    return ", ".join([_begun(said[0].words), *(v.words for v in said[1:])]) if said else None
+    if not said:
+        return None
+    between = "; " if len(said) > 1 and any(", " in v.words for v in said) else ", "  # a value that lists things of its own is set apart from the next
+    return between.join([_begun(said[0].words), *(v.words for v in said[1:])])
 
 
 def card_of(before: list[Said] | None, after: list[Said], software: list[Said], stops: str | None = None, held: bool = False) -> dict[str, Any]:
