@@ -5,11 +5,18 @@ tables and the API's setups (ADR-0144 amendment 5; here since ADR-0184 amendment
 import re
 
 # Plies between brackets, bottom ply first, split by slashes, commas or spaces, each an angle with its sign, + or -, and an optional count (45_2,
-# 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric, both on the line or below it (2s, _2s, ₂s, _s). A layup with a mark
-# behind it that is not read (²s, ^2, _{2s}) is no match, so that none is taken without its repeat or its mirror; the page's is the same
+# 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric, both on the line or below it (2s, _2s, ₂s, _s). The page's is the same
 # (lib/layup-notation.ts).
-LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(?:_(?=[\d₀-₉sₛ]))?([₀-₉]+|\d*)\s*(?:_(?=[sₛ]))?([sₛ]?)"
-                           r"(?!\s*(?:_(?=[\w⁰¹²³⁴-⁹₀-₉ₛ{(])|[\^{⁰¹²³⁴-⁹₀-₉ₛ])|[a-z0-9])", re.IGNORECASE)
+# A number apart from the bracket is a repeat only where an s or nothing more of the phrase follows it ("[0/90] 2s"); before one of these it is
+# a size or a load ("[0/90] 2 mm thick").
+_MEASURES = r"(?:mm|cm|m|µm|um|in|inch(?:es)?|ft|mils?|n|kn|lbs?|lbf|kips?|mpa|gpa|ksi|psi|deg(?:rees?)?|(?:x|by)(?=\s*\d))(?![a-z])"
+_REPEAT = r"(?:\s*(?:_(?=[\d₀-₉])|(?<=\])|(?=[₀-₉]|\d+\s*(?:_?[sₛ](?![a-z0-9])|$|[,;:)?!](?!\d)|\.(?!\d))))([₀-₉]+|\d+)(?![\d₀-₉]|\.\d))?"
+# An s that starts a word ("[0/90] skin") or names a glass ("[0/90] S-glass") is no mirror.
+_MIRROR = r"(?:\s*(?:_(?=[sₛ]))?([sₛ])(?![a-z0-9]|[-\s]+glass))?"
+# What is behind a layup that is not read, so that none is read without its repeat or its mirror: another mark (²s, ^2, _{2s}), a letter on the
+# bracket, a number apart from it that may be a repeat or not ("[0/90] 2 panels", "[0] 8 plies").
+_UNREAD = rf"(?!\s*(?:_(?=[\w⁰¹²³⁴-⁹₀-₉ₛ{{(])|[\^{{⁰¹²³⁴-⁹₀-₉ₛ])|[a-z0-9]|(?<=\])\s+\d+\s+(?!{_MEASURES})[a-z0-9])"
+LAYUP_WRITTEN = re.compile(rf"\[([^\]]+)\]{_REPEAT}{_MIRROR}{_UNREAD}", re.IGNORECASE)
 _LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
 MOST_LAYUP_PLIES = 500  # a layup read before its mirror
 
@@ -43,7 +50,7 @@ def layup_parts(text: str) -> tuple[list[float], bool] | None:
         if len(plies) > MOST_LAYUP_PLIES:
             return None
     listed = plies * _counted(match.group(2))
-    return (listed, match.group(3) != "") if listed and len(listed) <= MOST_LAYUP_PLIES else None
+    return (listed, match.group(3) is not None) if listed and len(listed) <= MOST_LAYUP_PLIES else None
 
 
 def layup_angles(text: str) -> list[float] | None:

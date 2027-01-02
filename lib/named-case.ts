@@ -3,7 +3,7 @@
  * back as the result has it is no other case. The coupon's chat uses it through `lib/other-case.ts`, the wing's through
  * `lib/wing-other-case.ts`. Pure: it reads words and computes no result. */
 import { askedLevel, unitOf, type Dimension } from "./asked-level";
-import { LAYUP_ENDS } from "./layup-notation";
+import { firstLayup } from "./layup-notation";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 
 /** A size a page's result holds: the words that name it before its value (`noun`) and after it (`after`), its units by their size in one
@@ -126,12 +126,12 @@ export function namedCase(text: string, page: HeldCase): OtherCase | null {
     put(`${size.name} of ${words}`, size.words, size.say?.replace("#", words).replace(/\ba (?=(?:8|11|18)(?:\D|$))/, "an ") ?? null);
   }
 
-  const layup = new RegExp(String.raw`\[[^\]]*\d[^\]]*\]${LAYUP_ENDS}`, "i").exec(rest);
-  const asked = layup && !/^\s*(?:pl(?:y|ies)|layers?)\b/i.test(rest.slice(layup.index + layup[0].length)) ? page.plies(layup[0].trim()) : null;
+  const layup = firstLayup(rest);
+  const asked = layup?.readable && !/^\s*(?:pl(?:y|ies)|layers?)\b/i.test(rest.slice(layup.index + layup.words.length)) ? page.plies(layup.words.trim()) : null;
   if (layup && asked) {
     read++;
-    const words = layup[0].replace(/\s+/g, "");
-    if (strict) blank(layup[0]);
+    const words = layup.words.replace(/\s+/g, "");
+    if (strict) blank(layup.words);
     if (!page.layups.some((now) => alike(asked, now))) put(`the layup ${words}`, page.layupWords, page.layupAsk?.(words) ?? null);
   } else if (/\b(?:cross-?\s?ply|quasi-?\s?isotropic|unidirectional|angle-?\s?ply)\b/i.test(rest)) put("another layup", null, null);
 

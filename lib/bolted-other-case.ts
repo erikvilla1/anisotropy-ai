@@ -4,7 +4,7 @@
  * `lib/joint-words.ts`). What cannot be placed is another joint, never this one. Pure: it reads words and computes no result. */
 import { type BoltedAsks, type BoltedReport, type BoltedSide, type BoltedTable } from "./bolted";
 import { unreadWords } from "./joint-words";
-import { LAYUP_ENDS } from "./layup-notation";
+import { firstLayup } from "./layup-notation";
 import { listed, namedCase, same, type OtherCase } from "./named-case";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { REPAIR_UNIT_LABELS, shown, type RepairUnits } from "./repair";
@@ -275,8 +275,8 @@ export function boltedOtherCase(text: string, table: BoltedTable, { report, asks
   let rest = plain(withoutUnitsAsked(text)).replace(/\bdouble[\s-]*check\w*/gi, "check");
 
   // the layup, which no bolted joint here holds
-  const layup = new RegExp(String.raw`\[[^\]]*\d[^\]]*\]${LAYUP_ENDS}`, "i").exec(rest);
-  if (layup) { if (!told.some((t) => t.replace(/\s/g, "").includes(layup[0].replace(/\s/g, "")))) put(`the layup ${layup[0].trim()}`); rest = rest.replace(layup[0], " ¤ "); }
+  const layup = firstLayup(rest)?.words;
+  if (layup) { if (!told.some((t) => t.replace(/\s/g, "").includes(layup.replace(/\s/g, "")))) put(`the layup ${layup.trim()}`); rest = rest.replace(layup, " ¤ "); }
 
   // materials, each by the part it is said of
   for (const { said, kind, part, from, to, the } of materialsIn(rest, held).reverse()) {

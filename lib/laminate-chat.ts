@@ -6,7 +6,7 @@
  */
 import unitTable from "../engine/src/anisotropy_engine/data/units.json";
 import { expandLayup } from "./layup";
-import { LAYUP_ENDS } from "./layup-notation";
+import { calledSymmetric, firstLayup, writeTheMirror } from "./layup-notation";
 import { libraryOptions, type LibraryOption } from "./material-library-options";
 import { formatNumber } from "./number-format";
 import type { LaminateAnswer } from "./studio-api";
@@ -217,16 +217,20 @@ export function readLayupLine(text: string, system: ReportUnits): { layup: Lamin
   const understood: string[] = [];
   const refused: string[] = [];
   let layup: LaminateDraft["layup"] | null = null;
-  const notation = text.match(new RegExp(String.raw`\[[^\]]+\]${LAYUP_ENDS}`, "i"))?.[0].replace(/\s+/g, "");
-  if (notation) {
-    const expanded = expandLayup(notation);
-    if (expanded.layup) {
+  const written = firstLayup(text);
+  const notation = written?.words.replace(/\s+/g, "");
+  if (written && notation) {
+    const expanded = written.readable ? expandLayup(notation) : expandLayup("[?]");
+    const angles = expanded.layup?.angles.join("/");
+    if (expanded.layup && !expanded.layup.symmetric && calledSymmetric(text.slice(written.index + written.words.length))
+      && angles !== [...expanded.layup.angles].reverse().join("/")) refused.push(`The layup ${notation} is called symmetric and its plies as listed are not: ${writeTheMirror(notation)}.`);
+    else if (expanded.layup) {
       layup = { notation, angles: expanded.layup.angles, symmetric: expanded.layup.symmetric };
       understood.push(`layup ${notation} (${expanded.layup.angles.length} plies)`);
     } else refused.push(expanded.error);
   }
   let thickness: Quantity | null = null;
-  const t = text.replace(new RegExp(String.raw`\[[^\]]*\]${LAYUP_ENDS}`, "i"), " ");
+  const t = written ? text.replace(written.words, " ") : text;
   const match = new RegExp(String.raw`${SIGNED}\s*${UNIT}\s*(?:per\s*|thick\s*)?(?:ply|plies)\b|(?:ply|cured)\s*thickness\s*(?:of|=|:)?\s*${SIGNED}\s*${UNIT}|(?:plies|ply)\s*(?:of|=|:)?\s*${SIGNED}\s*${UNIT}`, "i").exec(t);
   if (match) {
     const value = match[1] ?? match[3] ?? match[5];

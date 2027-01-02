@@ -134,6 +134,14 @@ def test_a_layup_keeps_the_repeat_and_the_mirror_written_below_the_line():
         assert layup_angles(unread) is None and not LAYUP_WRITTEN.search(f"the plate is {unread}, 2 mm thick"), unread
 
 
+def test_a_word_or_a_size_behind_a_layup_is_neither_its_mirror_nor_its_repeat():
+    for behind in (" skin", " stack", " S-glass", " 2 mm thick", " 0.125 mm plies", " 36 x 250 mm"):
+        found = LAYUP_WRITTEN.search(f"a [+45/-45]{behind}")
+        assert found and layup_angles(found.group(0)) == [45, -45], behind
+    for behind in (" 2 panels", " 8 plies", "sym", "_T"):  # a repeat or a mirror, or neither: it is not read
+        assert LAYUP_WRITTEN.search(f"a [+45/-45]{behind}") is None, behind
+    assert layup_angles("[+45/-45] 2s") == [45, -45, 45, -45, -45, 45, -45, 45] and layup_angles("[+45/-45] 2") == [45, -45, 45, -45]
+
 
 @pytest.mark.parametrize("changed, words", [
     ({"E2": None}, "ply is missing: E2"), ({"ply_thickness": None}, "ply is missing: ply_thickness"), ({"layup": None}, "its layup is stated with it"),
