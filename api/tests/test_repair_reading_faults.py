@@ -1,5 +1,5 @@
 """The kinds of fault the first sealed test of the repair reader found (ADR-0254 amendment 3), each held by messages of our own: the bank's sixteenth to
-twenty-fifth, with the reading a model should give of them written by hand. What is held is what the code after the model makes of a right reading."""
+twenty-fifth, and the kinds the second found (amendment 4), the twenty-sixth on, with the reading a model should give of them written by hand. What is held is what the code after the model makes of a right reading."""
 
 from __future__ import annotations
 
@@ -26,6 +26,10 @@ PULL = said("tension", "tension")
 
 def slopes(*sizes: str) -> list[dict[str, Any]]:
     return [value("taper", "slope", size, "", f"{size}:1") for size in sizes]
+
+
+def slopes_(quote: str, size: str) -> list[dict[str, Any]]:
+    return [value("taper", "slope", size, "", quote)]
 
 
 RAW: dict[str, dict[str, Any]] = {
@@ -79,6 +83,59 @@ RAW: dict[str, dict[str, Any]] = {
     "25": reading(
         place=said("cut_in", "flush"), cut=said("slope", "scarf"), core=said("sandwich", "Foam-cored"), sense=PULL, layups=[layup("laminate", "[45/-45/0/90]s")], members=[member("patch", quote="original plies restored", same="all")],
         values=[*OF_SKIN, *GLUE, *slopes("25"), value("load", "cure", "120", "°C")], asks=[ask("load_carried", "What tension can the face take there"), ask("first_failure", "what fails first")]),
+    "26": reading(
+        place=said("cut_in", "flush"), cut=said("slope", "1 in 40"), through=said("through", "right through"), sense=said("tension", "Tension"), layups=[layup("laminate", "quasi-isotropic", form="class")],
+        members=[member("patch", quote="the plies put back in", same="all")],
+        values=[value("laminate", "thickness", "2.4", "mm"), *slopes_("1 in 40", "40"), value("laminate", "strength", "520", "MPa"), value("glue", "shear_strength", "28", "MPa"), value("load", "load_force_per_width", "350", "N/mm")],
+        asks=[ask("average_shear", "Mean shear in the bond"), ask("first_failure", "what goes first"), ask("margin", "the margin")]),
+    "27": reading(
+        place=said("cut_in", "flush"), cut=said("slope", "scarfed"), through=said("through", "all the way through"), sense=said("tension", "pulled"), members=[member("patch", quote="the same lay-up and tape", same="all")],
+        values=[value("laminate", "plies", "16", "", "16-ply"), value("laminate", "ply_thickness", "0.19", "mm"), value("taper", "angle", "3", "degrees"), value("load", "load_stress", "150", "MPa"),
+                value("glue", "shear_strength", "18", "MPa"), value("load", "safety", "2", "", "a factor of 2")],
+        asks=[ask("size", "How long is the scarf"), ask("average_shear", "the average shear in the film"), ask("holds", "is that enough"), ask("needed_size", "what angle could we go up to", find="scarf")]),
+    "28": reading(
+        about="bonded_joint", cut=said("slope", "Scarf splice"), sense=said("tension", "pull"), layups=[layup("laminate", "[45/-45/0/90]s")],
+        members=[member("laminate", "IM7/8552", given="name_only", typical="asked", typical_quote="published values will do"), member("patch", quote="the same prepreg and the same lay-up", same="all")],
+        values=[*GLUE, *slopes("30"), value("load", "load_force_per_width", "200", "N/mm")], asks=[ask("bond_shear", "Peak shear in the glue")]),
+    "29": reading(
+        about="bonded_joint", cut=said("slope", "bonded scarf"), held=said("bonded", "bonded"), sense=said("tension", "tension"), layups=[layup("both", "unidirectional", form="class")],
+        values=[value("both", "thickness", "3", "mm"), value("both", "E1", "128", "GPa"), *slopes_("1:25", "25"), value("load", "load_strain", "1500", "microstrain"), value("glue", "shear_strength", "32", "MPa")],
+        asks=[ask("bond_shear", "What shear does the bond see"), ask("load_carried", "at what load does it let go")]),
+    "30": reading(
+        place=said("cut_in", "Flush"), cut=said("steps", "stepped"), through=said("through", "clean through"), sense=said("tension", "Pull"), layups=[layup("laminate", "[0/45/-45/90]s")],
+        members=[member("patch", quote="original plies back in", same="all")], values=[*OF_SKIN, *GLUE, value("damage", "diameter", "30", "mm"), value("load", "load_force_per_width", "140", "N/mm")],
+        asks=[ask("margin", "What margin does each leave", value("taper", "step_length", "8", "mm", option="A"), value("taper", "plies_per_step", "1", "", "one ply on each", option="A"),
+                  value("taper", "step_length", "16", "mm", option="B"), value("taper", "plies_per_step", "2", "", "two plies on each", option="B")), ask("compare", "which plan is the better one")]),
+    "31": reading(
+        place=said("cut_in", "Flush"), cut=said("steps", "stepped"), through=said("through", "through"), sense=PULL, layups=[layup("laminate", "[45/-45/0/90]s")], members=[member("patch", quote="same plies put back", same="all")],
+        values=[*OF_SKIN, *GLUE, value("taper", "steps", "4", "", "four steps"), value("taper", "plies_per_step", "2", "", "two plies"), value("patch", "outer_diameter", "130", "mm"), value("damage", "diameter", "40", "mm"),
+                value("load", "load_force_per_width", "190", "N/mm")], asks=[ask("bond_shear", "Peak glue shear")]),
+    "32": reading(
+        place=said("cut_in", "flush"), cut=said("slope", "scarf"), through=said("through", "right through"), sense=PULL, load_on=said("two_equal", "half each"), layups=[layup("laminate", "[0/45/-45/90]s")],
+        members=[member("patch", quote="its plies restored", same="all")], values=[*OF_SKIN, *GLUE, *slopes("30"), value("load", "load_force", "90", "kN"), value("load", "width", "250", "mm")],
+        asks=[ask("margin", "Margin in the repaired skin")]),
+    "33": reading(
+        place=said("cut_in", "flush"), cut=said("steps", "Stepped"), through=said("through", "clean through"), sense=PULL, layups=[layup("laminate", "[0/45/-45/90]s")], members=[member("patch", quote="skin plies restored", same="all")],
+        values=[*OF_SKIN, value("glue", "thickness", "0.25", "mm"), *GLUE[1:], value("taper", "plies_per_step", "1", "", "one ply"), value("taper", "step_length", "12", "mm"), value("damage", "diameter", "25", "mm"),
+                value("load", "load_force_per_width", "110", "N/mm")], asks=[ask("holds", "Does the bond stay elastic"), ask("margin", "what is the margin")]),
+    "34": reading(
+        place=said("on_top", "glued over"), held=said("bonded", "glued"), sense=said("tension", "Pull"), layups=[layup("patch", "every one at 0 degrees", form="class", count="8", count_quote="8 plies")],
+        members=[member("patch", "IM7/8552", given="name_only", typical="asked", typical_quote="published values"), member("laminate", quote="the same material and just as thick", same="material_and_thickness")],
+        values=[*GLUE, value("damage", "diameter", "30", "mm"), value("patch", "overlap", "35", "mm"), value("load", "load_force_per_width", "160", "N/mm")],
+        asks=[ask("bond_shear", "Peak shear in the glue"), ask("stiffness_match", "is the patch as stiff as what it covers")]),
+    "35": reading(
+        place=said("on_top", "on top"), cut=said("steps", "all its plies ending at one edge"), sense=PULL, layups=[layup("laminate", "[0/45/-45/90]s"), layup("patch", "[0/45/-45/90]s")], members=[member("patch", quote="the same tape", same="material")],
+        values=[*OF_SKIN, *GLUE, value("damage", "diameter", "20", "mm"), value("taper", "steps", "1", "", "one edge"), value("patch", "overlap", "40", "mm"), value("load", "load_force_per_width", "100", "N/mm")],
+        asks=[ask("compare", "Would a 0.3 mm glue line be better than the 0.13 mm one", value("glue", "thickness", "0.3", "mm"), value("glue", "thickness", "0.13", "mm", "the 0.13 mm one"))]),
+    "36": reading(
+        place=said("cut_in", "Flush"), cut=said("slope", "scarf"), sense=PULL, members=[member("patch", quote="patch plies match the parent one for one", same="all")],
+        values=[value("laminate", "plies", "12", "", "12-ply"), value("laminate", "thickness", "0.125", "in"), *slopes("20"), value("load", "load_force_per_width", "2.4", "kip/in"), value("load", "safety", "1.5", "", "ultimate factor 1.5"),
+                value("laminate", "strength", "62", "ksi"), value("glue", "shear_strength", "4.5", "ksi")],
+        asks=[ask("first_failure", "Which gives out first"), ask("load_carried", "what load does it carry"), ask("share_of_undamaged", "how much of the undamaged strength is that")]),
+    "37": reading(
+        about="bonded_joint", cut=said("slope", "Scarf joint"), sense=PULL, members=[member("patch", "titanium", given="words")],
+        values=[value("laminate", "thickness", "4", "mm"), value("laminate", "E", "70", "GPa"), value("patch", "thickness", "4", "mm", "4 mm titanium"), value("patch", "E", "110", "GPa"), *GLUE, *slopes("20"),
+                value("load", "load_force_per_width", "400", "N/mm")], asks=[ask("average_shear", "Average shear along the joint"), ask("bond_shear", "how much higher is the peak")]),
 }
 
 
@@ -246,3 +303,80 @@ def test_a_doubt_of_the_reading_is_not_said_beside_the_codes_own_question_nor_ke
     assert repair_reader.to_settle(repair_reader.judge(raw, BANK["21"]["ask"], {"agree_laminate": "laminate.thickness"})[0]) == []
     alone = RAW["22"] | {"doubts": [{"field": "taper", "quote": "50 mm", "why": "two_values", "other": ""}]}
     assert len(repair_reader.to_settle(repair_reader.judge(alone, BANK["22"]["ask"])[0])) == 1  # with no check of the code's own, the doubt holds the yes
+
+
+# ---- the kinds of the second sealed test (amendment 4), each held against numbers worked by hand
+
+def told(n: str, *what: str, choices: dict[str, str] | None = None) -> None:
+    text = " ".join(words(n, choices))
+    for each in what:
+        assert each in text, f"{each!r} is not in {text!r}"
+
+
+def test_a_scarf_with_no_stiffness_is_worked_by_the_load_over_its_length():
+    told("26", "is 3.646 MPa: 350 N/mm over the 96 mm", "laminate gives out first, at 1,248 N/mm", "margin is +2.57", "glue alone would carry 2,688 N/mm")  # 350 / 96, 520 x 2.4, 1248 / 350 - 1, 28 x 96
+    told("27", "58.01 mm long", "7.861 MPa: 456 N/mm", "carries 1,044 N/mm", "has to be 50.67 mm", "3.4°")  # 3.04 / tan 3, 150 x 3.04, 18 x 58.01, 456 x 2 / 18
+    told("36", "at 7,750 lb/in", "carry 11,250 lb/in", "allows 5,167 lb/in", "100 % of what")  # 62 x 0.125, 4.5 x 2.5, 7750 / 1.5
+
+
+def test_an_average_says_that_the_peak_is_higher_unless_the_shear_is_even():
+    message = "Flush scarf right through at 30:1 in a 2.4 mm quasi-isotropic skin, plies put back. 300 N/mm tension. Glue 30 MPa in shear. Peak shear?"
+    raw = reading(place=said("cut_in", "Flush"), cut=said("slope", "scarf"), through=said("through", "right through"), sense=PULL, layups=[layup("laminate", "quasi-isotropic", form="class")],
+                  values=[*slopes("30"), value("laminate", "thickness", "2.4", "mm"), value("load", "load_force_per_width", "300", "N/mm"), value("glue", "shear_strength", "30", "MPa")], asks=[ask("bond_shear", "Peak shear")])
+    for layups in (raw["layups"], []):  # said of the plies or not, the peak is not made up
+        made, reasons = repair_reader.judge(raw | {"layups": layups}, message)
+        answer = repair_reader.worked(made)["answers"][0]["words"]
+        assert reasons == [] and "4.167 MPa on average" in answer and "peaks above that" in answer and "no peak" not in answer
+    told("29", "7.68 MPa, 576 N/mm over the 75 mm", "no peak", "carries 2,400 N/mm")  # one way and alike: 128 GPa x 0.0015 x 3 over 25 x 3
+    told("37", "is 5 MPa", "7.743 MPa", "1.548 times")
+
+
+def test_the_order_is_asked_for_where_it_is_all_that_lacks_for_the_peak():
+    raw = RAW["26"] | {"values": [*RAW["26"]["values"], *OF_SKIN[:4], *GLUE[:2]], "asks": [ask("margin", "the margin")]}
+    made, reasons = repair_reader.judge(raw, BANK["26"]["ask"] + " E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31. Glue 0.13 mm thick, shear modulus 650 MPa.")
+    assert reasons == [] and len(settle := repair_reader.to_settle(made)) == 1 and "What is the ply order?" in settle[0]
+
+
+def test_what_is_said_of_one_side_as_the_same_as_the_other_is_carried_either_way():
+    assert read("28")["setup"]["said"]["library"]["laminate"]
+    told("28", "9.789 MPa", "4.557 MPa")
+    made = read("34")["setup"]["said"]
+    assert made["layups"]["laminate"] == made["layups"]["patch"] == [0.0] * 8
+    told("34", "1.00 times as stiff")
+
+
+def test_two_whole_plans_are_two_cases_and_the_better_one_is_named():
+    told("30", "With 8 mm steps, plies in each step 1", "With 16 mm steps, plies in each step 2", "Better by the load carried: 8 mm steps")
+    assert sum(each.startswith("The margin") or "margin is" in each for each in words("30")) == 2
+    told("35", "0.3 mm, 1.52 times")
+
+
+@pytest.mark.parametrize(("pick", "length"), [("fewer", "15"), ("all", "11.25")])
+def test_a_step_length_from_two_widths_is_a_choice_and_never_taken_as_sure(pick, length):
+    assert repair_reader.to_settle(read("31")) and words("31") == []
+    made = read("31", {"ledges": pick})
+    assert repair_reader.to_settle(made) == [] and words("31", {"ledges": pick})
+    assert f"{length} mm" in str(made["fields"]["taper"])
+
+
+def test_a_load_two_sides_share_is_halved_and_an_unsized_share_is_asked_for():
+    assert "180 N/mm" in " ".join(words("32")) and "360" not in " ".join(words("32"))
+    made, _ = repair_reader.judge(RAW["32"] | {"load_on": said("shared", "half each")}, BANK["32"]["ask"])
+    assert any("How much of it" in each for each in repair_reader.to_settle(made))
+
+
+def test_a_glue_line_past_the_thickness_of_a_step_is_worked_on_the_same_curve():
+    def load(size: str) -> float:
+        raw = RAW["33"] | {"values": [each | {"value": size, "quote": f"{size} mm"} if each["what"] == "thickness" else each for each in RAW["33"]["values"]], "asks": [ask("margin", "what is the margin")]}
+        made, reasons = repair_reader.judge(raw, BANK["33"]["ask"].replace("0.25 mm", f"{size} mm"))
+        assert reasons == []
+        return repair_reader.worked(made)["answers"][0]["value"]
+    below, at, above, far = (load(size) for size in ("0.198", "0.199", "0.201", "0.25"))
+    assert below < at < above < far and above - at < 3 * (at - below)
+    assert repair_card.confirmed(read("33"))["table"] is None
+
+
+@pytest.mark.parametrize(("written", "angle"), [("unidirectional", 0), ("all plies at 90 degrees", 90), ("UD", 0), ("every one at 0°", 0), ("all 16 plies", None), ("UD tape", None), ("quasi-isotropic", None), ("all 0/90", None),
+                                                 ("all woven fabric", None)])
+def test_plies_that_run_one_way_are_known_from_words_that_say_so_alone(written, angle):
+    assert repair_reader._one_way(written) == angle

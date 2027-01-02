@@ -34,7 +34,7 @@ OF = (*MEMBERS, "glue", "damage", "taper", "panel", "load", "other")
 LENGTHS = ("thickness", "ply_thickness", "diameter", "radius", "depth", "step_length", "taper_length", "length_per_ply", "outer_diameter", "first_overlap", "whole_overlap", "overlap",
            "width", "length")
 STRESSES = ("E1", "E2", "G12", "E3", "G13", "G23", "E", "Xt", "Xc", "Yt", "Yc", "S", "strength", "compressive_strength", "shear_modulus", "shear_strength", "peel_strength")
-PLAIN = ("nu12", "nu13", "nu23", "nu", "plies", "plies_removed", "steps", "plies_per_step", "slope", "safety")
+PLAIN = ("nu12", "nu13", "nu23", "nu", "plies", "plies_removed", "steps", "plies_per_step", "slope", "safety", "load_share")
 STRAINS = ("plastic_strain", "total_strain")
 LOADS = ("force_per_width", "force", "stress", "strain")
 DEGREES = ("cure", "service", "change")
@@ -47,10 +47,10 @@ EXPANSIONS = ("alpha", "alpha1", "alpha2")
 NAMES = {"first_overlap": "reach of its shortest plies past the hole's edge", "whole_overlap": "reach of its longest plies past the hole's edge", "overlap": "reach past the hole's edge",
          "outer_diameter": "width across", "taper_length": "length of the slope", "length_per_ply": "length for each ply", "step_length": "step length", "plies_per_step": "plies in each step",
          "plies_removed": "plies removed", "steps": "steps", "slope": "slope", "safety": "factor of safety", "load_force_per_width": "for each unit of width", "load_force": "in all",
-         "load_stress": "as a stress", "load_strain": "as a strain", "cure": "cure temperature", "service": "temperature in use", "change": "temperature change", "nu": "Poisson's ratio",
+         "load_share": "share of the load", "load_stress": "as a stress", "load_strain": "as a strain", "cure": "cure temperature", "service": "temperature in use", "change": "temperature change", "nu": "Poisson's ratio",
          "alpha": "thermal expansion along the load", "alpha1": "thermal expansion along the fibres", "alpha2": "thermal expansion across the fibres", "nu12": "ν12", "nu13": "ν13", "nu23": "ν23", "E": "Young's modulus", "ply_thickness": "ply thickness", "plies": "number of plies"}
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
-SAME = ("none", "material", "layup", "all")
+SAME = ("none", "material", "layup", "thickness", "material_and_thickness", "all")
 SENSES = ("tension", "compression", "shear", "bending", "not_said")
 FIND = ("none", "scarf", "step_length", "overlap", "cover_overlap", "bondline", "steps", "other")
 KIND_OPTIONS = {"steps": ("external", "flush"), "slope": ("external", "scarf"), "not_said": ("external", "flush", "scarf")}
@@ -71,10 +71,10 @@ def schema() -> dict[str, Any]:
     member = _of(of=_one((*MEMBERS, "glue")), name=text, given=_one(GIVEN), same=_one(SAME), typical=_one(("asked", "no")), typical_quote=text, form=_one(("film", "paste", "not_said")), quote=text)
     layup = _of(of=_one(MEMBERS), form=_one(("code", "list", "class")), written=text, code=text, plies=_many(_of(angle=text, material=text)),
                 first=_one(("bottom", "top", "not_said")), first_quote=text, count=text, count_quote=text)
-    ask = _of(what=_one(ASKS), find=_one(FIND), changed=_many(value), quote=text)
+    ask = _of(what=_one(ASKS), find=_one(FIND), changed=_many({**value, "properties": {**value["properties"], "option": text}, "required": [*value["required"], "option"]}), quote=text)
     return _of(about=_one(ABOUT), part=text, place=said("on_top", "cut_in"), cut=said("steps", "slope"), held=said("bonded", "bolted", "both"), sides=said("one", "both"),
                core=said("sandwich", "solid"), shape=said("round", "strip", "other"), through=said("through", "part"), zero=said("load", "across_load", "other"), sense=_of(**{"is": _one(SENSES), "quote": text}),
-               steps_from=said("inside", "outside"), members=_many(member), layups=_many(layup), values=_many(value), asks=_many(ask), aside=_many(text),
+               steps_from=said("inside", "outside"), load_on=said("this_part", "two_equal", "shared"), members=_many(member), layups=_many(layup), values=_many(value), asks=_many(ask), aside=_many(text),
                elsewhere=_many(_of(field=_one(FIELDS), what=text, quote=text)), doubts=_many(_of(field=_one(FIELDS), quote=text, why=_one(WHY), other=text)))
 
 
@@ -240,6 +240,12 @@ class _Judge(Reading):
                 self.shown[self.about].flag("times_what", f"The {name} is given as {got.text} times the {entry['times_of'].replace('_', ' ')}, which I cannot tell from the words. What is it?", "missing")
                 return None
             return value * (got.known.si if share else 1) * base
+        if what == "load_share":
+            size = value * got.known.si if share else value
+            if not 0 < size <= 1:
+                self.refuse(f"the {name} is a part of the whole, above none and at most all of it, not {entry['value']}")
+                return None
+            return size
         if what in COUNTS:
             if value != int(value) or value < 1:
                 self.refuse(f"the {name} is a whole number, not {entry['value']}")
@@ -306,9 +312,11 @@ class _Judge(Reading):
                 self.quoted(name, f"the name of the {WORDS_OF.get(of, of)}'s material")
                 self.said["names"][of] = name
                 self.whole.append(name)
-            if entry["same"] != "none" and of in ("patch", "cover"):
-                self.said["same"][of] = {"material": entry["same"] in ("material", "all"), "layup": entry["same"] in ("layup", "all")}
-                shown.line({"material": "The laminate's material", "layup": "The laminate's plies", "all": "The laminate's material and plies"}[entry["same"]], entry["quote"])
+            if entry["same"] != "none" and of in ("laminate", "patch", "cover"):
+                whose, other = ("patch", "patch") if of == "laminate" else (of, "laminate")  # said of either, it is so of both
+                held = self.said["same"].setdefault(whose, {"material": False, "layup": False, "thickness": False})
+                held |= {name: True for name, where in (("material", ("material", "material_and_thickness", "all")), ("layup", ("layup", "all")), ("thickness", ("thickness", "material_and_thickness", "all"))) if entry["same"] in where}
+                shown.line(f"The {other}'s {({'material_and_thickness': 'material and thickness', 'all': 'material and plies'}).get(entry['same'], entry['same'])}".replace("'s layup", "'s plies"), entry["quote"])
             asked = entry["typical"] == "asked"
             if asked:
                 self.quoted(entry["typical_quote"], f"the words that ask for published values for the {WORDS_OF.get(of, of)}")
@@ -403,6 +411,13 @@ class _Judge(Reading):
             self.quoted(written, what)
             self.whole.append(written)
         if entry["form"] == "class":
+            if (angle := _one_way(written)) is not None and (count := self._counted(entry)) is not None:
+                if re.search(r"\d", re.sub(r"\b\d+\s*-?\s*(?:ply|plies|layers?)\b", "", written)):
+                    shown.line(f"{written}: every ply at {angle}°", written)
+                else:
+                    shown.line(written, written)
+                    shown.flag("one_way_along", "The words name no angle for plies that all run one way. I take them along the load.", "assumed")
+                return Stack(plies=(float(angle),) * count, mirrored=False)
             if written:
                 shown.line(written, written)
                 shown.flag("class_only", f"{written} says which angles there are, not their order. What is the ply order?", "missing")
@@ -420,9 +435,28 @@ class _Judge(Reading):
                 shown.line(written, written)
                 shown.flag("layup_not_read", f"I cannot list the plies of {written}: {why}. What is the ply order?", "missing")
                 return None
+        if stack is not None and len(stack.plies) == 1 and entry["form"] != "list" and (count := self._counted(entry)) is not None:  # "[0]" of a laminate of many plies: they all run so
+            stack = Stack(plies=stack.plies * count, mirrored=False, of=stack.of * count)
         if stack is not None and any(stack.of) and len(set(stack.of)) > 1:
             shown.flag("two_materials", f"The plies of {written or 'the list'} are of more than one material, and this repair takes one. Which should I use for all of them?", "missing")
         return stack
+
+    def _counted(self, entry: dict[str, Any]) -> int | None:
+        """How many plies a stack has by the words: a count, or its thickness over a ply's; one where the thickness is given whole."""
+        alike = [entry["of"], "both"]
+        if self.said["same"].get("patch", {}).get("thickness") and entry["of"] in ("laminate", "patch"):
+            alike.append("patch" if entry["of"] == "laminate" else "laminate")
+        for of in alike:
+            for each in self.raw["layups"]:
+                if each["of"] == of and each["count"].strip() and (count := number(each["count"])) is not None and count >= 1:
+                    return int(count)
+        values = self.said["values"]
+        size = {what: next((Decimal(values[f"{of}.{what}"][0]) for of in alike if f"{of}.{what}" in values), None) for what in ("plies", "thickness", "ply_thickness")}
+        if size["plies"] is not None:
+            return int(size["plies"])
+        if size["thickness"] and size["ply_thickness"]:
+            return max(1, round(size["thickness"] / size["ply_thickness"]))
+        return 1 if size["thickness"] else None
 
     def _shared(self) -> None:
         """A material or a layup said to be the same of both is both's, whichever of the two the words give it for."""
@@ -434,6 +468,16 @@ class _Judge(Reading):
                 said["values"].setdefault(f"laminate.{key.split('.')[1]}", said["values"].pop(key))
         if said["same"].get("patch", {}).get("layup") and "patch" in said["layups"] and not {"laminate", "both"} & set(said["layups"]):
             said["layups"]["laminate"] = said["layups"]["patch"]
+        if said["same"].get("patch", {}).get("thickness"):
+            if said["same"]["patch"]["material"]:  # as thick, of the same material, and all its plies one way: the other's plies are those too
+                for of, other in (("laminate", "patch"), ("patch", "laminate")):
+                    if len(set(said["layups"].get(of, ()))) == 1 and other not in said["layups"] and not any(each["of"] == other for each in self.raw["layups"]):
+                        said["layups"][other] = list(said["layups"][of])
+            sizes = ("thickness", "ply_thickness", "plies")
+            held = {of: {what: said["values"][f"{of}.{what}"] for what in sizes if f"{of}.{what}" in said["values"]} for of in ("laminate", "patch", "both")}
+            for of, other in (("laminate", "patch"), ("patch", "laminate")):
+                if held[of] and not held[other] and not held["both"] and not (other == "patch" and said["same"]["patch"]["layup"]) and not said["layups"].get(other):
+                    said["values"] |= {f"{other}.{what}": size for what, size in held[of].items()}
 
     def _thickness(self) -> None:
         """A member's thickness against its plies: said in three ways, the three have to agree."""
@@ -484,6 +528,11 @@ class _Judge(Reading):
             pick = self.choices.get("sense")
             self.said["sense"] = pick if pick in ("tension", "compression") else "tension"
             shown.flag("sense_assumed", "The words name no load and no direction for it. I take a pull.", "assumed", key="sense", options=[("tension", "It pulls"), ("compression", "It pushes")])
+        on = self.fact("load_on")
+        if on == "two_equal" and "load.share" not in self.said["values"]:
+            self.said["values"]["load.share"] = ["0.5"]
+        elif on == "shared" and "load.share" not in self.said["values"]:
+            shown.flag("load_shared", f"The load is shared ({self.raw['load_on']['quote']}). How much of it does the side repaired take?", "missing")
         self.about = "laminate"
         if zero == "across_load" or self.choices.get("zero") == "across":
             self.said["across"] = True
@@ -554,11 +603,7 @@ class _Judge(Reading):
                 made = self._change(change)
                 if made is not None:
                     changes.append(made)
-            keys = [one["key"] for one in changes]
-            if len(set(keys)) == len(keys):
-                cases = [changes] if changes else []
-            else:  # several values of one thing are a case each
-                cases = [[one] for one in changes]
+            cases = _cases(changes)
             self.asked.append({"what": entry["what"], "find": entry["find"], "quote": entry["quote"], "cases": cases})
             with_ = f", with {' and then '.join(' and '.join(one['words'] for one in each) for each in cases)}" if cases else ""
             shown.line(f"{len(self.asked)}. {_ask_words(entry)}{with_}", entry["quote"])
@@ -579,7 +624,7 @@ class _Judge(Reading):
             if stack is None or not says(self.statement, entry["value"]):
                 self.refuse(f"the layup a question changes: {entry['value']!r} is no layup the message writes")
                 return None
-            return {"key": f"{of}.layup", "plies": list(stack.plies), "words": f"the {of}'s layup {entry['value']}"}
+            return {"option": entry.get("option", ""), "key": f"{of}.layup", "plies": list(stack.plies), "words": f"the {of}'s layup {entry['value']}"}
         if what == "material":
             self.quoted(entry["value"], "the material a question changes")
             self.whole.append(entry["value"])
@@ -588,15 +633,15 @@ class _Judge(Reading):
                 rows = [r for r in rows if re.sub(r"\W", "", r[1]).lower() in re.sub(r"\W", "", entry["value"]).lower()]
             if len(rows) != 1:
                 self.shown["asks"].flag("not_in_library", f"The library holds no one record for {entry['value']}, so its case is not worked.", "check")
-                return {"key": f"{of}.unknown", "si": "0", "words": entry["value"]}
-            return {"key": f"{of}.material", "library": rows[0][0], "words": f"{rows[0][1]} for the {WORDS_OF.get(of, of)}"}
+                return {"option": entry.get("option", ""), "key": f"{of}.unknown", "si": "0", "words": entry["value"]}
+            return {"option": entry.get("option", ""), "key": f"{of}.material", "library": rows[0][0], "words": f"{rows[0][1]} for the {WORDS_OF.get(of, of)}"}
         got = self._value(entry, case_of=True)
         if got is None:
             return None
         key, si, text = got
         name, whose = NAMES.get(what, what.replace("_", " ")), f"the {WORDS_OF.get(of, of)}'s " if WORDS_OF.get(of, of) and not key.startswith(("taper.", "load.")) else ""
         words = f"{text} steps" if what == "step_length" and entry["lowered"] == "no" else f"a load of {text}" if what.startswith("load_") else f"{whose}{name} {text}"
-        return {"key": key, "si": str(si), "words": words, **({"lowered": True} if entry["lowered"] != "no" else {})}
+        return {"option": entry.get("option", ""), "key": key, "si": str(si), "words": words, **({"lowered": True} if entry["lowered"] != "no" else {})}
 
     # ---- the end of a pass
 
@@ -652,6 +697,7 @@ class _Judge(Reading):
                 self.shown["taper"].flag("by_kind", "Then, by which repair it is: " + "; ".join(f"for {_first_small(KIND_WORDS[kind])}, {', '.join(lacks)}" for kind, lacks in more.items() if lacks) + ".", "missing")
             return
         made = plan(self.said, self.asked)
+        self._order_not_needed(made.missing)
         for note in made.notes:
             choice = {} if note.choice is None else {"key": note.choice[0], "options": list(note.choice[1])}
             if note.state == "read":
@@ -663,6 +709,17 @@ class _Judge(Reading):
             self.setup["problem"] = made.problem
             self.shown["kind"].flag("cannot_be_worked", made.problem)
         self._told_once()
+
+    def _order_not_needed(self, missing: list[str]) -> None:
+        """A stack whose ply order the words leave out is asked about only where a question's answer takes that order."""
+        for name in ("laminate", "patch", "cover"):
+            if any(f"the {name}'s" in words and ("layup" in words or "material" in words) or words.startswith(f"the angles of the {name}'s") for words in missing):
+                continue
+            shown = self.shown[name]
+            for flag in shown.flags:
+                if flag["code"] in ("class_only", "layup_not_read"):
+                    flag |= {"state": "assumed", "words": "The words do not give the order of the plies. These questions do not need it."}
+            shown.state = max((flag["state"] for flag in shown.flags), key=reading_core.STATES.index, default="read")
 
     def _told_once(self) -> None:
         """A doubt of the reading about two values that the check of them asks about, or has a pick for, is not said beside it."""
@@ -689,6 +746,45 @@ class _Judge(Reading):
         self.setup["missing"] = missing
         for words in missing:
             self.shown[field_of(words)].flag("missing", f"Still needed: {words}.", "missing")
+
+
+def _cases(changes: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """The cases a question names: the values of one option together, several values of one thing a case each, and otherwise one case with them all.
+    Where no option is told, values that come round in the same order, a1 b1 a2 b2, are options too."""
+    marks = [each.pop("option", "").strip().lower() for each in changes]
+    keys = [each["key"] for each in changes]
+    first = list(dict.fromkeys(keys))
+    if any(marks):
+        common = [each for each, mark in zip(changes, marks, strict=True) if not mark]
+        cases = [[*common, *(each for each, held in zip(changes, marks, strict=True) if held == mark)] for mark in dict.fromkeys(mark for mark in marks if mark)]
+    elif len(first) == len(keys):
+        cases = [changes] if changes else []
+    elif len(first) > 1 and keys == first * (len(keys) // len(first)):
+        cases = [changes[i:i + len(first)] for i in range(0, len(changes), len(first))]
+    else:
+        cases = [[each] for each in changes]
+    more = [[each for each in held if [one["key"] for one in case].count(each["key"]) == 1] for case in cases for held in [case]]
+    split = []
+    for case, alone in zip(cases, more, strict=True):  # two values of one thing inside an option are a case each, with the rest of the option
+        twice = [each for each in case if each not in alone]
+        split += [[*alone, each] for each in twice] if twice else [case]
+    return [sorted(case, key=lambda each: not each["key"].endswith((".material", ".layup"))) for case in split]  # a material first: it takes the place of the values of the one before
+
+
+_ONE_WAY = re.compile(r"\buni-?\s*directional(?:ly)?\b|\bUD\b|\b(?:all|every|each|only)\b|\b(?:same|one|single)\s+(?:way|direction)\b", re.I)
+
+
+_NO_ANGLE = re.compile(r"\buni-?\s*directional(?:ly)?\b|\bUD\b|\b(?:same|one|single)\s+(?:way|direction)\b|\balong the (?:load|pull)\b", re.I)
+
+
+def _one_way(written: str) -> int | None:
+    """The angle of plies that are all said to run one way; along the load where no angle is named."""
+    if _ONE_WAY.search(written) is None or re.search(r"[/%±]|quasi|cross|bias|woven|fabric|\b(?:tape|prepreg)\b", written, re.I):
+        return None
+    angles = {int(each) for each in re.findall(r"(?<![\d.])([+-]?\d{1,2})\s*(?:°|deg)", written)} or {int(each) for each in re.findall(r"(?<![\d.])(0|90)(?![\d.])", written)}
+    if not angles and not _NO_ANGLE.search(written):  # "all 16 plies" says nothing of a direction
+        return None
+    return None if len(angles) > 1 else next(iter(angles), 0)
 
 
 def _first_small(words: str) -> str:
@@ -718,7 +814,7 @@ def per_degree(value: Decimal, unit: str) -> Decimal | None:
 
 _ASK_WORDS = {"margin": "The margin", "load_carried": "The load the repair carries", "elastic_limit_load": "The load where the glue first yields", "first_failure": "What fails first",
               "bond_shear": "The shear stress in the glue", "peel": "The peel stress in the glue", "holds": "Whether it holds the load", "share_of_undamaged": "The share of the undamaged strength",
-              "size": "How large the repair is", "stiffness_match": "How the patch's stiffness compares", "advice": "What would make it better", "reliability": "How far the answer can be trusted"}
+              "size": "How large the repair is", "stiffness_match": "How the patch's stiffness compares", "average_shear": "The average shear stress in the glue", "compare": "Which is better, and by how much", "advice": "What would make it better", "reliability": "How far the answer can be trusted"}
 _FIND_WORDS = {"scarf": "The scarf length it needs", "step_length": "The step length it needs", "overlap": "The overlap it needs", "cover_overlap": "The cover plies' overlap it needs",
                "bondline": "The glue thickness it needs", "steps": "The number of steps it needs"}
 

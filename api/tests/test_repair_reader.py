@@ -293,9 +293,10 @@ def test_where_the_kind_is_open_the_card_asks_for_what_each_kind_needs_in_the_sa
     raw = reading(layups=[layup("laminate", "quasi-isotropic", form="class")], asks=[ask("holds", "Is it OK")],
                   values=[value("laminate", "thickness", "3", "mm"), value("damage", "diameter", "1", "in"), value("glue", "thickness", "0.2", "mm"), value("load", "load_force_per_width", "150", "kN/m")])
     settle = repair_reader.to_settle(read(raw, message))
-    assert any("the laminate's material" in words for words in settle) and not any("laminate's layup" in words or "laminate's ply thickness" in words for words in settle)
+    assert "the laminate's material" in " ".join(settle) and not any("laminate's layup" in words or "laminate's ply thickness" in words for words in settle)
     kinds = next(words for words in settle if words.startswith("Then, by which repair it is"))
-    assert "on top of the laminate, the patch's layup" in kinds and "the scarf's slope" in kinds and "the adhesive's shear modulus" not in kinds
+    assert "on top of the laminate, the laminate's material" in kinds and "the patch's layup" in kinds and "the scarf's slope" in kinds
+    assert "the adhesive's shear modulus" not in kinds.partition("for a flush patch set in a sloped cut")[2]  # the average shear of a scarf needs none
 
 
 def test_a_smallest_size_says_why_none_smaller_was_worked():

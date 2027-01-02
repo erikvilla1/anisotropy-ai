@@ -72,9 +72,9 @@ def graded(want: dict[str, Any], got: dict[str, Any] | None) -> dict[str, list[s
     for key in ("sense", "through", "across"):
         if key in want and said[key] != want[key]:
             out[key].append(f"it is {said[key]}, not {want[key]}")
-    if "asks" in want:
+    if "asks" in want:  # "margin x2" is asked in two cases, "margin x?" in any number of them
         had = [(one["what"], len(one["cases"])) for one in setup["asks"]]
-        right = len(had) == len(want["asks"]) and all(what in one.partition(" x")[0].split("|") and count == int(one.partition(" x")[2] or 0) for (what, count), one in zip(had, want["asks"], strict=True))
+        right = len(had) == len(want["asks"]) and all(what in one.partition(" x")[0].split("|") and one.partition(" x")[2] in ("?", str(count) if count else "") for (what, count), one in zip(had, want["asks"], strict=True))
         if not right:
             out["asks"].append(f"asked are {had}, not {want['asks']}")
     if "settle" in want:  # each a word or two of what is asked, "a|b" where either will do; nothing else may be asked

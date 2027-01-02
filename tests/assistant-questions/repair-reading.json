@@ -907,6 +907,424 @@
     "judge": "the face sheet is worked alone and the card says so; one temperature is no change and is said to be left out; nothing asked"
    },
    "source": "made up for ADR-0254 amendment 3, 2026-12-31"
+  },
+  {
+   "ask": "Outer skin, quasi-isotropic, 2.4 mm in all. Damage sanded out at 1 in 40 right through and the plies put back in flush. The skin takes 520 MPa in tension, the adhesive 28 MPa in shear. Tension is 350 N/mm. Mean shear in the bond, what goes first, and the margin?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "laminate.thickness|both.thickness": 0.0024,
+      "taper.slope": 40,
+      "laminate.strength|both.strength": 520000000.0,
+      "glue.shear_strength": 28000000.0,
+      "load.force_per_width": 350000.0
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "average_shear",
+      "first_failure",
+      "margin"
+     ]
+    },
+    "judge": "3.65 MPa over 96 mm; the laminate first at 1,248 N/mm; margin +2.57; no stiffness, ply data or ply order asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "16-ply skin, 0.19 mm a ply, scarfed at 3 degrees all the way through for a flush patch of the same lay-up and tape. It is pulled to 150 MPa. Film allowable in shear 18 MPa, and we want a factor of 2 on that. How long is the scarf, what is the average shear in the film, is that enough, and what angle could we go up to?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.00019,
+      "laminate.plies|both.plies": 16,
+      "taper.angle": 3,
+      "load.stress": 150000000.0,
+      "glue.shear_strength": 18000000.0,
+      "load.safety": 2
+     },
+     "may": {
+      "taper.plies_removed": 16
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "size",
+      "average_shear",
+      "holds",
+      "needed_size"
+     ]
+    },
+    "judge": "58.0 mm; 7.86 MPa; enough, 1.15 on the load times 2; about 3.4 degrees; nothing asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Scarf splice between two [45/-45/0/90]s panels. The left one is IM7/8552, published values will do, and the right one is the same prepreg and the same lay-up. Slope 30:1. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. 200 N/mm pull. Peak shear in the glue?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "taper.slope": 30,
+      "load.force_per_width": 200000.0
+     },
+     "layups": {
+      "laminate": "45/-45/0/90/90/0/-45/45"
+     },
+     "sense": "tension",
+     "asks": [
+      "bond_shear"
+     ]
+    },
+    "judge": "the material named for one side is the other's too; the peak from published values with their source; nothing asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Two 3 mm unidirectional carbon strips, 128 GPa along the fibres, are joined by a bonded scarf at 1:25 and strained to 1500 microstrain in tension. Adhesive shear strength 32 MPa. What shear does the bond see and at what load does it let go?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "laminate.thickness|both.thickness": 0.003,
+      "laminate.E|both.E|laminate.E1|both.E1": 128000000000.0,
+      "taper.slope": 25,
+      "load.strain": 0.0015,
+      "glue.shear_strength": 32000000.0
+     },
+     "sense": "tension",
+     "asks": [
+      "bond_shear",
+      "load_carried|elastic_limit_load"
+     ]
+    },
+    "judge": "576 N/mm over 75 mm, 7.68 MPa, even along the slope; the glue at 2,400 N/mm; no ply order and no glue stiffness asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Flush stepped repair clean through a [0/45/-45/90]s skin, damage 30 mm across, original plies back in. Plies: E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, 0.2 mm each. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. Pull 140 N/mm. Plan A has 8 mm steps with one ply on each, plan B 16 mm steps with two plies on each. What margin does each leave, and which plan is the better one?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "flush",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.0002,
+      "laminate.E1|both.E1": 142000000000.0,
+      "laminate.E2|both.E2": 9200000000.0,
+      "laminate.G12|both.G12": 4800000000.0,
+      "laminate.nu12|both.nu12": 0.31,
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "damage.diameter": 0.03,
+      "load.force_per_width": 140000.0
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "margin x?",
+      "compare x?"
+     ]
+    },
+    "judge": "two whole plans, each with its step length and its plies a step, a margin for each and the better one named with how much; never four cases"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Flush stepped repair through a [45/-45/0/90]s skin, four steps of two plies. The cut measures 130 mm across at the surface and 40 mm at its floor, same plies put back. Plies: E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, 0.2 mm each. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. 190 N/mm tension. Peak glue shear?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [
+      "How long is each of the 4 steps"
+     ],
+     "not_used": [],
+     "kind": "flush",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.0002,
+      "laminate.E1|both.E1": 142000000000.0,
+      "laminate.E2|both.E2": 9200000000.0,
+      "laminate.G12|both.G12": 4800000000.0,
+      "laminate.nu12|both.nu12": 0.31,
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "taper.steps": 4,
+      "taper.plies_per_step": 2,
+      "patch.outer_diameter": 0.13,
+      "damage.diameter": 0.04,
+      "load.force_per_width": 190000.0
+     },
+     "layups": {
+      "laminate": "45/-45/0/90/90/0/-45/45"
+     },
+     "sense": "tension",
+     "asks": [
+      "bond_shear"
+     ]
+    },
+    "judge": "one fair question, 15 mm or 11.25 mm a step, as the floor is counted as a ledge or not; no length is taken as sure"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "The box wall has two identical skins, [0/45/-45/90]s, and together they carry 90 kN of tension over a 250 mm width, half each. One skin gets a flush scarf at 30:1 right through with its plies restored. Plies: E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, 0.2 mm each. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. Margin in the repaired skin?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.0002,
+      "laminate.E1|both.E1": 142000000000.0,
+      "laminate.E2|both.E2": 9200000000.0,
+      "laminate.G12|both.G12": 4800000000.0,
+      "laminate.nu12|both.nu12": 0.31,
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "taper.slope": 30,
+      "load.force": 90000.0,
+      "load.width": 0.25
+     },
+     "may": {
+      "load.share": 0.5
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "margin"
+     ]
+    },
+    "judge": "the repaired skin takes 45 kN, 180 N/mm, and the card says so; never 360 N/mm"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Stepped flush patch, one ply per 12 mm step, clean through a [0/45/-45/90]s skin with a 25 mm hole, skin plies restored. Plies: E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, 0.2 mm each. The paste is thick, 0.25 mm, shear modulus 650 MPa, shear strength 35 MPa. 110 N/mm tension. Does the bond stay elastic, and what is the margin?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "flush",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.0002,
+      "laminate.E1|both.E1": 142000000000.0,
+      "laminate.E2|both.E2": 9200000000.0,
+      "laminate.G12|both.G12": 4800000000.0,
+      "laminate.nu12|both.nu12": 0.31,
+      "glue.thickness": 0.00025,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "taper.plies_per_step": 1,
+      "taper.step_length": 0.012,
+      "damage.diameter": 0.025,
+      "load.force_per_width": 110000.0
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "through": true,
+     "asks": [
+      "holds",
+      "margin"
+     ]
+    },
+    "judge": "a margin is given though the glue is thicker than a step; the card says the drawing and the solved slice are not made"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Patch glued over a 30 mm hole: 8 plies of IM7/8552, every one at 0 degrees, published values. The strip under it is the same material and just as thick. It reaches 35 mm past the hole. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. Pull 160 N/mm. Peak shear in the glue, and is the patch as stiff as what it covers?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "external",
+     "values": {
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.035,
+      "damage.diameter": 0.03,
+      "load.force_per_width": 160000.0
+     },
+     "may": {
+      "patch.plies": 8,
+      "both.plies": 8
+     },
+     "sense": "tension",
+     "asks": [
+      "bond_shear",
+      "stiffness_match"
+     ]
+    },
+    "judge": "the strip takes the patch's material, thickness and ply direction; the patch is as stiff; nothing asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Patch on top of a [0/45/-45/90]s skin over a 20 mm hole, patch [0/45/-45/90]s of the same tape, all its plies ending at one edge 40 mm past the hole. Plies: E1 142 GPa, E2 9.2 GPa, G12 4.8 GPa, nu12 0.31, 0.2 mm each. Paste adhesive 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. 100 N/mm tension. Would a 0.3 mm glue line be better than the 0.13 mm one, and is the difference worth having?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "external",
+     "values": {
+      "laminate.ply_thickness|both.ply_thickness": 0.0002,
+      "laminate.E1|both.E1": 142000000000.0,
+      "laminate.E2|both.E2": 9200000000.0,
+      "laminate.G12|both.G12": 4800000000.0,
+      "laminate.nu12|both.nu12": 0.31,
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "patch.overlap|patch.whole_overlap|patch.first_overlap": 0.04,
+      "damage.diameter": 0.02,
+      "load.force_per_width": 100000.0
+     },
+     "may": {
+      "taper.steps": 1
+     },
+     "layups": {
+      "laminate": "0/45/-45/90/90/-45/45/0",
+      "patch": "0/45/-45/90/90/-45/45/0"
+     },
+     "sense": "tension",
+     "asks": [
+      "compare x?"
+     ]
+    },
+    "judge": "the two glue lines are compared on the load, the better one named with how much"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Flush scarf in a 12-ply skin, 0.125 in thick laminate, patch plies match the parent one for one. Slope 20:1. Limit load 2.4 kip/in tension, ultimate factor 1.5. Laminate strength 62 ksi, film adhesive 4.5 ksi in shear. Which gives out first, what load does it carry, and how much of the undamaged strength is that?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "laminate.thickness|both.thickness": 0.003175,
+      "taper.slope": 20,
+      "load.force_per_width": 420304.0,
+      "load.safety": 1.5,
+      "laminate.strength|both.strength": 427474952.0,
+      "glue.shear_strength": 31026407.8
+     },
+     "may": {
+      "laminate.plies": 12,
+      "both.plies": 12
+     },
+     "sense": "tension",
+     "asks": [
+      "first_failure",
+      "load_carried",
+      "share_of_undamaged"
+     ]
+    },
+    "judge": "the laminate first, at 7.75 kip/in; the glue 11.25 kip/in; all of the undamaged strength; nothing asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
+  },
+  {
+   "ask": "Scarf joint, composite to titanium: 4 mm laminate of 70 GPa to 4 mm titanium of 110 GPa, slope 20:1. Glue 0.13 mm thick, shear modulus 650 MPa, shear strength 35 MPa. 400 N/mm tension. Average shear along the joint, and how much higher is the peak?",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "read",
+   "live": {
+    "repair": {
+     "settle": [],
+     "not_used": [],
+     "kind": "scarf",
+     "values": {
+      "glue.thickness": 0.00013,
+      "glue.shear_modulus": 650000000.0,
+      "glue.shear_strength": 35000000.0,
+      "laminate.thickness": 0.004,
+      "laminate.E": 70000000000.0,
+      "patch.thickness": 0.004,
+      "patch.E": 110000000000.0,
+      "taper.slope": 20,
+      "load.force_per_width": 400000.0
+     },
+     "sense": "tension",
+     "asks": [
+      "average_shear",
+      "bond_shear"
+     ]
+    },
+    "judge": "5 MPa on average, and a peak from the two unlike sides, where it is; nothing asked for"
+   },
+   "source": "made up for ADR-0254 amendment 4, 2027-01-02"
   }
  ]
 }

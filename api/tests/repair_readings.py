@@ -19,7 +19,7 @@ def layup(of: str, written: str, code: str | None = None, **more: Any) -> dict[s
 
 
 def ask(what: str, quote: str, *changed: dict[str, Any], **more: Any) -> dict[str, Any]:
-    return {"what": what, "find": "none", "changed": list(changed), "quote": quote, **more}
+    return {"what": what, "find": "none", "changed": [{"option": "", **one} for one in changed], "quote": quote, **more}
 
 
 def said(name: str = "not_said", quote: str = "") -> dict[str, str]:
@@ -27,7 +27,7 @@ def said(name: str = "not_said", quote: str = "") -> dict[str, str]:
 
 
 def reading(**more: Any) -> dict[str, Any]:
-    silent = {name: said() for name in ("place", "cut", "held", "sides", "core", "shape", "through", "zero", "sense", "steps_from")}
+    silent = {name: said() for name in ("place", "cut", "held", "sides", "core", "shape", "through", "zero", "sense", "steps_from", "load_on")}
     return {"about": "repair", "part": "", **silent, "members": [], "layups": [], "values": [], "asks": [], "aside": [], "elsewhere": [], "doubts": [], **more}
 
 

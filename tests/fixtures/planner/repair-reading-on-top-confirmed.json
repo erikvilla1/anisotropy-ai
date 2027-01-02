@@ -62,7 +62,7 @@
    "n": 2,
    "what": "bond_shear",
    "quote": "the highest shear in the glue",
-   "words": "The largest shear stress in the glue is 36.08 MPa, at the edge of the hole, in the whole patch. The average along the bond is 4.091 MPa.",
+   "words": "The largest shear stress in the glue is 36.08 MPa, at the edge of the hole, in the whole patch. The average along the bond is 4.091 MPa, so the peak is 8.819 times it.",
    "name": "largest shear stress",
    "value": 36.07767885746462,
    "unit": "MPa"

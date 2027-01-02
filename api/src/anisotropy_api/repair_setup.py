@@ -47,8 +47,8 @@ INSTEAD = (("taper.slope", "taper.angle", "taper.taper_length", "taper.length_pe
 FIELD = {"laminate": "laminate", "both": "laminate", "patch": "patch", "cover": "cover", "glue": "glue", "damage": "damage", "taper": "taper", "load": "loads", "panel": "damage"}
 COUNT_NEAR = Decimal("0.03")  # a depth this near a whole number of plies is that many
 ASKS = ("margin", "load_carried", "elastic_limit_load", "first_failure", "bond_shear", "peel", "needed_size", "holds", "share_of_undamaged", "size", "stiffness_match",
-        "advice", "reliability", "other")
-NEEDS_LOAD = frozenset({"margin", "holds", "bond_shear", "needed_size"})
+        "advice", "reliability", "average_shear", "compare", "other")
+NEEDS_LOAD = frozenset({"margin", "holds", "bond_shear", "average_shear", "needed_size"})
 NEEDS_STRENGTH = frozenset({"margin", "holds", "load_carried", "elastic_limit_load", "first_failure", "share_of_undamaged", "needed_size"})
 A_LOAD, A_STRENGTH = "the load the repair has to carry", "the adhesive's shear strength"
 # questions the hand calculation has the same answer to whatever the repair's values are, so none is asked for on their account
@@ -83,6 +83,7 @@ class Case:
     table: dict[str, Any] | None = None
     missing: list[str] = field(default_factory=list)
     problem: str | None = None
+    thin_step: bool = False  # the glue is as thick as a step: its thickness and modulus in the table are scaled together
     left_out: str = ""  # what the words name and the answers are without, said with each of them
     factor: float = 1.0
     waits: list[str] = field(default_factory=list)  # what a note of its own asks for already
@@ -91,6 +92,11 @@ class Case:
     strain: float | None = None  # the laminate's stiffness along the load, SI, where the message gives the load as a strain
     beside: list[dict[str, Any]] = field(default_factory=list)  # every question of the message, so that one answer does not repeat another
     looked: tuple[str, float, float] | None = None  # the size a question asks for and the range it is looked for in, where the words give no size of it
+
+
+def whole_repair(table: dict[str, Any] | None) -> bool:
+    """Whether a table is a repair the engine's tools take, and not only the sizes or the average shear that were asked for."""
+    return table is not None and not {"size_only", "average"} & set(table)
 
 
 def _d(value: Any) -> Decimal:
@@ -354,6 +360,18 @@ class _Work:
         damage = self.damage() if outer is not None else None
         if outer is not None and damage is not None and self.steps and self.steps > 1:
             past = self.one("patch.first_overlap") if self.kind == "external" else Decimal(0)
+            if self.kind == "flush":  # the widths leave open whether the innermost of the steps is a ledge or the bottom of the cut
+                run = (outer - damage) / 2
+                fewer, all_ = run / (self.steps - 1), run / self.steps
+                pick = self.said["choices"].get("ledges")
+                if run > 0 and pick in ("fewer", "all"):
+                    length = fewer if pick == "fewer" else all_
+                    self.note("taper", "step_from_size", f"A cut {self.write(outer, 'length')} across at the top and {self.write(damage, 'length')} at the bottom makes each step {self.write(length, 'length')} long.", "read")
+                    return [length]
+                if run > 0:
+                    self.note("taper", "ledges", f"The cut is {self.write(outer, 'length')} across at the top and {self.write(damage, 'length')} at the bottom, {self.write(run, 'length')} on each side. How long is each of the {self.steps} steps?", "check",
+                              ("ledges", (("fewer", f"{self.write(fewer, 'length')}: the last step is the bottom of the cut"), ("all", f"{self.write(all_, 'length')}: every step is a ledge"))))
+                return []
             if past is not None:
                 length = ((outer - damage) / 2 - past) / (self.steps - 1)
                 if length > 0:
@@ -509,6 +527,9 @@ class _Work:
         """The load for each unit of width, in size; a force over its width, a stress over the laminate's thickness, a strain on its stiffness."""
         load, force, width, stress, strain = (self.one(f"load.{key}") for key in ("force_per_width", "force", "width", "stress", "strain"))
         width = width if width is not None else self.one("panel.width")
+        if (share := self.one("load.share")) is not None and (load is not None or force is not None):
+            load, force = (None if each is None else each * share for each in (load, force))
+            self.note("loads", "load_shared", f"The side repaired takes {shown(float(share * 100))} % of the load stated.", "read")
         if load is not None:
             return abs(load)
         if force is not None:
@@ -531,10 +552,15 @@ class _Work:
             return abs(strain) * stiff
         return None
 
+    def along(self, member: str) -> Decimal | None:
+        """A member's own modulus along the load: said of it whole, or the ply's where all its plies run along the load or all across it."""
+        ways = set(self.plies(member) or ())
+        return self.of(member, "E") or (self.of(member, "E1") if ways == {0.0} else self.of(member, "E2") if ways == {90.0} else None)
+
     def stiffness(self) -> Decimal | None:
         """The laminate's stiffness along the load, E times t, free to contract across it."""
-        young, thick = self.of("laminate", "E"), self.thickness()
-        if young is not None and self.isotropic("laminate"):
+        young, thick = self.along("laminate"), self.thickness()
+        if young is not None and (self.isotropic("laminate") or self.ply("laminate") is None or self.of("laminate", "E") is None):
             return None if thick is None else young * thick
         plies, ply, record = self.plies("laminate"), self.ply("laminate"), self.library("laminate")
         if plies is None or ply is None:
@@ -605,7 +631,9 @@ _FROM = (("the load the repair", ("load.stress", "load.strain", "load.force")), 
 
 
 def _not_twice(work: _Work, missing: list[str]) -> list[str]:
-    """What is missing less what follows from a value already read once the rest is there."""
+    """What is missing less what follows from a value already read once the rest is there, and less a length that a choice put beside it settles."""
+    if any(n.code == "ledges" for n in work.notes):
+        missing = [words for words in missing if words != "the length of each step"]
     waits = [words for words in missing if any(words.startswith(start) and any(key in work.values for key in keys) for start, keys in _FROM)]
     rest = [words for words in missing if words not in waits]
     if not rest and A_LOAD in waits and "load.stress" in work.values:
@@ -679,7 +707,9 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
         put(f"adhesive.{path}", glue.get(key), "length" if key == "thickness" else "stress")
     put("adhesive.poisson", glue.get("nu"))
     put("panel.length", work.one("panel.length"), "length")
-    put("panel.width", work.one("panel.width") or (work.one("load.width") if work.one("load.force") is not None else None), "length")
+    across = damage + 2 * ((overlap or 0) + (sum(lengths) if len(lengths) > 1 else lengths[0] * (work.steps or 1) if lengths else 0)) if damage is not None else None
+    over = work.one("load.width") if work.one("load.force") is not None else None  # the width a force is told over is the panel's where the repair fits in it
+    put("panel.width", work.one("panel.width") or (over if over is not None and across is not None and over > across else None), "length")
     load = work.pull()
     put("applied.load", None if load is None else work.sign * load, "N")
     if work.said["library"].get("glue") and "glue.thickness" not in work.values and "thickness" in glue:
@@ -693,17 +723,29 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
 
     wants, strength = _wants(asks), "shear_strength" in glue
     _stand_in(work, out, wants, damage, overlap, lengths)
+    _thick_glue(work, out)
     stated = tuple(Stated(**entry) for entry in entries)
     if wants and wants <= {"size"}:  # a size needs no material, no glue and no load
         out.missing = [words for words, there in (("the hole's diameter" if external else "the diameter of the damage, at the deepest cut", damage is not None),
                                                   ("the number of steps", work.steps), ("the length of each step", lengths or work.steps == 1),
                                                   ("how far the shortest patch plies reach past the hole's edge", not external or overlap is not None)) if not there]
         out.missing = _not_twice(work, out.missing)
-        if not out.missing:
+        if not out.missing and (lengths or work.steps == 1):
             ledges = Decimal(0) if work.steps == 1 else sum(lengths[: work.steps - 1]) if len(lengths) > 1 else lengths[0] * (work.steps - 1)
             cover = Decimal(0) if external else work.one("cover.first_overlap") or work.one("cover.whole_overlap") or work.one("cover.overlap") or Decimal(0)
             unit, size = work.units["length"]
             out.table = {"size_only": _number((damage + 2 * (ledges + (overlap or 0) + cover)) / size), "unit": unit, "each": _number((ledges + (overlap or 0) + cover) / size)}
+        return
+    if wants == {"average_shear"}:  # the load over the length of the bond: no stiffness is in it
+        ledges = Decimal(0) if work.steps == 1 else None if not lengths or not work.steps else sum(lengths[: work.steps - 1]) if len(lengths) > 1 else lengths[0] * (work.steps - 1)
+        run = None if ledges is None or external and overlap is None else ledges + (overlap or 0)
+        out.waits = [n.words for n in work.notes if n.state == "missing"]
+        out.missing = _not_twice(work, [words for words, there in ((A_LOAD, load is not None or any(n.code == "force_no_width" for n in work.notes)), ("the number of steps", work.steps),
+                                                                   ("the length of each step", lengths or work.steps == 1), ("how far the shortest patch plies reach past the hole's edge", not external or overlap is not None)) if not there])
+        if not out.missing and not out.waits and run and load is not None:
+            length, line, stress = work.units["length"][1], work.units["N"][1], work.units["stress"][1]
+            tau = glue.get("shear_strength")
+            out.table = {"units": work.said["units"], "average": float(load / run / stress), "run": float(run / length), "load": float(load / line), "tau": None if tau is None else float(tau / stress), "even": False, "members": {}}
         return
     lacking: list[str] = []
     try:
@@ -724,7 +766,7 @@ def _stepped(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
     if any(n.code == "young_alone" for n in work.notes):
         missing = [words for words in missing if words != "the adhesive's shear modulus"]
     out.waits = [n.words for n in work.notes if n.state == "missing"]
-    if external is False and missing == [FLOOR_STEPPED] and any(one["what"] != "size" for one in asks) and "size" not in wants and not out.waits:
+    if external is False and missing == [FLOOR_STEPPED] and (lengths or work.steps == 1) and any(one["what"] != "size" for one in asks) and "size" not in wants and not out.waits:
         table = _far_floor(lambda size: describe_repair({}, (*stated, Stated(path="damage.diameter", value=size, unit="mm"))), lambda t: _stepped_limit(t, load is not None and not strength))
         if table is not None:
             out.stood_in, missing = True, []
@@ -781,6 +823,22 @@ def _stand_in(work: _Work, out: Case, wants: set[str], damage: Decimal | None, o
             if path not in there:
                 entries.append({"path": path, "value": value, "unit": unit})
                 out.stood_in = True
+
+
+def _thick_glue(work: _Work, out: Case) -> None:
+    """A glue line as thick as one step's plies cannot be drawn or solved as a slice, and the engine refuses it. The hand calculation takes only the
+    glue's shear modulus over its thickness, so both are made smaller by one factor: the same answers, and no repair to keep."""
+    ply, glue = work.ply("laminate"), {entry["path"]: entry for entry in out.entries if entry["path"] in ("adhesive.thickness", "adhesive.shear_modulus")}
+    if work.kind != "flush" or ply is None or not work.per or len(glue) != 2 or any(one["path"] == "pocket" for one in out.entries):
+        return
+    step, size = float(ply * work.per / work.units["length"][1]), glue["adhesive.thickness"]["value"]
+    if size < step:
+        return
+    for entry in glue.values():
+        entry["value"] *= 0.5 * step / size
+    out.stood_in = out.thin_step = True
+    work.note("glue", "thicker_than_a_step", f"The glue line, {shown(size)} {work.units['length'][0]}, is as thick as the {shown(step)} {work.units['length'][0]} of plies that end at one step. The hand calculation works it; "
+              "the drawing and the solved slice cannot, so none is kept.")
 
 
 def _looked_for(work: _Work, out: Case, asks: list[dict[str, Any]], lengths: list[Decimal], overlap: Decimal | None) -> tuple[list[Decimal], Decimal | None]:
@@ -967,6 +1025,15 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
             return
         out.missing = ["the scarf's slope, angle or length"] if ratio is None and each is None else ["the laminate's thickness"]
         return
+    table = None if wants == {"average_shear"} else describe_scarf(None, [*entries])
+    if wants and wants <= _BY_AVERAGE and (table is None or _average_will_do(work, scarf_left(table), wants)) and _average(work, out, wants, load):
+        return
+    if wants == {"stiffness_match"} and "patch" not in {entry["path"].partition(".")[0] for entry in entries} and "laminate.modulus" not in {entry["path"] for entry in entries}:
+        entries.append({"path": "laminate.modulus", "value": 1000.0, "unit": "MPa"})  # the patch is what was removed, put back: as stiff, whatever it is made of
+        entries[:] = [entry for entry in entries if not entry["path"].startswith("laminate.") or entry["path"] in ("laminate.modulus", "laminate.thickness")]
+        entries += [] if any(entry["path"] == "laminate.thickness" for entry in entries) else [{"path": "laminate.thickness", "value": 2.0, "unit": "mm"}]
+        entries[:] = [entry for entry in entries if entry["path"] not in ("scarf.plies_removed", "scarf.depth")]
+        out.stood_in = True
     if wants == {"stiffness_match"}:  # the slope and the glue are not in a comparison of stiffnesses
         there = {entry["path"].partition(".")[0] for entry in entries}
         entries[:] = [entry for entry in entries if entry["path"].partition(".")[0] not in ("adhesive", "temperature")]
@@ -1009,10 +1076,91 @@ def _scarf(work: _Work, out: Case, asks: list[dict[str, Any]]) -> None:
     out.table = table
 
 
+# what the load over the length of the bond can answer, with no stiffness in it: a scarf between members that are alike has even shear, or near it
+_BY_AVERAGE = frozenset({"average_shear", "bond_shear", "margin", "holds", "load_carried", "elastic_limit_load", "first_failure", "needed_size", "share_of_undamaged", "advice", "reliability"})
+_ELASTIC = re.compile(r"^the (?:laminate|patch)'s (?:modulus|layup|ply)|^the adhesive's (?:shear modulus|thickness)|flat bottom")
+
+
+def _average_will_do(work: _Work, missing: list[str], wants: set[str]) -> bool:
+    """Whether what the engine lacks is only what shares the shear out along the slope: stiffnesses, plies and the glue's own. The peak itself
+    needs them, but where the members are alike and of one material, or of plies that all run one way: there the shear is the same all along."""
+    if not any(_ELASTIC.search(words) for words in missing) or any(n.code == "young_alone" for n in work.notes):
+        return False
+    if _even(work) or wants <= {"average_shear", "advice", "reliability"}:
+        return True
+    if any(f"laminate.{key}" in work.values for key in _PLY) and not any(_ELASTIC.search(words) and "layup" not in words and "angles" not in words and not (words == "the laminate's ply thickness" and work.thickness()) for words in missing):
+        return False  # only the order of the plies lacks: one thing to ask for, and the peak is known with it
+    return "bond_shear" not in wants or work.plies("laminate") is None and not any(f"laminate.{key}" in work.values for key in _PLY) and work.library("laminate") is None and not work.own_material("patch")
+
+
+def _even(work: _Work) -> bool:
+    """Whether the shear of a scarf is the same all along: the patch is what was removed, and no ply is stiffer along the load than another."""
+    plies = work.plies("laminate")
+    return not work.own_material("patch") and not work.said["layups"].get("patch") and (len(set(plies)) == 1 if plies is not None else work.of("laminate", "E") is not None) \
+        and not any(f"load.{key}" in work.values and f"patch.{grown}" in work.values for key in ("cure", "change") for grown in ("alpha", "alpha1"))
+
+
+def _average(work: _Work, out: Case, wants: set[str], load: Decimal | None) -> bool:
+    """A scarf worked by the average shear method: the load over the length of the slope, and each member's own strength over its thickness. Not
+    worked where the whole thickness is not known, since then nothing is."""
+    whole, ply = work.thickness(), work.ply("laminate")
+    removed, depth = work.one("taper.plies_removed"), work.one("taper.depth")
+    deep = depth if depth is not None else removed * ply if removed is not None and ply is not None else None if work.said.get("through") is False else whole
+    run, ratio, each = work.one("taper.taper_length"), work.slope(), work.one("taper.length_per_ply")
+    outer, damage = work.one("patch.outer_diameter"), work.damage()
+    if run is None:
+        run = ratio * deep if ratio is not None and deep is not None else each * (removed or work.count("laminate") or 0) if each is not None else \
+            (outer - damage) / 2 if outer is not None and damage is not None and outer > damage else None
+    tau, weak = work.glue().get("shear_strength"), work.said.get("sense") == "compression"
+    finds = wants == {"needed_size"}
+    lacking = []
+    if not run and not finds:
+        if ratio is None and each is None:
+            lacking.append("the scarf's slope, angle or length")
+        elif deep is None:
+            lacking.append("the laminate's thickness")
+    if whole is None and "the laminate's thickness" not in lacking and (finds or deep is not None and deep != whole or "share_of_undamaged" in wants):
+        lacking.append("the laminate's thickness")
+    if wants & NEEDS_LOAD and load is None and not any(n.code == "force_no_width" for n in work.notes):
+        if "load.strain" in work.values and work.along("laminate") is None:
+            lacking.append("the laminate's modulus along the load, to turn the strain into a load")
+        elif "load.stress" in work.values or "load.strain" in work.values:
+            lacking += [] if "the laminate's thickness" in lacking else ["the laminate's thickness"]
+        else:
+            lacking.append(A_LOAD)
+    if wants & NEEDS_STRENGTH and tau is None:
+        lacking.append(A_STRENGTH)
+    out.waits = [n.words for n in work.notes if n.state == "missing"]
+    if lacking or out.waits:
+        out.missing = lacking
+        return True
+    length, line, stress = work.units["length"][1], work.units["N"][1], work.units["stress"][1]
+
+    def strength(member: str) -> Decimal | None:
+        """A member's strength along the load, said of it whole, or of a ply where all its plies run along the load."""
+        plies = work.plies(member) or work.plies("laminate")
+        along = plies is not None and set(plies) == {0.0}
+        return (work.of(member, "compressive_strength") or (work.of(member, "Xc") if along else None)) if weak else work.of(member, "strength") or (work.of(member, "Xt") if along else None)
+    number = lambda value, size: None if value is None else float(value / size)  # noqa: E731
+    share = Decimal(1) if deep is None or whole is None else min(deep / whole, Decimal(1))  # of the load, what a cut that goes part of the way takes out and the glue puts back
+    out.table = {"units": work.said["units"], "average": number(None if load is None or not run else load * share / run, stress), "run": number(run, length), "deep": number(deep, length),
+                 "whole": number(whole, length), "load": number(load, line), "share": float(share), "tau": number(tau, stress),
+                 "glue": number(None if tau is None or not run else tau * run / share, line), "even": _even(work),
+                 "members": {member: number(None if (own := strength(member)) is None or whole is None else own * whole, line) for member in ("laminate", "patch")},
+                 "across": number(None if damage is None or not run else damage + 2 * run, length)}
+    work.note("taper", "average_shear", "The words give no stiffness for the members or the glue, and these questions do not need it. I work the average shear: the load over the length of the slope."
+              if work.along("laminate") is None or not work.glue().get("shear_modulus") else "These questions take only the average shear: the load over the length of the slope." if not _even(work) else "Both sides of the scarf are alike, so the shear is even along the slope: the load over its length.")
+    return True
+
+
 # ----------------------------------------------------------------------------------------------- the answers
 
 # said with a scarf's loads, never folded away, as its own page says it (ADR-0243 amendment 5)
 UPPER_ESTIMATE = "Treat a scarf's load as an upper estimate, and do not use it as the load the repair may carry: against published tests, the load worked was above the tested load every time."
+
+
+def _times(peak: float, mean: float) -> str:
+    return f", so the peak is {shown(abs(peak / mean))} times it" if mean and abs(peak / mean) > 1.02 else ""
 
 
 def _entry(words: str, name: str = "", value: float | None = None, unit: str = "") -> dict[str, Any]:
@@ -1071,6 +1219,8 @@ def plan(said: dict[str, Any], asks: list[dict[str, Any]]) -> Plan:
     """What each question needs, asked for once. A question is held to the values its own answer takes and no others. A size the message gives only as the
     cases to compare is no gap: a question with no case of its own is then worked on those cases. A size one question looks for is the size the others take."""
     asks = [one | {"find": _size_of(said, one.get("find") or "none")} if one["what"] == "needed_size" else one for one in asks]
+    strong = "glue.shear_strength" in said["values"] or "glue" in said["library"]
+    asks = [one | {"what": "load_carried" if strong else "bond_shear", "compares": True} if one["what"] == "compare" else one for one in asks]
     sought = [one["find"] for one in asks if one["what"] == "needed_size" and not one.get("cases")]
     said = said | {"finds": [find for find in sought if find not in ("bondline", "cover_overlap")]}
     out = Plan(kind=said["kind"])
@@ -1086,7 +1236,15 @@ def plan(said: dict[str, Any], asks: list[dict[str, Any]]) -> Plan:
 
     for n, one in enumerate(asks, start=1):
         cases, found = one.get("cases"), ""
-        if cases:
+        if one.get("compares"):  # every case the message names, and the repair as it stands where it stands by itself
+            named = cases or [changes for _, offer in offers for changes in offer]
+            cases = [changes for i, changes in enumerate(named) if changes not in named[:i]]
+            if not case(said, [one]).missing and not any(changed(said, changes)["values"] == said["values"] for changes in cases):
+                cases = [[], *cases]
+            if len(cases) < 2:
+                out.runs.append(Run(one, n, [], Case(kind=said["kind"])))
+                continue
+        elif cases:
             cases = [[*more, *changes] for changes in cases for more in lent(one, case(changed(said, changes), [one]), changes) or [[]]]
         else:
             own = case(said, [one])
@@ -1116,7 +1274,7 @@ def plan(said: dict[str, Any], asks: list[dict[str, Any]]) -> Plan:
         out.notes = [note for note in out.notes if note.code not in ("size_not_needed", "floor_not_needed")]
     if plain and all(held.problem for held in plain):
         out.problem = plain[0].problem
-    kept = [held for held in (whole, *(run.held for run in out.runs if not run.changes), *(run.held for run in out.runs)) if held.table is not None and "size_only" not in held.table and not held.stood_in]
+    kept = [held for held in (whole, *(run.held for run in out.runs if not run.changes), *(run.held for run in out.runs)) if whole_repair(held.table) and not held.stood_in]
     out.table = kept[0].table if kept else None
     return out
 
@@ -1148,8 +1306,12 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
     if out["missing"] or out["problem"]:
         return out
     answer = _scarf_answer if made_of.kind == "scarf" else _stepped_answer
-    for run in made_of.runs:
+    for i, run in enumerate(made_of.runs):
         one = run.one
+        if one.get("compares"):
+            if i == 0 or made_of.runs[i - 1].n != run.n:
+                out["answers"].append({"n": run.n, "what": "compare", "quote": one["quote"], **_compared([each for each in made_of.runs if each.n == run.n], answer)})
+            continue
         held, changes = _worked_on(said, run, made_of.runs)
         out["cases"] += bool(changes)
         lead = f"With {', '.join(each['words'] for each in changes)}: " if changes else ""
@@ -1182,6 +1344,34 @@ def answers(said: dict[str, Any], asks: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+NEXT_TO_NONE = 0.02  # of the larger: two answers this near are the same to a hand calculation
+
+
+def _compared(runs: list[Run], answer: Any) -> dict[str, Any]:
+    """Which of the cases carries most, or strains its glue least, and by how much: from the same numbers that answer the other questions."""
+    got, left = [], []
+    for run in runs:
+        name = ", ".join(each["words"] for each in run.changes) or "the repair as described"
+        made = None if run.held.problem or run.held.missing or run.held.waits or run.held.table is None else answer(run.held, run.one)
+        (left if made is None or made["value"] is None else got).append((name, made))
+    if len(got) < 2:
+        return _entry("The message gives no two repairs that can both be worked, so there is nothing to compare.")
+    carried = runs[0].one["what"] == "load_carried"
+    got.sort(key=lambda each: each[1]["value"], reverse=carried)
+    (best, first), (worst, last) = got[0], got[-1]
+    unit, high, low = first["unit"], max(first["value"], last["value"]), min(first["value"], last["value"])
+    sizes = "; ".join(f"{name}: {shown(made['value'])} {unit}" for name, made in got)
+    of = "load carried" if carried else "shear stress in the glue"
+    if low <= 0 or high / low - 1 <= NEXT_TO_NONE:
+        words = f"It makes next to no difference to the {of}, by this calculation. {sizes[:1].upper()}{sizes[1:]}."
+    else:
+        by = f"{high / low:.2f} times the load of {worst}" if carried else f"where {worst} has {high / low:.2f} times as much"
+        words = f"Better by the {of}: {best}, {by}. {sizes[:1].upper()}{sizes[1:]}."
+    if left:
+        words += f" Not worked: {', '.join(name for name, _ in left)}."
+    return _entry(words, of, first["value"], unit)
+
+
 def _at_once(kind: str, one: dict[str, Any]) -> dict[str, Any]:
     """An answer the repair's values do not change."""
     if one["what"] == "peel":
@@ -1206,7 +1396,7 @@ def _alike_forms(held: Case, value: float, thick: float) -> str:
 
 def _warmth(held: Case) -> str:
     """What an answer of a scarf says where the strain of a change of temperature is in its number."""
-    if held.kind != "scarf" or "size_only" in held.table:
+    if held.kind != "scarf" or not whole_repair(held.table):
         return ""
     scarf = Scarf(held.table)
     if not scarf.change_k or scarf.shrinks_alike:
@@ -1216,7 +1406,9 @@ def _warmth(held: Case) -> str:
 
 
 def _limits(held: Case) -> list[str]:
-    if "size_only" in held.table:
+    if "average" in held.table:
+        return [] if held.table["even"] else ["The average shear method: the load over the length of the bond. Where stiffer plies or a stiffer side end, the shear peaks above the average, and the glue can start to yield at a lower load than this. Bending and peel are not in it either."]
+    if not whole_repair(held.table):
         return []
     if held.kind == "scarf":
         report = scarf_report(Scarf(held.table))
@@ -1247,6 +1439,8 @@ def _nothing(one: dict[str, Any]) -> dict[str, Any]:
 
 def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
     table, what, factor = held.table, one["what"], held.factor
+    if "average" in table:
+        return _average_answer(held, one)
     if "size_only" in table:
         return _entry(f"The repair is {shown(table['size_only'])} {table['unit']} across, and it reaches {shown(table['each'])} {table['unit']} past the damage on each side.", "across", table["size_only"], table["unit"])
     repair, load_si = repair_from_dict(table)
@@ -1282,7 +1476,7 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         taken = answer["boundary_forces"]
         mean = abs(taken[-1] - taken[0]) / sum(step["length"] for step in lap["steps"]) / (1000 if table["units"] == "US" else 1)  # lb/in over inches is psi, and it is given in ksi
         return _entry(f"The largest shear stress in the glue is {shown(abs(peak['value']))} {stress}, {_where(repair, lap['steps'], peak)}, in {name[:1].lower()}{name[1:]}{_as_high(others)}. "
-                      f"The average along the bond is {shown(mean)} {stress}.{past}", "largest shear stress", abs(peak["value"]), stress)
+                      f"The average along the bond is {shown(mean)} {stress}{_times(peak['value'], mean)}.{past}", "largest shear stress", abs(peak["value"]), stress)
     if what == "peel":
         return _entry(NO_PEEL)
     if what == "size":
@@ -1295,6 +1489,8 @@ def _stepped_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         return _entry(NO_SHARE)
     if held.looked is not None and what == "needed_size":
         one = {**one, "find": next(key for key, name in FINDS.items() if name == held.looked[0])}
+    if held.thin_step and what == "needed_size" and one.get("find") == "bondline":
+        return _entry("The glue line is as thick as one step's plies, and no glue thickness is looked for there.")
     if what in ("needed_size", "advice") and (find := FINDS.get(one.get("find") or "", None if what == "needed_size" and one.get("find") not in ("none", None) else "step_length")):
         try:
             stated = "" if held.looked is not None or what != "needed_size" else _as_it_is(table, find)
@@ -1354,8 +1550,78 @@ def _reliable(checks: list[dict[str, Any]]) -> dict[str, Any]:
 _FAILS = {"bond": "the glue fails", "laminate": "the laminate", "patch": "the patch"}
 
 
+def _average_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
+    """An answer of the average shear method: the load over the length of the bond against the glue's strength, and the members' own over their thickness."""
+    table, what, factor = held.table, one["what"], held.factor
+    system = _UNITS[table["units"]]
+    force, unit, (stress, per) = system["N"][0], system["length"][0], ("ksi", 1000.0) if table["units"] == "US" else (system["stress"][0], 1.0)
+    load, run, tau, mean = table["load"], table["run"], table["tau"], table["average"]
+    by = "" if factor == 1 else f" times the factor of safety of {factor:g}"
+    along = f"over the {shown(run)} {unit} of the {'slope' if held.kind == 'scarf' else 'bond'}" if run else ""
+    if what in ("average_shear", "bond_shear"):
+        if mean is None:
+            return _nothing(one)
+        words = f"The average shear stress in the glue is {shown(mean / per)} {stress}: {shown(load)} {force} {along}."
+        if what == "bond_shear":
+            words = f"The shear stress in the glue is {shown(mean / per)} {stress}, {shown(load)} {force} {along}. The two sides are alike, so it is the same all along and has no peak." if table["even"] else \
+                f"The shear stress in the glue is {shown(mean / per)} {stress} on average, {shown(load)} {force} {along}. Where stiffer plies end it peaks above that. " \
+                "To have the peak, state the plies' moduli and order and the glue's shear modulus and thickness."
+        if tau:
+            words += f" That is {shown(mean / tau * 100)} % of the glue's shear strength of {shown(tau / per)} {stress}."
+        return _entry(words, "average shear stress", mean / per, stress)
+    unheld = [member for member, value in table["members"].items() if value is None]
+    but = "" if not unheld else f" The {unheld[0]}'s own strength is not stated, so it is not checked." if len(unheld) == 1 and unheld != ["patch"] else \
+        "" if unheld == ["patch"] else " The laminate's own strength is not stated, so it is not checked."
+    held_by = [(value, member) for member, value in table["members"].items() if value is not None]
+    if what == "needed_size":
+        if one.get("find") not in ("scarf", "none", None):
+            return _nothing(one)
+        need = load * factor * table["share"] / tau
+        slope = f", {shown(need / table['deep'])} to 1 or {math.degrees(math.atan(table['deep'] / need)):.1f}°" if table["deep"] else ""
+        has = f"The scarf is {shown(run)} {unit} long on each side as described. " if run else ""
+        weakest = min(held_by, default=None)
+        past = f" But the {weakest[1]} itself carries only {shown(weakest[0])} {force}, so no scarf carries this load." if weakest and weakest[0] < load * factor * (1 - 1e-6) else ""
+        return _entry(f"{has}The scarf has to be {shown(need)} {unit} long on each side{slope}, for the average shear to stay within the glue's {shown(tau / per)} {stress} at {shown(load)} {force}{by}.{past}", "scarf length", need, unit)
+    glue = table["glue"]
+    if glue is None:
+        return _nothing(one)
+    least, first = min([(glue, "glue"), *held_by])
+    carries = f"{shown(least)} {force}, where the {'glue reaches its shear strength on average' if first == 'glue' else first + ' reaches its strength'} first"
+    others = "".join(f" The {name} alone would carry {shown(value)} {force}." for value, name in [(glue, "glue"), *held_by] if name != first)
+    form = _alike_forms(held, least, table["whole"]) if table["whole"] else ""
+    name = "load carried"
+    if what in ("margin", "holds") and load:
+        margin = least / load / factor - 1
+        words = f"the repair carries {carries}, against the {shown(load)} {force} asked{by}.{others}{but}"
+        if what == "margin":
+            return _entry(f"The margin is {_signed(margin)}, a factor of {least / load:.2f} on the load stated: {words}", "margin", margin)
+        return _entry(f"{'No' if margin < -1e-6 else 'Yes, as far as it is checked' if but else 'Yes'}: {words}", "margin", margin)
+    if what == "elastic_limit_load":
+        return _entry(f"The glue reaches its shear strength on average at {shown(glue)} {force}.{_alike_forms(held, glue, table['whole']) if table['whole'] else ''}{_at_the_load(glue, load, factor, force) if load and table['even'] else ''}", "elastic limit load", glue, force)
+    if what == "first_failure":
+        return _entry(f"The {first} gives out first, at {shown(least)} {force}.{form}{others}{but}", name, least, force)
+    if what == "load_carried":
+        allows = "" if factor == 1 else f" With the factor of safety of {factor:g} that allows {shown(least / factor)} {force}."
+        return _entry(f"The repair carries {carries}.{form}{allows}{others}{but}", name, least, force)
+    if what == "share_of_undamaged":
+        own = table["members"]["laminate"]
+        return _entry("The laminate's own strength is not stated, so there is no undamaged strength to take a share of.") if own is None else \
+            _entry(f"The repair carries {min(least / own, 1) * 100:.0f} % of what the undamaged laminate carries: {carries}, against {shown(own)} {force}.", "share of undamaged", min(least / own, 1))
+    if what == "advice":
+        if first != "glue":
+            return _entry(f"The {first} gives out first, at {shown(least)} {force}, so a longer scarf or a stronger glue does not raise the load.")
+        return _entry(f"The glue gives out first, at {shown(least)} {force}, so a longer, gentler scarf or a stronger glue raises the load in proportion{others and ', up to where a member gives out'}.{others}")
+    if what == "reliability":
+        return _entry("It is the average shear of a hand calculation, not a test. "
+                      + ("" if table["even"] else "Where stiff plies end, the shear peaks above the average; to have the peak, state the plies' moduli and order and the glue's shear modulus and thickness. ")
+                      + "Bending, peel, heat and moisture, and flaws in the glue are not in it.")
+    return _nothing(one)
+
+
 def _scarf_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
     table, what, factor = held.table, one["what"], held.factor
+    if "average" in table:
+        return _average_answer(held, one)
     if "size_only" in table:
         slope = "" if table["slope"] is None else f", {shown(table['slope'])} to 1 or {math.degrees(math.atan(1 / table['slope'])):.1f}°"
         across = "" if table["across"] is None else f" The cut is {shown(table['across'])} {table['unit']} across at the top."
@@ -1402,7 +1668,7 @@ def _scarf_answer(held: Case, one: dict[str, Any]) -> dict[str, Any]:
         def place(at: float) -> str:
             return "at the top of the slope" if at < 1e-6 * run else "at the bottom of the slope" if abs(at - run) < 1e-6 * run else f"{shown(at)} {length_unit} down it"
         mean = float(np.trapezoid(report["along"]["shear_stress"], report["along"]["x"])) / run
-        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}{_as_high([place(at) for at in tops][:3])}. The average along the slope is {shown(mean)} {stress_unit}.{past}", "largest shear stress", top, stress_unit)
+        return _entry(f"The largest shear stress in the glue is {shown(top)} {stress_unit}, {where}{_as_high([place(at) for at in tops][:3])}. The average along the slope is {shown(mean)} {stress_unit}{_times(top, mean)}.{past}", "largest shear stress", top, stress_unit)
     if what == "stiffness_match":
         own = report["shape"]
         return _scarf_stiffness(Scarf(table), one) if own else _nothing(one)

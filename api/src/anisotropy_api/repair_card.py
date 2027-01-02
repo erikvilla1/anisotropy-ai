@@ -10,7 +10,7 @@ from anisotropy_engine.repair import repair_from_dict, repair_report, repair_vie
 from anisotropy_engine.scarf import Scarf, scarf_report
 
 from .repair_reader import _ask_words, worked
-from .repair_setup import plan
+from .repair_setup import plan, whole_repair
 
 PAGES = {"external": "repair", "flush": "repair", "scarf": "scarf"}  # the page that holds a repair of each kind
 
@@ -26,7 +26,7 @@ def drawing_of(reading: dict[str, Any]) -> dict[str, Any] | None:
     if reading["kind"] is None or reading["setup"].get("cannot"):
         return None
     table = plan(reading["setup"]["said"], reading["setup"]["asks"]).table
-    if table is None or "size_only" in table:
+    if not whole_repair(table):
         return None
     try:
         if reading["kind"] == "scarf":
@@ -51,5 +51,5 @@ def confirmed(reading: dict[str, Any]) -> dict[str, Any]:
     question answered."""
     out = worked(reading)
     table = plan(reading["setup"]["said"], reading["setup"]["asks"]).table
-    return {"page": PAGES[reading["kind"]], "kind": reading["kind"], "table": None if table is None or "size_only" in table else table,
+    return {"page": PAGES[reading["kind"]], "kind": reading["kind"], "table": table if whole_repair(table) else None,
             "answers": out["answers"], "limits": out["limits"], "caution": out["caution"], "not_used": list(reading["setup"].get("not_used", []))}
