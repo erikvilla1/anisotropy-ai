@@ -123,7 +123,7 @@ class Unit:
 
 _LENGTHS = {"mm": ("0.001", "SI"), "cm": ("0.01", "SI"), "m": ("1", "SI"), "um": ("0.000001", "SI"), "micron": ("0.000001", "SI"),
             "in": ("0.0254", "US"), "ft": ("0.3048", "US"), "mil": ("0.0000254", "US"), "yd": ("0.9144", "US")}
-_FORCES = {"n": ("1", "SI"), "kn": ("1000", "SI"), "mn": ("1000000", "SI"), "lb": ("4.4482216152605", "US"), "kip": ("4448.2216152605", "US"),
+_FORCES = {"n": ("1", "SI"), "kn": ("1000", "SI"), "mn": ("1000000", "SI"), "gn": ("1000000000", "SI"), "dan": ("10", "SI"), "lb": ("4.4482216152605", "US"), "kip": ("4448.2216152605", "US"),
            "kgf": ("9.80665", "SI")}
 _PRESSURES = {"pa": ("1", "SI"), "kpa": ("1000", "SI"), "mpa": ("1000000", "SI"), "gpa": ("1000000000", "SI"), "bar": ("100000", "SI"),
               "psi": ("6894.757293168361", "US"), "ksi": ("6894757.293168361", "US"), "msi": ("6894757293.168361", "US"),
@@ -132,13 +132,21 @@ _ALIKE = {'"': "in", "inch": "in", "inches": "in", "ins": "in", "foot": "ft", "f
           "micrometer": "um", "micrometre": "um", "micrometers": "um", "micrometres": "um", "millimeter": "mm", "millimetre": "mm",
           "millimeters": "mm", "millimetres": "mm", "meter": "m", "metre": "m", "meters": "m", "metres": "m", "centimeter": "cm",
           "centimetre": "cm", "centimeters": "cm", "centimetres": "cm", "lbf": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb", "kips": "kip",
-          "newton": "n", "newtons": "n", "kilonewton": "kn", "kilonewtons": "kn", "pascal": "pa", "pascals": "pa", "ton": "", "kgs": "kg"}
+          "newton": "n", "newtons": "n", "kilonewton": "kn", "kilonewtons": "kn", "pascal": "pa", "pascals": "pa", "megapascal": "mpa", "megapascals": "mpa", "gigapascal": "gpa", "gigapascals": "gpa",
+          "ton": "", "kgs": "kg", "thou": "mil", "thous": "mil", "''": "in", "#": "lb", "klb": "kip", "klbf": "kip", "klbs": "kip", "kpsi": "ksi", "mpsi": "msi", "kp": "kgf"}
+# a line load or a small length with a name of its own
+_NAMED = {"pli": "lb/in", "ppi": "lb/in", "lbs/in/in": "lb/in/in", "thousandths of an inch": "mil", "thousandth of an inch": "mil", "thousandths of inch": "mil"}
+# words that say what the unit is measured of, no part of the unit: "N/mm of width", "mm thick", "in each"
+_MEASURED_OF = re.compile(r"(?<=[\w\"'²³)])[\s-]+(?:(?:of|per(?:\s+unit)?)[\s-]+)?(?:width|wide|thick|thickness|long|length|each|deep|across|diameter|radius|per\s+ply|all\s+round)$", re.I)
+_SCALED = re.compile(r"^(?:[x*]\s*)?(?:10\s*\^?\s*(?P<ten>[369])|e\s*\+?0?(?P<e>[369])|(?P<word>thousand|million|billion))\s*(?=[a-z])", re.I)
 _MASSES = {"kg": Decimal(1), "kgs": Decimal(1), "kilogram": Decimal(1), "kilograms": Decimal(1), "gram": Decimal("0.001"), "grams": Decimal("0.001")}
 _MEASURES = {(0, 1): "length", (0, 2): "area", (1, 0): "force", (1, 1): "moment", (1, -1): "force_per_length", (1, -2): "pressure", (1, -3): "force_per_volume"}
 
 
 _SHARES = {"%": Decimal("0.01"), "percent": Decimal("0.01"), "per cent": Decimal("0.01"), "pct": Decimal("0.01"), "in/in": Decimal(1), "in./in.": Decimal(1),
-           "mm/mm": Decimal(1), "m/m": Decimal(1), "strain": Decimal(1), "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6")}
+           "mm/mm": Decimal(1), "m/m": Decimal(1), "strain": Decimal(1), "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6"),
+           "microstrains": Decimal("1e-6"), "micro-strain": Decimal("1e-6"), "micro strain": Decimal("1e-6"), "ustrain": Decimal("1e-6"), "% strain": Decimal("0.01"), "percent strain": Decimal("0.01"),
+           "millistrain": Decimal("0.001"), "mstrain": Decimal("0.001")}
 _STRAIN = {"": 1, "1": 1, "in/in": 1, "in./in.": 1, "mm/mm": 1, "m/m": 1, "strain": 1, "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6"),
            "ppm": Decimal("1e-6"), "10^-6": Decimal("1e-6"), "10-6": Decimal("1e-6")}
 
@@ -167,7 +175,17 @@ def unit(text: str) -> Unit | None:
         return Unit("mass", mass, "SI")
     if share := _SHARES.get(printed.lower()):  # a share or a strain: 1.5 %, 500 με
         return Unit("share", share, "both")
+    if (rest := _MEASURED_OF.sub("", printed)) != printed and rest.strip():
+        return unit(rest)
+    if (scaled := _SCALED.match(printed)) and (known := unit(printed[scaled.end():])) is not None:
+        power = int(scaled["ten"] or scaled["e"] or {"thousand": 3, "million": 6, "billion": 9}[scaled["word"].lower()])
+        return Unit(known.measures, known.si.scaleb(power), known.system)
     t = re.sub(r"(?<=[a-z])\.(?=$|[^\w])", "", printed.lower())
+    t = _NAMED.get(t, t)
+    t = re.sub(r"\b([kmg]) pa\b", r"\1pa", t)
+    t = re.sub(r"\b(da|[kmg])?n(mm|cm|m)(?=\^?-\d)", r"\1n \2", t)  # "MNm-2"
+    t = re.sub(r"[\s*-]+([a-z]+)\^?-(\d)(?!\d)", r"/\1^\2", t)  # "N mm^-1"
+    t = re.sub(r"\bkgs?(?=/(?:mm|cm)(?:\^?2)?$)", "kgf", t)  # a mass over a small length or area is a weight; over a metre squared it may be a sheet's own
     t = re.sub(r"\b(?:sq(?:uare)?)\.?\s*(\w+)", r"\1^2", re.sub(r"\s+per\s+|\bper\s+", "/", t))
     t = re.sub(r"\s*([/*^])\s*", r"\1", t)
     parts = t.split("/")
@@ -180,7 +198,7 @@ def unit(text: str) -> Unit | None:
             return None
         kinds = []
         for factor in factors:
-            m = re.fullmatch(r"([a-z\"']+)\^?(\d)?", factor)
+            m = re.fullmatch(r"([a-z\"'#]+)\^?(\d)?", factor)
             if not m:
                 return None
             name, power = _ALIKE.get(m.group(1), m.group(1)), int(m.group(2) or 1) * (-1 if place else 1)

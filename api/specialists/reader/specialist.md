@@ -195,24 +195,26 @@ laminate given by one modulus, or the glue. Xt, Xc, Yt, Yc and S are a ply's str
 compressive_strength are of a laminate or a patch given as one material. For the glue, shear_modulus, shear_strength, also when it is called the glue's
 allowable, yield or strength alone, peel_strength, plastic_strain past its elastic limit, and total_strain to failure. load_force_per_width, load_force for a total force, load_stress and
 load_strain are the load carried by the laminate; the unit decides when the word is loose. width, of load, is the width a total force acts
-on. safety is a factor of safety. cure and service are temperatures, change a difference. energy is a fracture energy. alpha is
+on. load_share is the part of the stated load that the side or the member repaired takes, where the words give it as a percentage or a fraction. load_on says, only
+when words do, whose the stated load is: this_part when it is that of the piece repaired alone, two_equal when it is the whole load of two alike pieces that take it equally, such as both
+skins of a panel, and shared when others take a part of it that the words do not size. safety is a factor of safety. cure and service are temperatures, change a difference. energy is a fracture energy. alpha is
 the thermal expansion of a laminate or a patch along the load, alpha1 and alpha2 a ply's along and across its fibres; the unit is copied with its power of ten and its
 degree. length, of damage, is its size along the load, also when it is the flat bottom of a cut.
 
 times_of names the size that a value multiplies when it is stated as a multiple or a share of another. lowered is by when the words take a share off a value,
 as in 15 % lower, and to when they leave a share of it, as in 85 % of; then value is the share, and of and what say which value it lowers. to is the upper end of a range. also_value and also_unit
 hold the same quantity printed again in another unit. only_for quotes which step, ply or side a value belongs to when several of its kind
-are given.
+are given. A list with a length for each step is an entry for each step in the order printed, those that are equal too.
 
 members holds one entry for each of laminate, patch, cover and glue whose material the words name or speak of. name is the material's own name as
 printed, a product, a fibre and resin, or a metal, and empty for a loose word such as carbon, epoxy or film. given is words when its values stand in the
 message, name_only when there is a name and no values, elsewhere when the words send the reader to another place for them, not_given otherwise. same is
-material when the patch or the cover plies are said to be of the laminate's material, layup when they are said to have its plies, and all for
-both. typical is asked only when the engineer asks for typical, published or library values for that member, with those words in typical_quote; a request
+said of a member that is told by another, the patch or the cover plies by the laminate or the laminate by the patch: material when it is of the other's material, layup when it
+has the other's plies, thickness when it is as thick, material_and_thickness for those two together, and all for material and plies. Two parts said to be alike are all. typical is asked only when the engineer asks for typical, published or library values for that member, with those words in typical_quote; a request
 for everything left out is an entry for each member whose values are left out. form is film or paste when the words say it of the glue.
 
 layups holds one entry for each stack. form is code for a stack in brackets, list for one given ply by ply in words or rows, class for one given only by a
-name or by shares. written is the code or the class as printed, empty for a list; code is the same code with its counts marked by an
+name, by shares, or by words that say how its plies run, such as all of them one way. written is the code or the class as printed, empty for a list; code is the same code with its counts marked by an
 underscore and nothing else changed, [02/±30]s as [0_2/±30]_s. Never add, drop or mend an angle, a sign or a bracket. plies lists each ply of a list in the
 order given. count is the number of plies the words give that stack, with its quote. first is the face the listing starts from: bottom is, for the laminate, the face away from the repair, and for a patch the
 face on the glue; top is the other; not_said when the words are silent. zero says what 0 degrees is measured from, only when words say it. sense is tension for a pull and
@@ -221,12 +223,15 @@ when they are listed from the damage outward.
 
 asks holds every question and every thing the engineer wants found, checked or advised, in the order of the message, one entry each,
 also when two stand in one sentence. what is margin for a margin or a factor of safety to be found; load_carried for the load, strength or capacity of the repair;
-elastic_limit_load for where the glue first yields; first_failure for what fails first or how it fails; bond_shear and peel for those stresses in the glue; needed_size for a size the repair has to have, with
+elastic_limit_load for where the glue first yields; average_shear for the average or mean shear in the glue, the load over the bond's area or length;
+compare for which of several is better or stronger, by how much, or whether a change matters or is worth it; first_failure for what fails first or how it fails; bond_shear and peel for those stresses in the glue; needed_size for a size the repair has to have to carry its load, with
 find saying which: scarf for a scarf's length, slope or angle, step_length, overlap, cover_overlap, bondline for the glue's thickness, or steps for how many; holds for whether it carries the load or is good enough; share_of_undamaged for how much of the undamaged strength
-comes back; size for how large the patch or the cut is; stiffness_match for whether the patch is as stiff as what it replaces; advice for what would make it better;
-reliability for how far an answer can be trusted; other for anything else. changed holds what the question would have otherwise than the repair as it stands, each as a value with its quote: a
+comes back; size for how large or how long the patch, the cut or the slope is as it is described, which needs no load; stiffness_match for whether the patch is as stiff as what it replaces; advice for what would make it better;
+reliability for how far an answer can be trusted; other for anything else. changed holds what the question would have otherwise than the repair as it stands, each as a value with its quote. option is empty in most; where
+several whole alternatives are offered, each with more than one value of its own, it is the same short letter for the values of one alternative. A
 question that asks again with another value, or with several, is an entry of its own with the same what as the question it repeats. In changed alone, what may be material, with the
-name in value, or layup, with its code in value. A value given only inside such a question never goes into values.
+name in value, or layup, with its code in value. A value given only inside such a question never goes into values. Several sizes offered to choose between or to
+compare, with none of them said to be the repair's, are such values too: the question they are offered for holds them all in changed, and values none.
 
 aside quotes each passage that holds a number and is no part of the repair or its questions: a date, a drawing's or a job's number, the age or the history of the part.
 A name that holds a number belongs to its member. elsewhere holds each thing the message needs and leaves to a figure, a table or another

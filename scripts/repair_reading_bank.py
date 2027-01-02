@@ -66,15 +66,15 @@ def graded(want: dict[str, Any], got: dict[str, Any] | None) -> dict[str, list[s
     if more:
         out["nothing else read"] = more
     for of, plies in want.get("layups", {}).items():
-        had = "/".join(f"{angle:g}" for angle in said["layups"].get(of, []))
+        had = "/".join(f"{angle:g}" for angle in next((said["layups"][name] for name in of.split("|") if name in said["layups"]), []))
         if had != plies:
             out["layups"].append(f"{of} is {had or None}, not {plies}")
     for key in ("sense", "through", "across"):
         if key in want and said[key] != want[key]:
             out[key].append(f"it is {said[key]}, not {want[key]}")
-    if "asks" in want:
+    if "asks" in want:  # "margin x2" is asked in two cases, "margin x?" in any number of them
         had = [(one["what"], len(one["cases"])) for one in setup["asks"]]
-        right = len(had) == len(want["asks"]) and all(what in one.partition(" x")[0].split("|") and count == int(one.partition(" x")[2] or 0) for (what, count), one in zip(had, want["asks"], strict=True))
+        right = len(had) == len(want["asks"]) and all(what in one.partition(" x")[0].split("|") and one.partition(" x")[2] in ("?", str(count) if count else "") for (what, count), one in zip(had, want["asks"], strict=True))
         if not right:
             out["asks"].append(f"asked are {had}, not {want['asks']}")
     if "settle" in want:  # each a word or two of what is asked, "a|b" where either will do; nothing else may be asked
@@ -112,7 +112,7 @@ def shown(got: dict[str, Any] | None) -> str:
     out += [f"Not used: {words}" for words in got["reading"]["setup"]["not_used"]]
     worked = got["worked"] or {}
     out += [f"To settle: {words}" for words in got["settle"]] + [f"Answer {one['n']}: {one['words']}" for one in worked.get("answers", [])]
-    out += [f"Said beside the answers: {words}" for words in worked.get("limits", [])]
+    out += [f"Said beside the answers: {words}" for words in [worked.get("caution"), *worked.get("limits", [])] if words]
     return "\n".join(out + ([f"Not worked: {worked['problem']}"] if worked.get("problem") else []))
 
 

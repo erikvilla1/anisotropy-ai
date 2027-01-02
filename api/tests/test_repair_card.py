@@ -39,6 +39,9 @@ def test_a_whole_message_is_drawn_and_confirmed_with_every_question_answered_in_
     assert (done["page"], done["kind"]) == (drawn, kind) and done["table"]
     assert [one["quote"] for one in done["answers"]] == [one["quote"] for one in raw()["asks"]]
     assert all(one["words"] for one in done["answers"]) and len(card["answers"]) == len(raw()["asks"])
+    assert ("upper estimate" in done["caution"]) == (kind == "scarf") and done["caution"]
+    read["setup"]["not_used"] = ["12 bolts nearby"]
+    assert repair_card.confirmed(read)["not_used"] == ["12 bolts nearby"]  # the card is gone after the yes, so the answers say it
 
 
 def test_a_load_the_repair_is_not_worked_for_is_said_and_never_confirmed():

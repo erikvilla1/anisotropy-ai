@@ -46,5 +46,7 @@ test("a confirmed repair is left for its own page alone, once, with an answer fo
 test("a message goes to the reader when it states sizes and something mended, and the reader says the rest", () => {
   for (const said of ["We patched a 40 mm hole in a 2 mm skin with 6 plies bonded on. What margin at 200 N/mm?", "Repair: 8-ply skin, 0.2 mm plies, flush scarf 20:1, load 150 N/mm",
     "My laminate is 3 mm thick and was scarfed at 30 to 1. What load does it carry?"]) assert.ok(readsAsRepair(said), said);
+  const bank = JSON.parse(readFileSync("tests/assistant-questions/repair-reading.json", "utf8")).questions as { ask: string; live: { repair: object } }[];
+  for (const { ask, live } of bank) if (Object.keys(live.repair).length) assert.ok(readsAsRepair(ask), ask); // whatever a message calls its patch
   for (const said of ["What is a scarf repair?", "A square plate 300 mm by 300 mm, [0/90]s, under 2 kPa", "Repair with 6 bolts of 5 mm in two rows through a 2 mm patch"]) assert.ok(!readsAsRepair(said), said);
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { answeredAsk } from "@/lib/bolted";
 import { takeHandoff } from "@/lib/handoff";
@@ -13,7 +14,11 @@ import { afterAnswer, afterUndo, allCount, answered, EMPTY_RECORD, factorsNamed,
 import { approveScarfPlan, askScarfPlan, assistantInfo, MAX_MESSAGE, noPlanner, StudioError, type AssistantInfo, type Plan, type UnreadPart } from "@/lib/studio-api";
 import { customerText } from "@/lib/studio-copy";
 import { tabStorage } from "@/components/studio/project-context";
+import { CLOSED_BEFORE_YES, putRepairHandoff, readsAsRepair, takeRepairHandoff, wholeStatement, type RepairConfirmed } from "@/lib/repair-reading";
+import { asChat } from "@/lib/work-view";
+import { REPAIR_HREF } from "@/lib/workspaces";
 import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { RepairAnswers, RepairReading } from "./repair-reading";
 import { ScarfAnswerCard, ScarfCompareCard, ScarfConfirm } from "./scarf-answer-card";
 import { Doing, explained, NotInAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
@@ -30,6 +35,9 @@ type Entry =
   /** an answer with what it was worked with; `before` is what the conversation held until then, for Undo, and `was` its record; `note`: the factors of safety,
    * the numbers left out and the messages not worked so far, as they stood (amendment 6); `left`: what else of its message is not in it */
   | { id: number; role: "answer"; worked: ScarfWorked; asked: ScarfAsks[]; compared: ScarfCompared[]; read: string[]; before: ScarfTable | null; was?: ScarfRecord; note?: FactorNote; left: UnreadLine[] }
+  /** a whole repair in one message, on its card until the yes (ADR-0254); then its answers, with the scarf they are of */
+  | { id: number; role: "reading"; statement: string; user: number }
+  | { id: number; role: "confirmed"; done: RepairConfirmed }
   | KeptWordsEntry;
 type NewEntry = Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never;
 
@@ -42,6 +50,7 @@ const noteOf = ({ factors, left, unworked }: ScarfRecord, ended: FactorSaid[] = 
  * conversation holds, and worked at once: asking is the approval. A value that is missing is asked for, and the answer to that goes with the sentence it completes. */
 export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle: (title: string) => void }) {
   const { opened, notice, keepValues } = useConversation();
+  const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [table, setTable] = useState<ScarfTable>({});
   const [record, setRecord] = useState<ScarfRecord>(EMPTY_RECORD); // the factors of safety read, the numbers left out and the messages that gave no answer, over the whole conversation
@@ -53,7 +62,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const composer = useRef<HTMLTextAreaElement>(null);
   const nextId = () => { next.current += 1; return next.current; };
   const add = useCallback((...made: NewEntry[]) => setEntries((list) => [...list, ...made.map((e) => ({ ...e, id: nextId() }) as Entry)]), []);
-  const talk = useKeptTalk<Entry>("scarf", entries, setEntries, { nextId, restore: (e) => (["user", "said", "ask", "confirm", "answer"].includes(e.role) ? e : null) });
+  const talk = useKeptTalk<Entry>("scarf", entries, setEntries, { nextId, restore: (e) => (e.role === "reading" ? { id: e.id, role: "said", title: CLOSED_BEFORE_YES.title, lines: [CLOSED_BEFORE_YES.text], wrong: true } : ["user", "said", "ask", "confirm", "answer", "confirmed"].includes(e.role) ? e : null) });
 
   const read = useRef(false);
   useEffect(() => {
@@ -84,6 +93,8 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   useEffect(() => {
     if (carried.current || !known || !opened) return;
     carried.current = true;
+    const read = takeRepairHandoff(tabStorage(), "scarf"); // confirmed in the main chat: the page opens on it, with its answers
+    if (read) { add({ role: "user", text: read.statement }, { role: "confirmed", done: read.confirmed }); if (read.confirmed.table) setTable(read.confirmed.table as ScarfTable); }
     const { prompt, setUp } = takeHandoff(tabStorage());
     if (setUp && setUp !== prompt) add({ role: "user", text: setUp }, { role: "said", title: "State the scarf", lines: SCARF_START });
     if (prompt) void send(prompt);
@@ -91,11 +102,29 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
   const [early, setEarly] = useState(false); // sent before the page had read its conversation: it goes as soon as it has
   useEffect(() => { if (early && known && opened) { setEarly(false); void send(); } }, [early, known, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send(typed?: string) {
+  // a whole repair is read on its card where the deployment's switch is on, as the first scarf of the page alone (ADR-0254)
+  const [usual, setUsual] = useState<string | null>(null); // a message the reader has no card for: it goes on as every message did before
+  useEffect(() => { if (usual !== null) { setUsual(null); void send(usual, true); } }, [usual]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [toCard, setToCard] = useState<{ n: number; words: string } | null>(null); // typed here while the card is open
+  const cardOpen = entries.findLast((e) => e.role === "reading");
+  function readDone(e: Extract<Entry, { role: "reading" }>, done: RepairConfirmed, added: string[]) {
+    const statement = wholeStatement(e.statement, added);
+    if (done.page === "repair") { if (putRepairHandoff(tabStorage(), { statement, confirmed: done })) router.push(asChat(REPAIR_HREF)); return; }
+    setEntries((list) => list.map((x) => (x.id === e.id ? { id: e.id, role: "confirmed", done } : x.id === e.user && x.role === "user" ? { ...x, text: statement } : x)));
+    if (done.table) setTable(done.table as ScarfTable);
+  }
+
+  async function send(typed?: string, asBefore = false) {
     const message = typedMessage(typed ?? input);
     if (!message || doing) return;
     if (!known || !opened) { setInput(message); setEarly(true); return; }
     if (typed === undefined || typed === input) setInput("");
+    if (cardOpen && !asBefore) { setToCard((was) => ({ n: (was?.n ?? 0) + 1, words: message })); return; }
+    if (!asBefore && apiBaseUrl && model?.proposes && model.repair_readings === true && scarfEmpty(table) && !["ask", "confirm"].includes(entries.at(-1)?.role ?? "") && readsAsRepair(message)) {
+      const user = nextId(), id = nextId();
+      setEntries((list) => [...list, { id: user, role: "user", text: message }, { id, role: "reading", statement: message, user }]);
+      return;
+    }
     add({ role: "user", text: message });
     const last = entries.at(-1), waits = last?.role === "ask" || last?.role === "confirm" ? last : null;
     if (last?.role === "confirm" && confirmSaid(message) !== "words") { if (confirmSaid(message) === "yes") await confirm(last); else add({ ...last, again: true }); return; }
@@ -210,6 +239,11 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
                     <div className="ac-ask" data-testid="scarf-asks"><p data-testid="plan-question">{keepUnits(e.text)}</p>{e.read.length ? <ul data-testid="plan-read">{e.read.map((line) => <li key={line}>{keepUnits(line)}</li>)}</ul> : null}</div>
                   ) : e.role === "confirm" ? (
                     <ScarfConfirm table={e.table} seen={e.shown} steps={e.plan.steps} left={notAnswered(e.plan.unread.filter((p) => !factorsIn([p]).length))} again={e.again} onYes={e === last && !doing ? () => { add({ role: "user", text: CONFIRM_YES }); void confirm(e); } : undefined} />
+                  ) : e.role === "reading" ? (
+                    <RepairReading apiBaseUrl={apiBaseUrl} statement={e.statement} page="scarf" said={toCard} onOpen={(done, added) => readDone(e, done, added)}
+                      onElse={(statement) => { setEntries((list) => list.filter((x) => x.id !== e.id && x.id !== e.user)); setUsual(statement); }} />
+                  ) : e.role === "confirmed" ? (
+                    <RepairAnswers done={e.done} />
                   ) : e.role === "said" ? (
                     <>{e.title ? <h4>{e.title}</h4> : null}{e.lines.map((line) => <p key={line} className={e.wrong ? "chat-problem" : undefined}>{keepUnits(line)}</p>)}<Unread lines={e.unread ?? []} /></>
                   ) : (
@@ -236,7 +270,7 @@ export function ScarfChat({ apiBaseUrl, onTitle }: { apiBaseUrl: string; onTitle
         {chips.length || all ? <div className="ac-next" data-testid="scarf-next">{all ? <button type="button" onClick={() => void send(all)} data-testid="scarf-over">{all}</button> : null}{chips.map((c) => <button type="button" key={c.asks} onClick={() => askStanding(c.say, c.asks)}>{c.say}</button>)}</div> : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <textarea ref={composer} aria-label="Message the scarf repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder={last?.role === "ask" ? "Your answer" : last?.role === "confirm" ? "Say yes, or what is wrong" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}
+            placeholder={cardOpen ? "Say yes, or what to change" : last?.role === "ask" ? "Your answer" : last?.role === "confirm" ? "Say yes, or what is wrong" : scarfEmpty(table) ? "State the scarf" : "Ask, or say what to change"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">Every number is worked by our solver</span>

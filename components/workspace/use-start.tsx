@@ -7,7 +7,7 @@ import { browserStorage, tabStorage } from "@/components/studio/project-context"
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, withoutDraft, type Draft, type WorkspaceAsk } from "@/lib/draft";
 import { namedDesignStarts, putPartStart, startOutcome, startWay, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry, putHandoff } from "@/lib/handoff";
-import { putRepairHandoff, readsAsRepair, type RepairConfirmed } from "@/lib/repair-reading";
+import { putRepairHandoff, readsAsRepair, wholeStatement, type RepairConfirmed } from "@/lib/repair-reading";
 import { putConfirmed, readsAsPlate, showsCard, startsAsPart, type Reading, type ReadingCardData } from "@/lib/reading";
 import { customerText } from "@/lib/studio-copy";
 import type { PrivateTopic } from "@/lib/chat-private";
@@ -67,8 +67,8 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
     else goTo("cad", {}, (href) => openWork(asChat(href))); // a blank project, as the CAD tile opens (ADR-0149)
   }
   /** A confirmed repair opens the page that holds it, with its answers (ADR-0254). */
-  function openRepair(statement: string, confirmed: RepairConfirmed) {
-    if (!putRepairHandoff(tabStorage(), { statement, confirmed })) return;
+  function openRepair(statement: string, confirmed: RepairConfirmed, added: string[]) {
+    if (!putRepairHandoff(tabStorage(), { statement: wholeStatement(statement, added), confirmed })) return;
     openWork(confirmed.page === "scarf" ? SCARF_HREF : asChat(REPAIR_HREF));
   }
   /** A statement read for the shape of its part: the plan shown, its question asked back, or `otherwise` when it is no part to draw. */
@@ -249,7 +249,7 @@ export function useStart({ apiBaseUrl, offered, openWork, onAnswer }: {
   const live = mended || reading || partStart || draftSaid || uncarried || unplaced ? (
     <>
     {mended ? (
-      <RepairReading key={mended} apiBaseUrl={apiBaseUrl} statement={mended} onOpen={(confirmed) => openRepair(mended, confirmed)}
+      <RepairReading key={mended} apiBaseUrl={apiBaseUrl} statement={mended} onOpen={(confirmed, added) => openRepair(mended, confirmed, added)}
         onElse={(s) => { setMended(null); void assistantInfo(apiBaseUrl).catch(() => null)
           .then((info) => takeWay(s, routeWorkspace(s, { modelReads: info?.proposes ?? false, plates: offered.plates }), info)); }} />
     ) : null}
