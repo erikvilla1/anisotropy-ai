@@ -441,6 +441,7 @@ def test_a_repair_with_one_thin_ply_ending_at_a_step_reads_what_rows_four_times_
     assert first["factor"] < row(answer, "damaged")["starts"]["factor"]  # it cracks earlier with the patch, where a step ends
     assert first["beside_step"] is True and not any("beside_step" in row(answer, s)[at] for s in ("undamaged", "damaged") for at in ("starts", "carries"))
     assert any(line.startswith("Beside the end of a step") for line in answer["basis"])
+    assert any(line.startswith("Where damage ends part of the way through") for line in answer["basis"])  # and without the patch (amendment 11)
     for state in ("damaged", "repaired"):  # and the answer has checked itself
         assert row(answer, state)["settle"]["settled"] and not any("has not settled" in line for line in answer["basis"])
 

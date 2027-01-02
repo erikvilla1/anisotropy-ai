@@ -30,6 +30,7 @@ export type DamagedLimit = {
   factor: number | null; is: string; in: string | null; ply: number | null; plies: number | null; angle: number | null; at_mm: number[] | null;
   compression: boolean | null; running: number | null; strain: number | null; loads: DamagedLoad[];
   /** read beside the end of a step of the patch, where it is an estimate */ besideStep?: boolean;
+  /** the crack of a ply with damage part of the way through the wall and no patch, an estimate too (amendment 11) */ partWay?: boolean;
 };
 export type DamagedLoad = { id: string; is: string; force_N?: number[]; moment_N_mm?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[] };
 export type DamagedState = {
@@ -150,6 +151,10 @@ export function readDamagedPart(d: unknown): DamagedPart | null {
       ...(isObject(row.settle) && row.settle.settled === false && num(row.settle.moves) !== null ? { moves: num(row.settle.moves)! } : {}) });
   }
   if (states.length < 2 || states[0].is !== "undamaged" || states[1].is !== "damaged") return null;
+  if (d.damage.through !== true) { // every answer kept: where the plies under the damage carry on, a ply's crack is an estimate, and the load carried where it is that crack
+    states[1].starts.partWay = true;
+    if (states[1].carries.is === "ply") states[1].carries.partWay = true;
+  }
   return {
     damage: { wall: d.damage.wall, at_mm: at, diameter, through: d.damage.through === true, from: side(d.damage.from), pliesLost: num(d.damage.plies_lost) ?? 0,
       plies: num(d.damage.plies) ?? 0, depth: num(d.damage.depth_mm) ?? 0, thickness: num(d.damage.wall_thickness_mm) ?? 0 },
@@ -396,8 +401,10 @@ export const lowered = (result: DamagedPart): boolean => (stateOf(result, "damag
 
 /** Whether a state's load holds only while the adhesive does, which has yielded before it. */
 const whileBonded = (s: DamagedState): boolean => s.adhesive?.factor != null && s.carries.factor !== null && s.adhesive.factor < s.carries.factor;
-const about = (limit: DamagedLimit, load: Shown): Shown => (limit.besideStep && limit.factor !== null ? { value: `about ${load.value}`, beside: load.beside } : load);
-/** The load a state carries as every place writes it: "up to" where it holds only while the bond does, "about" where it is read beside a step's end. */
+const isEstimate = (limit: DamagedLimit): boolean => (limit.besideStep === true || limit.partWay === true) && limit.factor !== null;
+const about = (limit: DamagedLimit, load: Shown): Shown => (isEstimate(limit) ? { value: `about ${load.value}`, beside: load.beside } : load);
+/** The load a state carries as every place writes it: "up to" where it holds only while the bond does, "about" where it is an estimate: read beside a step's
+ * end, or the crack of a ply where damage ends part of the way through. */
 export const upTo = (s: DamagedState, load: Shown): Shown => (whileBonded(s) ? { value: `up to ${load.value}`, beside: load.beside } : about(s.carries, load));
 
 export type DamageRow = { id: string; name: string; cells: { state: DamagedStateName; shown: Shown }[] };
@@ -489,7 +496,7 @@ export const ESTIMATE = "An estimate: the load the bond lets go at is not worked
 export type DamageAnswer = {
   heading: string;
   /** what the patch gives, or why there is none */ patch: string | null;
-  /** the first ply's crack with the patch, where it comes earlier than without it or is an estimate */ crack: string | null;
+  /** the first ply's crack where it is an estimate, or comes earlier with the patch than without it */ crack: string | null;
   /** what the adhesive's limit says against the damaged part's load, where it is the lower */ caution: string | null;
   notTheStrength: string | null;
   /** what gives first, a line a state */ first: { state: DamagedStateName; line: string }[];
@@ -500,7 +507,7 @@ export type DamageAnswer = {
  * estimate between two loads, what gives first in each state, and the patch's sizes. */
 export function damageAnswer(result: DamagedPart, map: PartMap | null, words: DamageSaid): DamageAnswer {
   const damaged = stateOf(result, "damaged")!, repaired = stateOf(result, "repaired");
-  const carries = said(loadShown(damaged.carries, words));
+  const carries = said(about(damaged.carries, loadShown(damaged.carries, words)));
   const share = damaged.ofUndamaged;
   const heading = damaged.carries.factor === null ? "These loads break no fibres of the damaged part"
     : !lowered(result) ? `The damage takes no load from the part: it carries ${carries}${share !== null && share > 1.005 ? "" : ", as it does undamaged"}`
@@ -520,7 +527,7 @@ export function damageAnswer(result: DamagedPart, map: PartMap | null, words: Da
   } else if (result.noPatch) {
     patch = `No patch was solved. ${customerText(result.noPatch) ?? "The patch asked for does not fit there."}`;
   }
-  return { heading, patch, crack: repaired ? crackWithPatch(damaged, repaired, words) : null, caution, notTheStrength: repaired?.adhesive ? `The adhesive's elastic limit is ${NOT_THE_STRENGTH.charAt(0).toLowerCase()}${NOT_THE_STRENGTH.slice(1)}` : null,
+  return { heading, patch, crack: [repaired ? crackWithPatch(damaged, repaired, words) : null, crackWithDamage(damaged, repaired, words)].filter(Boolean).join(" ") || null, caution, notTheStrength: repaired?.adhesive ? `The adhesive's elastic limit is ${NOT_THE_STRENGTH.charAt(0).toLowerCase()}${NOT_THE_STRENGTH.slice(1)}` : null,
     first: result.states.map((s) => ({ state: s.is, line: `${limitWords(firstToGive(s))}, at ${said(about(firstToGive(s), loadShown(firstToGive(s), words)))}. ${carriedBy(s)}`.trim() })),
     sizes: result.patch ? patchLine(result.patch, words.inches) : null, material: materialLine(result) };
 }
@@ -534,8 +541,19 @@ function crackWithPatch(damaged: DamagedState, repaired: DamagedState, words: Da
   if (!earlier && !after.besideStep) return null;
   const load = `${after.besideStep ? "about " : ""}${said(loadShown(after, words))}`;
   const why = after.besideStep ? " Where a step ends, the plies that stop there pass their load to the few left beside them." : "";
-  const lead = earlier ? `The first ply cracks earlier with the patch: at ${load}, against ${said(loadShown(before, words))} without it.` : `With the patch the first ply cracks at ${load}.`;
+  const lead = earlier ? `The first ply cracks earlier with the patch: at ${load}, against ${said(about(before, loadShown(before, words)))} without it.` : `With the patch the first ply cracks at ${load}.`;
   return `${lead} It is ${plyWords(after)}${whereWords(after)}.${earlier ? why : ""}${after.besideStep ? " That load is an estimate: the crack may come at about half of it, or lower still where a step is several plies thick." : ""}`;
+}
+
+/** The first ply's crack with damage part of the way through the wall and no patch: an estimate, which can read too high. */
+function crackWithDamage(damaged: DamagedState, repaired: DamagedState | null, words: DamageSaid): string | null {
+  const crack = damaged.starts;
+  if (!crack.partWay || crack.factor === null) return null;
+  const load = said(about(crack, loadShown(crack, words))), after = repaired?.starts.factor ?? null;
+  const beside = after !== null && after < 0.995 * crack.factor; // the sentence on the patch has just said this load beside its own
+  const lead = beside ? "The load without the patch is an estimate:" : `${repaired ? "With no patch" : "With the damage"} the first ply cracks at ${load}. That load is an estimate:`;
+  const carried = damaged.carries.partWay ? " So is the load it carries, which is that crack's." : "";
+  return `${lead} the crack may come at about two thirds of it, or lower still.${carried}`;
 }
 
 /** What ends the load a state carries, after what gives first. */
@@ -557,7 +575,7 @@ export function damagedLine(result: DamagedPart, map: PartMap | null, words: Dam
 export function damageVerdict(result: DamagedPart, words: DamageSaid): CardVerdict {
   const damaged = stateOf(result, "damaged")!, repaired = stateOf(result, "repaired");
   const share = damaged.ofUndamaged === null ? "" : `, ${percent(damaged.ofUndamaged)} of the undamaged part`;
-  return { lead: `With the damage: ${loadShown(damaged.carries, words).value}${lowered(result) ? share : ", as undamaged"}.`, text: repaired ? "With the patch, up to " : "",
+  return { lead: `With the damage: ${about(damaged.carries, loadShown(damaged.carries, words)).value}${lowered(result) ? share : ", as undamaged"}.`, text: repaired ? "With the patch, up to " : "",
     value: repaired ? loadShown(repaired.carries, words).value : null, after: repaired ? " if the bond holds." : "", tone: "none" };
 }
 
