@@ -8,7 +8,7 @@ import { failureStepAnswer, wayStepAnswer } from "@/lib/result-failure";
 import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
 import { solvedForFields } from "@/lib/solved-for";
-import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
+import { answersDue, planCase, planCount, planDrawing, planPastJobs, runCard, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, olderNote, readAt, whyLines } from "@/lib/result-why";
 import { checkedBeside, plannedAnswer } from "@/lib/studio-answer";
@@ -17,6 +17,7 @@ import { customerText } from "@/lib/studio-copy";
 import { leftUnanswered, unreadLines } from "@/lib/proposals";
 import { revealPanel } from "@/components/workspace/panels/step-panel";
 import { UnreadList } from "./proposal-card";
+import { RunCard } from "./run-card";
 import { useProject } from "./project-context";
 
 /** Where a plan stands on the page (ADR-0144): shown and waiting for the engineer, being approved, approved and running, changed under
@@ -328,6 +329,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   const aside = stage === "proposed" ? "Nothing changes until you approve" : stage === "approving" ? "Approving…" : stage === "approved" ? "Approved by you"
     : stage === "stale" ? "Not applied" : "Put back in the message box";
   const of = planCase(plan);
+  const open = stage === "proposed" || stage === "approving", card = open ? runCard(plan) : null;
   return (
     <div className="plan-card" data-testid="plan-card" data-state={stage} data-plan-state={plan.state} data-in-stage={inStage || undefined}>
       {inStage ? null : <div className="plan-head"><h4 data-testid="plan-heading">{heading}</h4><span className="plan-aside">{aside}</span></div>}
@@ -345,7 +347,8 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       {drawn ? <p className="chat-note" data-testid="plan-drawn">The regions it holds and loads are drawn dashed on the model.</p> : null}
       <PastJobsNote plan={plan} />
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
-      <UnreadList lines={unreadLines(stage === "proposed" || stage === "approving" ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
+      {card ? <RunCard said={card} ask={plan.ask}><UnreadList lines={unreadLines(plan.unread)} /></RunCard>
+        : <UnreadList lines={unreadLines(open ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {problem ? <p className="chat-problem" data-testid="plan-problem">{problem}</p> : null}
       {stage === "approving" ? waiting : null}

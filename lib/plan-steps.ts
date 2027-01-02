@@ -4,7 +4,7 @@
  * holds: the approval, the job as it is polled, the QA reading and the answer. Pure, so `tests/plan-steps.test.ts` holds it.
  */
 import { EDGE_NORMAL } from "./plate-edits";
-import type { JobStatus, Plan, PlanRole, PlanStep, StepState } from "./studio-api";
+import type { JobStatus, Plan, PlanRole, PlanRunCard, PlanStep, StepState } from "./studio-api";
 import { runHeadline, runProblem } from "./studio-copy";
 import type { QaReading } from "./plan-qa";
 
@@ -135,6 +135,20 @@ export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
   const list = named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
   return `Read beside your past ${jobs.length === 1 ? "job" : "jobs"} ${list}. No value is taken from them.`;
 }
+
+/** What a plan's card says of its run where the page has the run card (ADR-0251): what the plan changes with the value before it, the
+ * loads and conditions the run is worked at, and one closed line with everything else and its count. It claims nothing of which words were used. */
+export type RunCardShown = { changesHeading: string; changes: PlanRunCard["changes"]; none: string | null; stops: string | null; workedAt: { what: string; value: string }[];
+  rest: { summary: string; rows: { what: string; value: string }[] } | null };
+export function runCard(plan: Pick<Plan, "run_card" | "kind">): RunCardShown | null {
+  const card = plan.run_card;
+  if (!card) return null;
+  const rows = (values: PlanRunCard["rest"]) => values.map((r) => ({ what: r.what, value: r.values.join(", ") }));
+  const n = card.rest.reduce((sum, r) => sum + r.values.length, 0);
+  return { changesHeading: "This plan changes", changes: card.changes, none: card.changes.length || card.stops ? null : `Nothing. The ${plan.kind ?? "setup"} stays as it is.`, stops: card.stops,
+    workedAt: rows(card.worked_at), rest: n ? { summary: `Everything else this run uses (${n} value${n === 1 ? "" : "s"})`, rows: rows(card.rest) } : null };
+}
+export const CHECK_THESE = "Check these against your message before you approve.";
 
 /** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the
  * cases done once it has run (those up to it, in the sentence's order, as the next request names them) and the case after it. Null for a

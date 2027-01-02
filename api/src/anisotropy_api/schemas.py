@@ -2539,6 +2539,31 @@ CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload
                             "remove_rib", "move_rib", "layup", "criterion"})
 
 
+class PlanRunChange(Contract):
+    """A value of the run that a plan changes, as the wing it leaves has it (`now`) and as it was; none where one side has no such value."""
+
+    what: str
+    now: str | None
+    was: str | None
+
+
+class PlanRunValues(Contract):
+    """Values a plan's run is sent, under what they are."""
+
+    what: str
+    values: list[str]
+
+
+class PlanRunCard(Contract):
+    """What a plan's card says of its run before the approval (ADR-0251), read from what the run is sent: each value the plan changes,
+    why no run takes what it leaves (`stops`), the loads and conditions the run is worked at, and every other value."""
+
+    changes: list[PlanRunChange]
+    stops: str | None = None
+    worked_at: list[PlanRunValues]
+    rest: list[PlanRunValues]
+
+
 class PlanPastJob(Contract):
     """A past job a plan's planner was shown beside the sentence (ADR-0222 amendment 7): the asker's own job closed as verified, by its
     project, its name and the day it was closed. The plan's card names it; nothing of its setup or its result is here."""
@@ -2651,12 +2676,14 @@ class PlanOutput(Contract):
     # the asker's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name. A plan shown
     # none is answered without the key, so every plan made while memory at the start is off is answered as it always was.
     past_jobs: list[PlanPastJob] = []
+    run_card: PlanRunCard | None = None  # what its card says of its run (ADR-0251); left out where the page's card does not say it
 
     @model_serializer(mode="wrap")
-    def _names_past_jobs_only_when_shown(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _says_only_what_there_is(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         answered = handler(self)
-        if not answered.get("past_jobs"):
-            answered.pop("past_jobs", None)
+        for key in ("past_jobs", "run_card"):
+            if not answered.get(key):
+                answered.pop(key, None)
         return answered
 
     @classmethod
@@ -2669,7 +2696,7 @@ class PlanOutput(Contract):
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
                    withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
-                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)))
+                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)), run_card=getattr(row, "run_card", None))
 
 
 class ApproveRequest(Contract):

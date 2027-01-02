@@ -172,6 +172,33 @@ test.describe("pictured", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a wing's card shows the message whole, what the plan changes with the value before it, and what the run is worked at (ADR-0251)", async ({ page }) => {
+    const proposed = planner("wing-plan-run-card");
+    await page.setViewportSize({ width: 1440, height: 2000 }); // the whole card in its picture
+    await playWingPlans(page, proposed);
+    await page.goto("/workspace/wing");
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
+    const chat = page.getByTestId("wing-chat");
+    const box = chat.getByLabel("Message the wing assistant");
+    await box.fill(proposed.ask);
+    await box.press("Enter");
+    const card = chat.getByTestId("plan-card").last();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    await expect(card.getByTestId("run-message")).toHaveText(proposed.ask);
+    const [changed] = proposed.run_card.changes;
+    await expect(card.getByTestId("run-changes")).toContainText(changed.what);
+    await expect(card.getByTestId("run-changes").locator("dd")).toHaveText([/0°?.*along the whole half span/, /^was .*along the whole half span/]);
+    await expect(card.getByTestId("run-worked-at")).toContainText("ross weight 2700 N"); // the message names another: the run's own stands open
+    await expect(card.getByTestId("run-rest").locator("dl")).toBeHidden();
+    await expect(card.getByTestId("run-check")).toHaveText("Check these against your message before you approve.");
+    expect(bannedIn(await card.innerText())).toEqual([]);
+    await card.scrollIntoViewIfNeeded();
+    await shoot(card, "wing-plan-run-card");
+    await card.getByTestId("run-rest").locator("summary").click();
+    await expect(card.getByTestId("run-rest")).toContainText("Half span 2 m");
+    await expect(card.getByTestId("run-rest")).toContainText("E1 158.51 GPa");
+  });
+
   test("a wing's change the engine cannot make is refused with its reason, and nothing changes (ADR-0144, step 5)", async ({ page }) => {
     const refused = planner("wing-plan-refused");
     const { sent } = await playWingPlans(page, refused);
