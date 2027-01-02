@@ -5,7 +5,7 @@
 - Decided by: Founder, 2027-01-02 (yes to the card's design, for the wing's page and the other pages after it). Which values stand open is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the message states and the checks of it)
 - Area: api, website
-- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's and the repair's pages (proposed)
+- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's, the repair's, the coupon's and the plate's pages (proposed)
 
 ## Context
 
@@ -58,3 +58,23 @@
 **As built.** `repair_run_card.py` reads the engine's `Repair` from `repair_from_dict`. `read_by` holds which run reads which value.
 
 **Evidence.** `fea/tests/test_repair_run_reads.py` makes each number of two repairs another in turn and sees whether what a run builds or reports moves; it writes `tests/fixtures/repair/run-reads.json`, and the card says a value is not used only where no run was seen to use it. The solve of a panel held flat was seen only as the input CalculiX is given; that its answer reads the strengths was seen on a strip gripped at its ends, which our own solver carries. For the hand calculation the engine's own report is compared in the same way. `api/tests/repair_card_reader.py` reads every number on the card back for seven repairs, with every pair of nine changes before each of five runs, and for what an approval really gave the solve and the bond's run. No evidence yet from plans the live model wrote, nor that an engineer sees a difference.
+
+## Amendment 2, 2027-01-02 (the coupon's and the plate's page)
+
+- Decided by: Founder, 2027-01-02 (the same yes: the card on the other pages). Where the software's own choices stand is the drafter's | Drafted by: Claude Code
+
+**Context.** The other pages hand their solver a record with every value in it. This page does not: its run is sent the rows the workspace sends, and the package that runs it chooses the rows left blank. The setup can also hold rows the run is not sent, such as a changed strength beside a library ply.
+
+**Options.** (1) Show the rows of the form: false for a row the run does not take, and silent on what the software chooses. (2) Ask the package for the values it will choose: its libraries are not the server's. (3) Show the rows the run is sent, say of the others that they are not used, and work out the software's choices again on the server, held by a test to the package's own. Chosen.
+
+**Decision.**
+
+- The card is read from `planner.run_values`, the one place that says what a run is sent. A row the setup holds and the run does not take stands under "..., not used by this run".
+- Every support and every load of a plate stands open, the ones set before the plan among them: a load left on from before is the unsafe case.
+- What the software chooses stands folded under its own heading, each with its number. A load it chooses stands open, and says so.
+- The ply's strengths stand open with the state they were tested in, and so does the criterion, or that none is judged because the ply has no whole set of strengths.
+- A test the workspace does not run, and a change the setup does not take, stand in place of the values, with the reason.
+
+**As built.** `coupon_run_card.py` and `coupon_chosen.py`. Plans of the part's page carry no card yet.
+
+**Evidence.** `api/tests/test_coupon_run_card.py`: on nine setups, each row of the form is given another value in turn, and wherever what the run is sent moves, the card moves and says it as a change; every number sent is on the card; on 32 setups each number the software chooses, and whether a strength is judged, is the one the package chooses.

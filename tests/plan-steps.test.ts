@@ -117,5 +117,6 @@ test("a wing's card says what the plan changes with the value before it, what th
   assert.equal(readPlanOutput({ ...kept, run_card: { ...card, rest: [...card.rest, { what: "Air" }] } }).run_card, null);
   assert.equal(readPlanOutput({ ...kept, run_card: { ...card, changes: [{ what: "Skins" }] } }).run_card, null);
   assert.equal(runCard(readPlanOutput({ ...kept, run_card: { ...card, changes: [] } }))?.none, "Nothing. The wing stays as it is.");
-  assert.equal(runCard(readPlanOutput(planner("plan-proposed"))), null);
+  assert.equal(runCard(readPlanOutput(planner("part-plan-proposed"))), null);
+  assert.deepEqual(runCard(readPlanOutput(planner("plan-proposed")))?.changes.map((c) => c.what), ["Loads", "Supports"]); // a plate's, on the coupon's page (amendment 2)
 });

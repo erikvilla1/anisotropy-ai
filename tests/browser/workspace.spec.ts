@@ -539,6 +539,12 @@ test.describe("the planner (ADR-0144)", () => {
       await expect(card.locator(".plan-role")).toHaveText(["Setup", "Setup", "Solver", "Solver", "QA", "Report"]);
       await expect(card.locator("[data-tool=hold]")).toContainText("Edge-Bottom: fixed (encastre)");
       await expect(card.locator("[data-tool=force]")).toContainText("Edge-Top: force of 2000 N along y (tension)");
+      // the message whole, each value the plan moves, and what the run is worked at; the rest folded under its count (ADR-0251 amendment 2)
+      await expect(card.getByTestId("run-message")).toHaveText(proposed.ask);
+      await expect(card.getByTestId("run-changes")).toContainText("Edge-Top: force of 2000 N along y, on the whole top edge (25 mm)");
+      await expect(card.getByTestId("run-worked-at")).toContainText("Judged by maximum stress and Tsai-Hill");
+      await expect(card.getByTestId("run-worked-at")).toContainText("test condition: 70 °F (21.1 °C), dry as fabricated");
+      await expect(card.getByTestId("run-rest").locator("dl")).toBeHidden();
       const dashed = page.getByTestId("applied-proposed"); // drawn dashed on the model and listed apart from what is applied (ADR-0110)
       await expect(dashed).toContainText("Edge-Bottom");
       await expect(dashed).toContainText("Edge-Top: force 2 kN along +y");
