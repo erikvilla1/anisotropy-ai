@@ -239,6 +239,13 @@ test.describe("pictured", () => {
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan · 5 steps");
     await expect(card.locator(".plan-role")).toHaveText(["Solver", "Geometry", "Solver", "Solver", "Report"]);
     await expect(card.locator("[data-tool=use_pick]")).toContainText("Use the sweep's pick: the step length goes from 12.5 mm to 4 mm.");
+    // the message whole, the value the plan moves with the one before it, and what its runs are worked at (ADR-0251 amendment 1)
+    await expect(card.getByTestId("run-message")).toHaveText(proposed.ask);
+    await expect(card.getByTestId("run-changes").locator("dd")).toHaveText(["Step length 4 mm", "was Step length 12.5 mm"]);
+    await expect(card.getByTestId("run-worked-at")).toContainText("picks at 300 N/mm");
+    await expect(card.getByTestId("run-worked-at")).toContainText("the run that follows the bond raises a pull of its own from nothing until it lets go");
+    await expect(card.getByTestId("run-rest").locator("dl")).toBeHidden();
+    await expect(card.getByTestId("run-rest")).toContainText("Panel, not used by this run");
     await card.scrollIntoViewIfNeeded();
     await shoot(card, "repair-plan-proposed");
 

@@ -1481,8 +1481,10 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
 def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
     """The plan for a sentence on a repair; a sentence of several cases, the next case after `cases_done` (ADR-0144 amendment 7)."""
     sentence = decimal_points(sentence)
-    return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
+    made = plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
                      check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR.instructions)
+    from . import repair_run_card  # it reads this module's words
+    return made if made.state != "proposed" else dataclasses.replace(made, run_card=repair_run_card.of(repair, made.steps))
 
 
 # ===================================================================================================== what each kind reports and keeps

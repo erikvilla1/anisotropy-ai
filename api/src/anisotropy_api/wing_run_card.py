@@ -203,9 +203,9 @@ def of(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
     try:
         stated, envelope = wing_from_dict(after)
     except planner_kinds.REFUSALS as exc:  # a wing no run takes: the run stops at its step with the same reason
-        return run_card.card_of([], [], [], f"This wing cannot be run as it is: {exc}")
+        return run_card.card_of(None, [], [], f"This wing cannot be run as it is: {exc}")
     try:
         before = said_of(*wing_from_dict(wing), wing)
     except planner_kinds.REFUSALS:  # the plan mends a wing no run took: its values before are not known in words
-        before = []
+        before = None
     return run_card.card_of(before, said_of(stated, envelope, after), list(_software(tools, stated)) if tools else [])

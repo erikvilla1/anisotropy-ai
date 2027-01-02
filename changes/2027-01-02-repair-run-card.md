@@ -1,0 +1,1 @@
+Added: before the approval, a repair plan's card shows the message whole, what the plan changes with the value before it, and the load, strengths and conditions its runs are worked at; a value that none of its runs uses is said so (ADR-0251).
