@@ -1,0 +1,2 @@
+Fixed: on the flush scarf page a fracture energy whose unit stands only at the end of a list, "mode I 268 and mode II 780 J/m2", is no longer taken as the load: beside a fracture energy, only a number the message calls the load is one, and any other is asked about (ADR-0243 amendment 13).
+Fixed: a shear modulus written "G = 700 MPa" no longer makes the flush scarf page ask whether a plain load is a fracture energy (ADR-0243 amendment 13).

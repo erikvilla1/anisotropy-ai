@@ -229,3 +229,82 @@ def test_a_number_under_an_energys_heading_does_not_borrow_the_loads_unit(messag
     energies, unsettled = fe.taken_for_a_load([(value, False, "N/mm")], message)
     assert energies or unsettled
     assert fe.taken_for_a_load([("500", False, "N/mm")], message) == ([], [])
+
+
+# ---------------------------------------------- a message that speaks of fracture: only the number called the load is it (ADR-0243 amendment 13)
+
+@pytest.mark.parametrize("message, value", [
+    ("Mode I 268 and mode II 780 J/m2. The scarf sees 400 N/mm.", "268"), ("Mode I 268 and mode II 780 J/m2. The scarf sees 400 N/mm.", "780"), ("From the DCB and the ENF: 268, 780. The load is 400 N/mm.", "268"),
+    ("Mode I 268, 500 N/mm applied, mode II 780.", "268"), ("The matrix toughness is unknown. For the fibres it is 92 N/mm.", "92"), ("Across the fibres the ply has 92 N/mm, its toughness between plies is 0.3 N/mm.", "92"),
+    ("Damage data of the ply: tension 92 N/mm, compression 79 N/mm.", "79"), ("The crack takes 92 N/mm.", "92"), ("Toughness data. Interface 268, load 400 N/mm.", "268")])
+def test_a_number_the_words_do_not_call_the_load_is_never_taken_beside_an_energy(message, value):
+    checked = taken(message, value)
+    assert not checked.steps and (checked.ask_now or "to a fracture energy" in checked.reasons[0]), checked.reasons
+
+
+@pytest.mark.parametrize("message, value", [
+    ("Mode I 268 and mode II 780 J/m2. The scarf sees 400 N/mm.", "400"), ("The toughness is 268 J/m2 and the load is 40 N/mm.", "40"), ("GIc 268 J/m2. Does it hold 40 N/mm?", "40"), ("GIc 268 J/m2. Shear flow 60 N/mm.", "60"),
+    ("Nx = 90 N/mm, GIc = 268 J/m2", "90"), ("Tension of 90 N/mm, GIc 268 J/m2.", "90"), ("Design tension 5 N/mm, it is only a fairing. GIc 1.2 N/mm.", "5"), ("Will the patch peel off at 90 N/mm? GIc is 268 J/m2.", "90"),
+    ("Running load (N/mm): 90. Toughness (J/m2): 268.", "90"), ("Loads of 80, 90 and 100 N/mm. GIc 268 J/m2.", "80"), ("Compare 200, 300 and 400 N/mm, GIc 268 J/m2", "300"), ("The cracked skin of carbon fibre sees a tension of 90 N/mm", "90"),
+    ("What is the peel at 90 N/mm?", "90"), ("Which mode does it fail in, with 90 N/mm?", "90")])
+def test_a_number_called_the_load_stays_the_load_beside_an_energy(message, value):
+    assert fe.taken_for_a_load([(value, False, "N/mm")], message) == ([], [])
+
+
+@pytest.mark.parametrize("unit", ["J/m2", "J/m²", "J m^-2", "J·m⁻²", "J m-2", "J.m^{-2}"])
+def test_an_area_energy_is_read_with_a_power_below_too(unit):
+    energies, unsettled = fe.taken_for_a_load([("268", False, "N/mm")], f"The interface has 268 {unit}. The load is 400 N/mm.")
+    assert [f.value for f in energies] == [268] and not unsettled
+
+
+@pytest.mark.parametrize("modulus", ["G = 700 MPa", "G of 700 MPa", "G is about 0.7 GPa", "G (MPa) = 700", "G = 700 N/mm2", "shear modulus G = 700", "G (shear modulus) 700", "G at 100 ksi"])
+def test_a_shear_modulus_is_no_energy(modulus):
+    """Read as an energy's name, "G = 700 MPa" had a plain load up to 150 N/mm asked of."""
+    assert fe.taken_for_a_load([("120", False, "N/mm")], f"Adhesive {modulus}. It is 120 N/mm in the laminate.") == ([], [])
+
+
+@pytest.mark.parametrize("message", ["G = 0.3 N/mm", "G at 0.3 N/mm", "G is 0.3 N/mm under a stress of 40 MPa"])
+def test_an_energy_release_rate_named_g_is_still_one(message):
+    energies, unsettled = fe.taken_for_a_load([("0.3", False, "N/mm")], message)
+    assert energies or unsettled
+
+
+def test_a_working_from_a_number_that_is_not_called_the_load_is_asked_of():
+    message = "Mode I 268 and mode II 780 J/m2. The scarf sees 400 N/mm."
+    assert [f.value for f in fe.taken_for_a_load([("=268*2", True, "N/mm")], message)[1]] == [268]
+    assert fe.taken_for_a_load([("=400*1.5", True, "N/mm")], message) == ([], [])
+    assert fe.taken_for_a_load([("=12000/25", True, "N/mm")], "12000 N on a strip 25 mm wide, GIc 268 J/m2") == ([], [])
+
+
+def test_the_answer_to_the_question_settles_a_number_with_no_unit():
+    message = "From the DCB and the ENF: 268, 780. 268 N/mm is the load."
+    assert fe.taken_for_a_load([("268", False, "N/mm")], message) == ([], [])
+    message = "From the DCB and the ENF: 268, 780. 268 N/mm is a fracture energy."
+    assert [f.value for f in fe.taken_for_a_load([("268", False, "N/mm")], message)[0]] == [268]
+
+
+@pytest.mark.parametrize("message, value, unit", [
+    ("Shear flow q = 60 N/mm, GIIc 0.8 N/mm", "60", "N/mm"), ("Load case 2: 95 N/mm. The film's toughness is 1.1 N/mm.", "95", "N/mm"), ("Is 120 N/mm safe with a GIc of 260 J/m2?", "120", "N/mm"),
+    ("What is the peak shear at 90 N/mm? GIIc is 0.8 N/mm.", "90", "N/mm"), ("The joint reacts 110 N/mm; its GIc is 0.9 N/mm", "110", "N/mm"), ("P = 85 N/mm, GIc = 0.3 N/mm", "85", "N/mm"),
+    ("GIc 0.2 N/mm\nLoad 90 N/mm\nWidth 100 mm", "90", "N/mm"), ("| load | 90 N/mm |\n| GIc | 0.2 N/mm |", "90", "N/mm"), ("The joint is under 90 N/mm. GIc = 0.2 N/mm", "90", "N/mm"),
+    ("The line load on the joint is 125 N/mm. GIc = 260 J/m2 and GIIc = 900 J/m2.", "125", "N/mm"), ("Load intensity 115 N/mm. ERR limit 0.3 N/mm.", "115", "N/mm"),
+    ("The adhesive is tough, 90 N/mm should be fine, right?", "90", "N/mm"), ("Will the edge delaminate at 90 N/mm?", "90", "N/mm"), ("We saw disbonds in service. Tension is 90 N/mm.", "90", "N/mm"),
+])
+def test_the_ways_engineers_call_a_number_the_load_beside_an_energy(message, value, unit):
+    assert fe.taken_for_a_load([(value, False, unit)], message) == ([], [])
+
+
+@pytest.mark.parametrize("message, value", [("Try 140 N/mm. The toughness is 1.9 N/mm.", "140"), ("Between frames the skin runs at 110 N/mm. GIc is 1.1 N/mm.", "110"), ("margin for 90 N/mm please, toughness 0.2 N/mm", "90")])
+def test_the_one_figure_left_when_every_energy_has_its_own_is_the_load(message, value):
+    assert fe.taken_for_a_load([(value, False, "N/mm")], message) == ([], [])
+
+
+@pytest.mark.parametrize("message, value", [
+    ("The plates have 90 N/mm, the film a toughness of 1.9 N/mm", "90"), ("DCB tests gave 90 N/mm and the toughness is 1.9 N/mm", "90"), ("Tension 92 N/mm, compression 79 N/mm, GIc 0.3 N/mm", "79"),
+    ("The toughness of the skin is 1.9 N/mm, 12 N/mm goes into the crack", "12"), ("The toughness is 1.9 N/mm. Try 6 N/mm.", "6"),
+    ("The film: mode I 1.4, mode II 4.4 N/mm. Joint at 300 N/mm.", "1.4"), ("In mode II the interface gives way at 95 N/mm", "95"), ("The work of fracture is 95 N/mm. Load 300 N/mm.", "95"),
+    ("Translaminar toughness 95 N/mm, load 300 N/mm", "95"), ("The J-integral at the tip reaches 12 N/mm, load 300 N/mm", "12"),
+])
+def test_one_that_a_part_has_or_a_test_gave_is_not_left_over(message, value):
+    energies, unsettled = fe.taken_for_a_load([(value, False, "N/mm")], message)
+    assert energies or unsettled
