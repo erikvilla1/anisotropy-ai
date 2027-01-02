@@ -5,7 +5,7 @@
 - Decided by: Founder, 2027-01-02 (yes to the card's design, for the wing's page and the other pages after it). Which values stand open is the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan is approved before it runs), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what the message states and the checks of it)
 - Area: api, website
-- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; the wing's page first (proposed)
+- Index: Before the approval, a plan's card shows the engineer's message whole, what the plan changes with the value before it, and the loads and conditions its run is worked at, with every other value of the run folded under its count; all of it is read from what the solver is sent, and nothing is said of which words were used; on the wing's and the repair's pages (proposed)
 
 ## Context
 
@@ -44,3 +44,17 @@
 
 - Nothing points at a condition the plan leaves out without saying so. The engineer has to compare the message with the card.
 - A new field of a solver's input shows at once under its own name, and a test asks for its words.
+
+## Amendment 1, 2027-01-02 (the repair's page)
+
+- Decided by: Founder, 2027-01-02 (the same yes: the card on the other pages). How a value no run uses is shown is the drafter's | Drafted by: Claude Code
+
+**Context.** A wing's two runs read the whole wing. A repair's do not: the hand calculation reads no peel strength, the solve of the slice no fracture energy, and the runs that follow the bond or the plies raise a pull of their own and never read the load on the panel. A card that lists such a value as used would be false.
+
+**Options.** (1) List every value of the file as the run's own: false for those a run does not read. (2) Leave them out: an engineer who stated a peel strength would not see that it was not used. (3) List them in a row that says so. Chosen.
+
+**Decision.** A value that none of the plan's runs reads stands under "..., not used by this run", folded with the rest; where the plan changes one, the change says so too. The load stands open even then, beside the pull the run raises in its place. Standing open with it are the adhesive's strengths, how the panel is held, the plies with their strengths and the state they were tested in, the range and the load of a sweep, the cut faces of a solve, and the low and the high a value is carried at. A repair begun by the plan shows each value it states as a change; what it leaves to the repair's own defaults stands with the rest. A plan that puts the repair in other units moves no value.
+
+**As built.** `repair_run_card.py` reads the engine's `Repair` from `repair_from_dict`. `read_by` holds which run reads which value.
+
+**Evidence.** `fea/tests/test_repair_run_reads.py` makes each number of two repairs another in turn and sees whether what a run builds or reports moves; it writes `tests/fixtures/repair/run-reads.json`, and the card says a value is not used only where no run was seen to use it. The solve of a panel held flat was seen only as the input CalculiX is given; that its answer reads the strengths was seen on a strip gripped at its ends, which our own solver carries. For the hand calculation the engine's own report is compared in the same way. `api/tests/repair_card_reader.py` reads every number on the card back for seven repairs, with every pair of nine changes before each of five runs, and for what an approval really gave the solve and the bond's run. No evidence yet from plans the live model wrote, nor that an engineer sees a difference.

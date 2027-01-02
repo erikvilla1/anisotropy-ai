@@ -34,6 +34,7 @@ from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, SOLVER_ABSENT, ST
 from anisotropy_api.records import STALE_REPAIR
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
+import repair_card_reader
 import wing_card_reader
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
 from conftest import TEST_URL, needs_test_database, instructions
@@ -990,6 +991,10 @@ def test_the_repair_cards_contract_a_sweep_its_pick_the_solve_the_bond_and_an_an
     contract("repair-approve-answered.json", done)
     assert [(r["n"], r["tool"]) for r in done["runs"]] == [(1, "sweep"), (3, "solve"), (4, "bond")]
     assert done["repair"] == done["runs"][0]["answer"]["picked"] and [given["repair"] for given in solved(kinds_api.seen)] == [done["repair"]] * 2
+    for given in solved(kinds_api.seen):  # ADR-0251: the card, made with the plan and kept with it, holds the values the solve and the bond's run are given
+        wrong, n = repair_card_reader.wrong_in(body["run_card"], *repair_from_dict(given["repair"]))
+        assert wrong == [] and n > 40, wrong
+    assert client.get(f"{PLANS}/{body['id']}").json()["run_card"] == body["run_card"]
     assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned"] and done["plan"]["state"] == "running"
 
 

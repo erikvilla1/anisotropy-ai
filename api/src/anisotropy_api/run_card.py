@@ -7,6 +7,7 @@ compares. Rules that match words to values fail on the wording nobody thought of
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, Iterable, Iterator, NamedTuple
 
 from pydantic import BaseModel
@@ -21,11 +22,15 @@ class Said(NamedTuple):
     worked_at: bool = False
 
 
-def fields_of(record: BaseModel, path: tuple[str, ...] = ()) -> Iterator[tuple[tuple[str, ...], Any]]:
+def is_record(value: Any) -> bool:
+    return isinstance(value, BaseModel) or dataclasses.is_dataclass(value)
+
+
+def fields_of(record: Any, path: tuple[str, ...] = ()) -> Iterator[tuple[tuple[str, ...], Any]]:
     """Every field of a solver's input record with its value, the fields of the records inside it among them."""
-    for name in type(record).model_fields:
+    for name in type(record).model_fields if isinstance(record, BaseModel) else [field.name for field in dataclasses.fields(record)]:
         value = getattr(record, name)
-        if isinstance(value, BaseModel):
+        if is_record(value):
             yield from fields_of(value, (*path, name))
         else:
             yield (*path, name), value
@@ -54,12 +59,18 @@ def _grouped(said: Iterable[Said]) -> list[dict[str, Any]]:
     return [{"what": what, "values": [_begun(values[0]), *values[1:]]} for what, values in rows.items()]
 
 
-def card_of(before: list[Said], after: list[Said], software: list[Said], stops: str | None = None) -> dict[str, Any]:
-    """The card of a plan whose run is sent the values `after`, from a setup that held the values `before`, and `software`, what no plan
-    sets. A plan that runs nothing has none of those, and says what it changes alone. `stops`: why no run takes the setup the plan leaves."""
-    was, now = ({(v.field, v.what): v.words for v in side} for side in (before, after))
-    keys = [*now, *(key for key in was if key not in now)]
-    changed = [key for key in keys if was.get(key) != now.get(key)] if was else []
+def _joined(said: list[Said]) -> str | None:
+    return ", ".join([_begun(said[0].words), *(v.words for v in said[1:])]) if said else None
+
+
+def card_of(before: list[Said] | None, after: list[Said], software: list[Said], stops: str | None = None) -> dict[str, Any]:
+    """The card of a plan whose run is sent the values `after`, from a setup that held the values `before` (None when they are not known in
+    words), and `software`, what no plan sets. A plan that runs nothing has none of those, and says what it changes alone. The values a plan
+    moves in one row are said together, now and before. `stops`: why no run takes the setup the plan leaves."""
+    was, now = ({(v.field, v.what): v for v in side or []} for side in (before, after))
+    words = lambda side, key: side[key].words if key in side else None  # noqa: E731
+    changed = [] if before is None else [key for key in {**now, **was} if words(now, key) != words(was, key)]
     rest = [*(v for v in after if (v.field, v.what) not in changed), *software] if software else []
-    return {"changes": [{"what": key[1], "now": now.get(key), "was": was.get(key)} for key in changed], "stops": stops,
-            "worked_at": _grouped(v for v in rest if v.worked_at), "rest": _grouped(v for v in rest if not v.worked_at)}
+    changes = [{"what": what, **{name: _joined([side[key] for key in changed if key[1] == what and key in side]) for name, side in (("now", now), ("was", was))}}
+               for what in dict.fromkeys(key[1] for key in changed)]
+    return {"changes": changes, "stops": stops, "worked_at": _grouped(v for v in rest if v.worked_at), "rest": _grouped(v for v in rest if not v.worked_at)}
