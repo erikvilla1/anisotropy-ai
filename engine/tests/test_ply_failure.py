@@ -135,7 +135,7 @@ def test_a_layup_keeps_the_repeat_and_the_mirror_written_below_the_line():
 
 
 def test_a_word_or_a_size_behind_a_layup_is_neither_its_mirror_nor_its_repeat():
-    for behind in (" skin", " stack", " S-glass", " 2 mm thick", " 0.125 mm plies", " 36 x 250 mm"):
+    for behind in (" skin", " stack", " S-2 glass", " S/epoxy", " S-type carbon", "\n2. width 25 mm", "\n3) width", " 2 mm thick", " 0.125 mm plies", " 36 x 250 mm"):
         found = LAYUP_WRITTEN.search(f"a [+45/-45]{behind}")
         assert found and layup_angles(found.group(0)) == [45, -45], behind
     for behind in (" 2 panels", " 8 plies", "sym", "_T"):  # a repeat or a mirror, or neither: it is not read

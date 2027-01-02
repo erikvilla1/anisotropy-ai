@@ -7,15 +7,18 @@ import re
 # Plies between brackets, bottom ply first, split by slashes, commas or spaces, each an angle with its sign, + or -, and an optional count (45_2,
 # 45₂), ± and ∓ a pair, a repeat after the bracket and s for symmetric, both on the line or below it (2s, _2s, ₂s, _s). The page's is the same
 # (lib/layup-notation.ts).
-# A number apart from the bracket is a repeat only where an s or nothing more of the phrase follows it ("[0/90] 2s"); before one of these it is
+# A number apart from the bracket is a repeat only on its own line and where an s or nothing more of the phrase follows it ("[0/90] 2s"); before one of these it is
 # a size or a load ("[0/90] 2 mm thick").
 _MEASURES = r"(?:mm|cm|m|µm|um|in|inch(?:es)?|ft|mils?|n|kn|lbs?|lbf|kips?|mpa|gpa|ksi|psi|deg(?:rees?)?|(?:x|by)(?=\s*\d))(?![a-z])"
-_REPEAT = r"(?:\s*(?:_(?=[\d₀-₉])|(?<=\])|(?=[₀-₉]|\d+\s*(?:_?[sₛ](?![a-z0-9])|$|[,;:)?!](?!\d)|\.(?!\d))))([₀-₉]+|\d+)(?![\d₀-₉]|\.\d))?"
-# An s that starts a word ("[0/90] skin") or names a glass ("[0/90] S-glass") is no mirror.
-_MIRROR = r"(?:\s*(?:_(?=[sₛ]))?([sₛ])(?![a-z0-9]|[-\s]+glass))?"
+# What makes an s apart from the bracket the start of a name or a value: "S-2 glass", "S/epoxy", "S = 80".
+_NAMED = r"(?:[^\S\r\n]*[-–/][^\S\r\n]*\w|[-\s]+(?:\d[-\s]*)?glass|[^\S\r\n]*=)"
+_REPEAT = rf"(?:[^\S\r\n]*(?:_(?=[\d₀-₉])|(?<=\])|(?=[₀-₉]|\d+(?:_?[sₛ](?![a-z0-9])|[^\S\r\n]*[sₛ](?![a-z0-9]|{_NAMED})|[^\S\r\n]*$|[^\S\r\n]*[\r\n]|[^\S\r\n]*[,;?!](?!\d)|[^\S\r\n]*[.:)][^\S\r\n]*(?:$|[\r\n]))))([₀-₉]+|\d+)(?![\d₀-₉]|\.\d))?"
+# An s that starts a word ("[0/90] skin"), names a material or a shape ("[0/90] S-2 glass", "[0/90] S/epoxy") or a value ("S = 80") is no
+# mirror.
+_MIRROR = rf"(?:[^\S\r\n]*(?:_(?=[sₛ]))?([sₛ])(?![a-z0-9]|(?<=\s[sₛ]){_NAMED}))?"
 # What is behind a layup that is not read, so that none is read without its repeat or its mirror: another mark (²s, ^2, _{2s}), a letter on the
 # bracket, a number apart from it that may be a repeat or not ("[0/90] 2 panels", "[0] 8 plies").
-_UNREAD = rf"(?!\s*(?:_(?=[\w⁰¹²³⁴-⁹₀-₉ₛ{{(])|[\^{{⁰¹²³⁴-⁹₀-₉ₛ])|[a-z0-9]|(?<=\])\s+\d+\s+(?!{_MEASURES})[a-z0-9])"
+_UNREAD = rf"(?![^\S\r\n]*(?:_(?=[\w⁰¹²³⁴-⁹₀-₉ₛ{{(])|[\^{{⁰¹²³⁴-⁹₀-₉ₛ])|[a-z0-9]|(?<=\])[^\S\r\n]+\d+(?:[^\S\r\n]+(?!{_MEASURES})[a-z0-9]|[.:)][^\S\r\n]+\w|[:)]\w))"
 LAYUP_WRITTEN = re.compile(rf"\[([^\]]+)\]{_REPEAT}{_MIRROR}{_UNREAD}", re.IGNORECASE)
 _LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*([+-]?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
 MOST_LAYUP_PLIES = 500  # a layup read before its mirror
