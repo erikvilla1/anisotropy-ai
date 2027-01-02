@@ -313,6 +313,14 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
   expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "picks", "setup", "since"]);
   await expect(page.getByTestId("plan-approve")).toHaveText("Approve and solve");
+  // the run card (ADR-0251 amendment 4): the message whole, each load and support the plan sets, what the run is judged by, and the rest folded
+  await expect(card.getByTestId("run-message")).toContainText("put 0.5 kPa on the lower skin");
+  await expect(card.getByTestId("run-changes")).toContainText("Pressure of 0.5 kPa on W2");
+  await expect(card.getByTestId("run-worked-at")).toContainText("Maximum stress, chosen by the software");
+  await expect(card.getByTestId("run-rest").locator("dl")).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 2400 }); // the whole card in its picture
+  await card.screenshot({ path: ".local/website/screenshots/part-plan-run-card.png", style: ".chat-studio-composer { visibility: hidden !important; }" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // what the plan would change is listed in the tree, dashed, with the words it was read from, and fills nothing yet
   const proposedHold = page.getByTestId("part-tree-supports").locator("[data-proposed=true]");
   await expect(proposedHold).toHaveAttribute("data-source", "said");
@@ -1414,7 +1422,8 @@ async function damagedThen(page: Page, next: { plan: { ask: string }; approval: 
   if (next.refused) await page.route("**/v1/part-damages", (route) => route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: { state: "refused", problem: REFUSED, check: null } }) }));
   await say(page, next.plan.ask);
   if (next.refused) await expect(page.getByTestId("part-damage-again")).toBeVisible();
-  await expect(page.getByTestId("plan-approve")).toBeInViewport(); // the plan that has just come is on the screen under its message, with no scrolling
+  await expect(page.getByTestId("plan-steps").last()).toBeInViewport(); // the plan that has just come is on the screen under its message, with no scrolling
+  await expect(page.getByTestId("run-card")).toHaveCount(1); // and what its run is worked at stands between it and the approval (ADR-0251 amendment 4)
   await page.getByTestId("plan-approve").click();
   await expect.poll(() => asked.approvals.length).toBe(2);
   if (next.refused) { await expect(page.getByTestId("part-damage-refused")).toContainText(REFUSED); await page.unroute("**/v1/part-damages"); }
