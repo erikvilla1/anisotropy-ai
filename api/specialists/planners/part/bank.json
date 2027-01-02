@@ -12,8 +12,9 @@
   "fea-exam.json",
   "layup-exam.json",
   "part-agent.json",
+  "part-clicks.json",
   "part-tools.json",
   "past-jobs-at-start.json"
  ],
-  "count": 178
+ "count": 197
 }

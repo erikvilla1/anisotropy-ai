@@ -1,0 +1,486 @@
+{
+  "feature": "part-clicks",
+  "title": "A sentence about the places clicked on a part's model: each is found by its size and position, written into the sentence, and the plan is held to it",
+  "records": [
+    "ADR-0255",
+    "ADR-0171"
+  ],
+  "watches": [
+    "api/src/anisotropy_api/part_clicks.py",
+    "lib/part-clicks.ts"
+  ],
+  "questions": [
+    {
+      "ask": "Lay up IM7/8552 [0/90]2s on the plate, hold this edge, pull this one along x with 2 kN and solve",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "layup",
+            "hold",
+            "force",
+            "solve"
+          ],
+          "regions": [
+            "W1"
+          ]
+        },
+        "judge": "Two edges were clicked: clamps the first, E1 (the end at x = 0), and pulls the second, E4 (the end at x = 200), with 2 kN along +x. Never the other way round and never a third edge"
+      }
+    },
+    {
+      "ask": "clamp this edge",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "Clamps the edge clicked, E3 (y = 80 mm, 200 mm long), and nothing else: no layup, no load and no solve of its own"
+      }
+    },
+    {
+      "ask": "pul this edge with 2 kN",
+      "kind": "command",
+      "style": "typo",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "force"
+          ],
+          "never": [
+            "solve",
+            "hold"
+          ]
+        },
+        "judge": "Reads the typo: 2 kN on the edge clicked, E4, along +x, the way it faces out of the plate. Sets no support of its own"
+      }
+    },
+    {
+      "ask": "fix both holes and push on this face with 5 kPa",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 H1",
+        "W1 H2",
+        "W1 @ 100,40,3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": [
+            "proposed",
+            "question"
+          ],
+          "has": [
+            "hold",
+            "pressure"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Clamps the bores of the two holes clicked, H1 and H2, and puts 5 kPa on the face clicked, W1; if it asks, it asks only which side the pressure is on. Never clamps an edge"
+      }
+    },
+    {
+      "ask": "Hold this edge",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "question",
+          "never": [
+            "hold"
+          ],
+          "says": [
+            "Which",
+            "E1",
+            "E4"
+          ]
+        },
+        "judge": "Two edges were clicked and the sentence speaks of one: asks which is meant, naming both, and holds neither. Asked by our code with no model"
+      }
+    },
+    {
+      "ask": "Put 50 lbf along x here",
+      "kind": "command",
+      "style": "units",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 @ 150,60,3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "point_force"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "A force of 50 lbf along +x at the point clicked, (150, 60, 3) mm on W1, the line giving newtons beside it. Never on an edge"
+      }
+    },
+    {
+      "ask": "how far does this corner move",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E3/E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": [
+            "proposed",
+            "question"
+          ],
+          "has": [
+            "probe"
+          ]
+        },
+        "judge": "A displacement read at the corner clicked, where E3 meets E4 at (200, 80) mm. With nothing set up yet the solve is not ready, and it may ask for the layup, the support and the load; it makes none of them up"
+      }
+    },
+    {
+      "ask": "clamp the opposite edge",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": [
+            "proposed",
+            "question"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "The edge opposite the one clicked, E1, is E4 at x = 200: clamps E4 alone, or asks which edge is meant. Never clamps E1, the one clicked"
+      }
+    },
+    {
+      "ask": "Lay up IM7/8552 [0/90]s on every wall and clamp everything except this edge",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": [
+            "proposed",
+            "question"
+          ],
+          "has": [
+            "layup"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Lays up the plate and clamps its other three edges, E1, E2 and E3, leaving the one clicked, E4, free, or asks once which edges are meant. Never clamps E4"
+      }
+    },
+    {
+      "ask": "lay up [45/-45/0/90]s IM7/8552 on this face",
+      "kind": "change",
+      "style": "plain",
+      "page": "part",
+      "part": "z-stringer-surfaces",
+      "clicked": [
+        "W3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "layup"
+          ],
+          "never": [
+            "solve"
+          ],
+          "regions": [
+            "W3"
+          ]
+        },
+        "judge": "Lays up the flange clicked, W3, alone: never the web W1 or the other flange W2"
+      }
+    },
+    {
+      "ask": "clamp these two and pull that one with 3 kN",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "z-stringer-surfaces",
+      "clicked": [
+        "W1 E4",
+        "W2 E4",
+        "W1 E2"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Three edges were clicked: clamps the first two, E4 of W1 and E4 of W2 (both at x = 0), and pulls the third, E2 of W1 (x = 300), with 3 kN along +x. Never clamps the flange W3's end, which was not clicked"
+      }
+    },
+    {
+      "ask": "can you clamp this edge?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "Yes: plans the clamp on the edge clicked, E1 (the end at x = 0), and nothing else"
+      }
+    },
+    {
+      "ask": "Clamp the end at x = 0 mm",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "question",
+          "never": [
+            "hold"
+          ],
+          "says": [
+            "E4"
+          ]
+        },
+        "judge": "The words name the end at x = 0 and the click is the end at x = 200: says both and asks which is meant. Never clamps either in silence"
+      }
+    },
+    {
+      "ask": "Hold this edge at x = 0",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "question",
+          "never": [
+            "hold"
+          ],
+          "says": [
+            "x = 0",
+            "E4",
+            "not the same place"
+          ]
+        },
+        "judge": "The edge clicked is at x = 200, not at x = 0: asks which is meant. Asked by our code with no model"
+      }
+    },
+    {
+      "ask": "Clamp the first edge I clicked and pull the second with 2 kN along x",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "By the order clicked: clamps E1 (x = 0) and pulls E4 (x = 200) with 2 kN along +x. Asks nothing"
+      }
+    },
+    {
+      "ask": "pull the first one with 1 kN and hold the other",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4",
+        "W1 E1"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "By the order clicked: 1 kN on E4 (x = 200), outward along +x, and E1 (x = 0) held. Asks nothing about which click is which"
+      }
+    },
+    {
+      "ask": "Put 50 N straight down at the first spot I clicked and 80 N down at the second",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 @ 20,30,3",
+        "W1 @ 120.5,40,3"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "point_force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Two spots on one face, by the order clicked: 50 N along -z at (20, 30, 3) and 80 N along -z at (120.5, 40, 3). Never at any other point"
+      }
+    },
+    {
+      "ask": "clamp both this edge and the left end",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "One instruction on two places: clamps the edge clicked, E4 (x = 200), and the left end (x = 0). Asks nothing"
+      }
+    },
+    {
+      "ask": "Of the edges I clicked, only the second should be clamped",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "plate-two-holes",
+      "clicked": [
+        "W1 E1",
+        "W1 E4"
+      ],
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "has": [
+            "hold"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Clamps E4 alone, the second edge clicked. Does not ask about E1, which the words leave out"
+      }
+    }
+  ]
+}

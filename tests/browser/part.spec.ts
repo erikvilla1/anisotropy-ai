@@ -311,7 +311,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(card.getByTestId("plan-past-jobs")).toHaveCount(0); // read beside no past job, so the card says nothing of one (ADR-0222 amendment 7)
   expect(asked.plans[0].part_map).toEqual(WING.read.map);
   expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
-  expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "setup"]);
+  expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "picks", "setup", "since"]);
   await expect(page.getByTestId("plan-approve")).toHaveText("Approve and solve");
   // what the plan would change is listed in the tree, dashed, with the words it was read from, and fills nothing yet
   const proposedHold = page.getByTestId("part-tree-supports").locator("[data-proposed=true]");
@@ -627,7 +627,7 @@ test("a sentence worked as stages on a kept model names the model, so the reques
   const id = new URL(page.url()).searchParams.get("project");
   await say(page, contract.staged.ask);
   await expect(page.getByTestId("stage-card")).toBeVisible();
-  expect(Object.keys(requested[0]).sort()).toEqual(["ask", "part_map", "project", "setup"]);
+  expect(Object.keys(requested[0]).sort()).toEqual(["ask", "part_map", "picks", "project", "setup", "since"]);
   expect(requested[0].project).toBe(id);
   await expect.poll(() => advanced.length).toBeGreaterThan(0);
   expect(Object.keys(advanced[0]).sort()).toEqual(["part_map", "setup"]); // a step sends what the page holds, as before
@@ -1986,7 +1986,7 @@ test("a part's sentence is worked as a stage on the map and the setup the page h
   const empty = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
   const card = page.getByTestId("stage-card");
   await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
-  expect(sent.requested).toEqual([{ ask: contract.staged.ask, part_map: WING.read.map, setup: empty }]);
+  expect(sent.requested).toEqual([{ ask: contract.staged.ask, part_map: WING.read.map, setup: empty, picks: [], since: 0 }]);
   expect(sent.advanced).toEqual([{ part_map: WING.read.map, setup: empty }]);
   expect(asked.plans).toEqual([]);
   await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
@@ -2117,7 +2117,7 @@ test("a pass rule is changed in the message box before it is confirmed; a round'
   await expect(card.getByTestId("stage-changing")).toContainText("nothing is compared until you confirm");
   await say(page, "the load was 0.5 lbf");
   await expect(card.getByTestId("stage-changed")).toHaveText("Said by you: “the load was 0.5 lbf”");
-  expect(sent.at(-1)).toEqual({ path: "/stages/1/change", body: { part_map: WING.read.map, setup: empty, change: "the load was 0.5 lbf" } });
+  expect(sent.at(-1)).toEqual({ path: "/stages/1/change", body: { part_map: WING.read.map, setup: empty, change: "the load was 0.5 lbf", picks: [] } });
   expect(asked.plans).toEqual([]);
 
   // confirmed: round 1 asks one question, in the server's words; checking further works the next round, to the limit

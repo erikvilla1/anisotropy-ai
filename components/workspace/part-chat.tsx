@@ -28,21 +28,25 @@ import { goTo } from "./go-to";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
+import { ClickTags } from "./part-clicked";
 import { StageCard } from "./stage-card";
+import { answerWith, NO_CLICKS, type AskClicks, type ClickedPlace } from "@/lib/part-clicks";
 import { answersLater, ownRequest, type OpenQuestion } from "@/lib/own-request";
 import { useEarlyWords } from "@/components/use-early-words";
 
+/** The places clicked for a sentence (ADR-0255): the ones sent with it, and the ones the words before its own had. */
+type EntryClicks = { sent: AskClicks; before: AskClicks };
 type Entry =
   /** said before the part was opened again (ADR-0235), in the words it had */
   | KeptWordsEntry
   /** a message sent; `pages` when it was answered from our pages rather than planned */
-  | { id: number; role: "user"; text: string; pages?: true }
+  | { id: number; role: "user"; text: string; pages?: true; clicks?: ClickedPlace[] }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
   // `aside`: it asked something back, and a request of its own went by (ADR-0237 amendment 6); the question stays open
-  | { id: number; role: "plan"; flow: KindFlow; aside?: boolean }
+  | { id: number; role: "plan"; flow: KindFlow; aside?: boolean; clicks?: EntryClicks }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
-  | { id: number; role: "request"; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean; aside?: boolean }
+  | { id: number; role: "request"; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean; aside?: boolean; clicks?: EntryClicks }
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
   | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
@@ -66,6 +70,9 @@ const givesLoads = (e: Entry): boolean => {
   return e.role === "kept" ? e.kept.role !== "user" && gaveLoads(e.kept.said) : e.role === "plan" ? solved(e.flow) : e.role === "request" && Object.values(e.flows).some(solved);
 };
 
+/** The places clicked for the sentence of a plan or a request: every later step on it is held to them. */
+const picksOf = (e: Entry | undefined): ClickedPlace[] => ((e?.role === "plan" || e?.role === "request") && e.clicks ? e.clicks.sent.picks : []);
+
 /** What an entry asks back, with the sentence it was asked of; null for one that asks nothing. */
 function questionOf(e: Entry): OpenQuestion | null {
   if (e.role === "plan" && e.flow.plan.state === "question") return { ask: e.flow.plan.ask, question: customerText(e.flow.plan.question) ?? "" };
@@ -83,7 +90,7 @@ const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), da
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, startDamage, damaged, runs, damageApart, inches, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, startDamage, damaged, runs, damageApart, inches, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign, clicks, setClicks } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -147,11 +154,16 @@ export function PartChat() {
   /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
   const heldFor = (request: AgentRequest) => {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
-    return model ? { ...held(), project: model } : held();
+    const picks = clicksOf.current.get(request.id) ?? [];
+    return { ...held(), ...(model ? { project: model } : {}), ...(picks.length ? picksWith(picks) : {}) };
   };
+  /** the places clicked, as they go with a call that carries the part (ADR-0255) */
+  const picksWith = (picks: readonly ClickedPlace[]) => (live.current.map ? { picks } : {});
+  const clicksOf = useRef(new Map<string, ClickedPlace[]>()); // the places clicked for each request's sentence, by the request's id
   const talk = useKeptTalk<Entry>("part", entries, setEntries, { nextId, restore: (e) => (goesOn(e) ? e : null), words: (e) => !goesOn(e),
     onRestored: (back) => {
       planAsking.current = askedBack(back) ?? planAsking.current;
+      for (const e of back) if (e.role === "request") clicksOf.current.set(e.request.id, picksOf(e));
       for (const e of back) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
     } });
   // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
@@ -218,7 +230,15 @@ export function PartChat() {
       asking = stillOpen.ask;
     }
     if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
-    void planFor(message, asking ? `${asking.replace(/[.\s]+$/, "")}. ${message}` : message);
+    const mine = map ? [...clicks] : [];
+    setClicks([]); // the tags go with the message
+    const back = asking === null ? undefined : [...entries].reverse().find((e) => questionOf(e)?.ask === asking);
+    if (asking === null) { void planFor(message, message, { sent: { picks: mine, since: 0 }, before: NO_CLICKS }, mine); return; }
+    // the clicks of the sentence it answers go on with it, or give way to these where the question was which place was meant (ADR-0255)
+    const had = (back?.role === "plan" || back?.role === "request") && back.clicks ? back.clicks : { sent: NO_CLICKS, before: NO_CLICKS };
+    const { ask, picks, since } = answerWith({ ask: asking, question: back ? questionOf(back)!.question : "", ...had }, message, mine);
+    const before = since < asking.replace(/[.\s]+$/, "").length ? had.before : { picks: had.sent.picks, since };
+    void planFor(message, ask, { sent: { picks, since }, before }, mine);
   }
 
   /** A question of rules or theory: the sections of our pages its words find (ADR-0127 amendment 1), no model and no number. */
@@ -246,8 +266,8 @@ export function PartChat() {
   }
 
   /** A sentence planned by the API on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
-  async function planFor(said: string | null, ask: string) {
-    if (said !== null) setEntries((list) => [...list, { id: nextId(), role: "user", text: said }]);
+  async function planFor(said: string | null, ask: string, clicks: EntryClicks = { sent: NO_CLICKS, before: NO_CLICKS }, tags: ClickedPlace[] = []) {
+    if (said !== null) setEntries((list) => [...list, { id: nextId(), role: "user", text: said, ...(tags.length ? { clicks: tags } : {}) }]);
     const part = live.current.map;
     const noPart = () => setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No part yet",
       text: apiBaseUrl ? "Bring the part's STEP file first: drop it on the model's area." : "The analysis service is not set up on this page." }]);
@@ -259,7 +279,7 @@ export function PartChat() {
     // orchestrator does not list is planned as before
     if (stages && !stagesOff.current) {
       let request: AgentRequest | null = null;
-      try { request = await partRequests.ask(apiBaseUrl, ask, live.current.kept_as ? { ...held(), project: live.current.kept_as } : held()); } // with the kept model, the request is deleted with it
+      try { request = await partRequests.ask(apiBaseUrl, ask, { ...held(), ...(live.current.kept_as ? { project: live.current.kept_as } : {}), ...(part ? clicks.sent : {}) }); } // with the kept model, the request is deleted with it
       catch (error) {
         if (noStages(error)) stagesOff.current = true;
         else unread = { ...unreadWords(null)!, ...(error instanceof StudioError ? { text: error.message } : {}) };
@@ -268,9 +288,10 @@ export function PartChat() {
       if (request?.opens && !part) { setPlanning(false); openPage(request.opens, ask); return; }
       if (request && (request.stages.length || request.state === "question")) {
         setPlanning(false);
-        if (request.state === "question") planAsking.current = ask;
+        if (request.state === "question") planAsking.current = request.ask;
+        clicksOf.current.set(request.id, clicks.sent.picks);
         const id = nextId(), listed = request;
-        setEntries((list) => [...list, { id, role: "request", request: listed, flows: {}, problem: null, approved: false }]);
+        setEntries((list) => [...list, { id, role: "request", request: listed, flows: {}, problem: null, approved: false, clicks }]);
         void drive(id, listed);
         return;
       }
@@ -284,7 +305,7 @@ export function PartChat() {
     }
     let plan: Plan;
     try {
-      plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup, live.current.damaged);
+      plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup, live.current.damaged, undefined, clicks.sent);
     } catch (error) {
       setPlanning(false);
       setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No plan right now",
@@ -296,8 +317,8 @@ export function PartChat() {
       setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No plan right now", text: customerText(plan.reason) ?? NO_PLANS }]);
       return;
     }
-    if (plan.state === "question") planAsking.current = ask;
-    setEntries((list) => [...list, { id: nextId(), role: "plan", flow: newKindFlow(plan) }]);
+    if (plan.state === "question") planAsking.current = plan.ask;
+    setEntries((list) => [...list, { id: nextId(), role: "plan", flow: newKindFlow(plan), clicks }]);
   }
 
   /** The plan approved with the map and the setup the page holds: the server makes the changes and checks the setup they leave; the
@@ -502,13 +523,16 @@ export function PartChat() {
     setChanging(null);
     const entry = live.current.entries.find((e) => e.id === at.id);
     if (!entry || entry.role !== "request") return;
-    setEntries((list) => [...list, { id: nextId(), role: "user", text }]);
+    const mine = live.current.map ? [...clicks] : [], picks = [...(clicksOf.current.get(entry.request.id) ?? []), ...mine];
+    setClicks([]);
+    setEntries((list) => [...list, { id: nextId(), role: "user", text, ...(mine.length ? { clicks: mine } : {}) }]);
     setPlanning(true);
     try {
-      const request = await partRequests.change(apiBaseUrl, entry.request.id, at.n, text, held());
+      const request = await partRequests.change(apiBaseUrl, entry.request.id, at.n, text, { ...held(), ...picksWith(picks) });
+      clicksOf.current.set(request.id, picks);
       const plan = request.stages.find((s) => s.n === at.n)?.plan;
       setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request"
-        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null, clicks: { sent: { picks, since: 0 }, before: NO_CLICKS } } : e)));
     } catch (error) {
       const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
       setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request" ? { ...e, problem } : e)));
@@ -586,8 +610,12 @@ export function PartChat() {
     }
   }
 
+  /** the clicks a sentence planned again goes with: its own, already written into its words */
+  const again = (ask: string, e: Entry): EntryClicks => ({ sent: { picks: picksOf(e), since: ask.length }, before: { picks: picksOf(e), since: ask.length } });
+
   /** The sentence planned back in the message box, to change and send again. */
   function edit(id: number, said: string) {
+    setClicks(picksOf(live.current.entries.find((e) => e.id === id))); // with the places clicked for it, which its words now name
     updateFlow(id, (f) => (f.stage === "proposed" ? { ...f, stage: "edited" } : f));
     setInput(said);
     window.setTimeout(() => composer.current?.focus(), 0);
@@ -642,7 +670,7 @@ export function PartChat() {
             ? "Bring a part as a STEP file, or describe it with its sizes, then tell me what to do with it."
             : "Bring a part as a STEP file, then tell me what to do with it."}</p>}
           {entries.map((e) => e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} note={earlier(e.id) ? EARLIER_RUN : null} /> : e.role === "user"
-            ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
+            ? <div className="chat-user" key={e.id} data-entry={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.clicks ? <ClickTags clicks={e.clicks} /> : null}{e.text}</div>
             : (
               <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="part-chat-answer" data-kind={e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
@@ -651,13 +679,13 @@ export function PartChat() {
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       onRound={(n) => void roundFor(e.id, n)} onChange={(n) => beginChange(e.id, n)} comparing={comparing?.id === e.id ? comparing.n : null}
                       planOf={(stage) => (e.flows[stage.n] ? (
-                        <PartPlanCard flow={e.flows[stage.n]} earlier={earlier(e.id)} again={worksAgain(e.flows[stage.n].plan, e.request.stages, stage.n, worked)} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
-                          onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}
+                        <PartPlanCard flow={e.flows[stage.n]} clicks={e.request.stages.length === 1 ? picksOf(e) : []} earlier={earlier(e.id)} again={worksAgain(e.flows[stage.n].plan, e.request.stages, stage.n, worked)} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                          onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask, again(e.request.ask, e))}
                           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
                       ) : null)} />
                   ) : e.role === "plan" ? (
-                    <PartPlanCard flow={e.flow} earlier={earlier(e.id)} again={worksAgain(e.flow.plan, null, null, worked)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
-                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
+                    <PartPlanCard flow={e.flow} clicks={picksOf(e)} earlier={earlier(e.id)} again={worksAgain(e.flow.plan, null, null, worked)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
+                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask, again(e.flow.plan.ask, e))} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
                   : e.role === "checks" ? (
                     <div className="chat-checks" role="status" data-testid="part-chat-checks">
@@ -693,11 +721,12 @@ export function PartChat() {
             </div>
           ) : null}
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <ClickTags clicks={clicks} onRemove={(place) => setClicks((before) => before.filter((c) => c !== place))} />
             <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
               placeholder={changing ? `Say what to change in stage ${changing.n}` : map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : stages ? "Bring a part, or describe it with its sizes" : "Bring a part first"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             <div className="composer-footer">
-              <span className="chat-note">Nothing changes until you approve</span>
+              <span className="chat-note">{clicks.length ? "Shift and click adds another place" : "Nothing changes until you approve"}</span>
               <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
             </div>
           </form>
