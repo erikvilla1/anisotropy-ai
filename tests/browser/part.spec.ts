@@ -714,6 +714,28 @@ test("a result whose mesh is too coarse beside a hole says so on the card and in
   expect(errors).toEqual([]);
 });
 
+test("a strength read at a clamped edge says on the card, in the answer and in the table that it is less certain there, and the verdict stands (ADR-0182 amendment 21)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the skin panel's solve as recorded, its lowest marked as our shell marks one read at a clamped edge
+  const last = PANEL.polls.at(-1) as { result: PartResult };
+  const polls = [...PANEL.polls.slice(0, -1), { ...last, result: { ...last.result, walls: last.result.walls.map((w) => ({ ...w, at_held_edge: true })) } }];
+  await api(page, PANEL, [planner("part-plan-answered")], planner("part-approve-answered"), polls);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  const answer = page.getByTestId("plan-answer");
+  await expect(answer.getByTestId("plan-answer-heading")).toHaveText("W1 (Skin panel) has the lowest strength ratio, 9.44.", { timeout: 30_000 });
+  const line = "At a clamped edge or hole, the strength ratio of W1 (9.44) is less certain: the model holds the part perfectly rigidly there, and how firmly the real support holds it changes the stress.";
+  await answer.locator("summary").click();
+  await expect(answer).toContainText(line);
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 9.44, on W1 (Skin panel), at a clamped edge or hole, where the strength is less certain: no ply fails under the loads stated.");
+  await expect(page.getByTestId("part-at-clamp")).toHaveText(line);
+  await expect(page.getByTestId("part-walls-table").locator('tr[data-wall="W1"]')).toContainText("9.44 (less certain, at a clamp)");
+  expect(errors).toEqual([]);
+});
+
 test("a solve's answer shows while its second solver's check still runs, with a line that says so and no files yet (ADR-0170 amendment 3)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

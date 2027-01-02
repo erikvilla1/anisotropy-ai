@@ -1,0 +1,1 @@
+Fixed: asked why a part's strength is less certain at a clamp, or not known at a root, the part's chat answers it in plain words from our page on thin-walled parts, which no longer says a ratio is read a little inside a clamped edge (ADR-0182 amendment 21).

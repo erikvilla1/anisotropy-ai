@@ -1,0 +1,1 @@
+Changed: a part's strength read right at a clamped edge or hole is said to be less certain there, on the card, in the answers and in the walls' table; no number or verdict changes (ADR-0182 amendment 21).

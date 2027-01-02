@@ -312,7 +312,7 @@ PART_ASKS = {
     # our own shell's theory, searched by the part's chat since the switch (ADR-0182 amendment 4)
     "how does a second solver check the answer?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "how is the stress at a free edge read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge",
-    "why does the stress at the root change with the mesh?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch",
+    "why does the stress at the root change with the mesh?": "parts:the-strength-at-a-clamped-edge-or-hole",
     "how is the moment at a clamped root read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
     "why is a layup design sized on the readings that verify it?": "fea:16-a-part-s-layup-designed-for-its-loads-16-1-a-wall-s-resultants",
     "why is a rib's strength ratio near its tail not trusted?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs",
@@ -327,13 +327,14 @@ PART_ASKS = {
     "why was the finest mesh not solved again for the corners?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why was the part answered by the mesh it was first solved on?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why may the displacement read large where a wall curves tightly for its thickness?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-12-walls-that-curve-tightly-for-their-thickness",
-    "why is the lowest strength ratio at the root not known from this model?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
+    "why is the lowest strength ratio at the root not known from this model?": "parts:the-strength-at-a-clamped-edge-or-hole",
+    "why is the strength less certain at a clamped edge?": "parts:the-strength-at-a-clamped-edge-or-hole",
 }
 
 
 def test_the_parts_page_is_searched_only_with_the_parts_theory_and_the_references_and_answers_the_parts_questions_first():
     page = of_subject("part-references")
-    assert {s.source for s in page} == {"parts"} and len(page) == 9 and all(s.document == "Thin-walled parts" for s in page)
+    assert {s.source for s in page} == {"parts"} and len(page) == 10 and all(s.document == "Thin-walled parts" for s in page)
     assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("our-shell")) | set(of_subject("references")) \
         | set(of_subject("repair-references"))
     # the chats of the wing and the repair search as before: the page is in neither
